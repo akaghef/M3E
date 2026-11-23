@@ -5293,6 +5293,7 @@ function cancelCameraMotion(): void {
     cancelAnimationFrame(cameraMotion.raf);
   }
   cameraMotion = null;
+  webglProjection?.setCameraTarget(null);
 }
 
 function applyCameraTarget(target: CameraTarget): void {
@@ -5344,6 +5345,7 @@ function moveCameraTo(target: CameraTarget, options: CameraMoveOptions = {}): vo
   };
   retainedSvgScene.refreshViewport(currentSvgViewport());
   board.dataset.cameraMoving = "true";
+  webglProjection?.setCameraTarget({ x: clampedTarget.cameraX, y: clampedTarget.cameraY, zoom: clampedTarget.zoom });
 
   const step = (now: number): void => {
     if (!cameraMotion) {
@@ -5367,6 +5369,7 @@ function moveCameraTo(target: CameraTarget, options: CameraMoveOptions = {}): vo
     viewState.zoom = lerp(motion.from.zoom, motion.to.zoom, t);
     applyZoom({ syncDependents: false });
     if (rawT >= 1) {
+      webglProjection?.setCameraTarget(null);
       cameraMotion = null;
       applyCameraTarget(motion.to);
       delete board.dataset.cameraMoving;

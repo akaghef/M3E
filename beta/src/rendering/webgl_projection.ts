@@ -514,6 +514,12 @@ export class WebGLRenderingProjection implements RenderingProjection {
     }
   }
 
+  /** The camera a running move will end at; null when the move ends or is cancelled. */
+  setCameraTarget(target: CameraState | null): void {
+    this.sceneTiles?.holdScaleFor(target, this.canvas.width / this.cssWidth);
+    if (this.active) this.frame.invalidate();
+  }
+
   updateNodePaint(paint: PaintScene, ids: Set<string>): PaintScene | undefined {
     if (!this.snapshot || !this.sceneTiles) return;
     const scene = this.sceneTiles.updateNodePaint(paint, ids);

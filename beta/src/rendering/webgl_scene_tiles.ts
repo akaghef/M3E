@@ -92,6 +92,11 @@ const CACHE_LIMIT = 64;
  */
 const RASTER_BUDGET_MS = 6;
 
+/** Tile scale (device pixels per world unit) for a zoom: the next power of two at or above it. */
+function tileScaleFor(deviceZoom: number): number {
+  return Math.pow(2, Math.ceil(Math.log2(Math.max(0.015625, deviceZoom))));
+}
+
 export function intersects(a: PaintBounds, b: PaintBounds): boolean {
   return a.x <= b.x + b.width && a.x + a.width >= b.x &&
     a.y <= b.y + b.height && a.y + a.height >= b.y;
@@ -419,6 +424,7 @@ export class WebGLSceneTiles {
   private tiles = new Map<string, Tile>();
   private scratch = document.createElement("canvas");
   private scale = 0;
+  private heldScale: number | null = null;
   private clock = 0;
   private editingNodeId: string | null = null;
   private get nodeSlots(): Map<string, number[]> { return this.slots.owners; }
@@ -536,9 +542,24 @@ export class WebGLSceneTiles {
     });
   }
   refine(camera: TileCamera, dpr: number): void {
-    const next = Math.pow(2, Math.ceil(Math.log2(Math.max(0.015625, camera.zoom*dpr))));
+    if (this.heldScale !== null) { this.scale = this.heldScale; return; }
     // Tiles of the previous scale stay cached: they stand in until this scale's tiles exist.
-    this.scale = next;
+    this.scale = tileScaleFor(camera.zoom*dpr);
+  }
+  /**
+   * Hold the tile scale for a camera move whose end is known, or release it with null.
+   * A move that ends zoomed out rasterises at the end scale from its first frame. At the start
+   * scale the same view needs up to 16 times the tiles, all discarded when the move ends, and
+   * rasterising them saturates the GPU process during the move. A move that ends zoomed in keeps
+   * the current scale, as before, and sharpens after the move.
+   */
+  holdScaleFor(target: TileCamera | null, dpr: number): void {
+    this.heldScale = null;
+    if (!target) return;
+    const end = tileScaleFor(target.zoom*dpr);
+    if (this.scale && end >= this.scale) return;
+    this.heldScale = end;
+    this.scale = end;
   }
   clear(): void {
     this.tiles.forEach((tile) => this.gl.deleteTexture(tile.texture));

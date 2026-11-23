@@ -187,6 +187,38 @@ describe("retained WebGL scene tiles", () => {
     expect(tiles.pending).toBe(false);
     expect(gl.texImage2D.mock.calls.length).toBeGreaterThan(1);
   });
+  it("a move that ends zoomed out rasterises at the end scale from its first frame", () => {
+    const zoomOut = (hold: boolean) => {
+      const {tiles,gl} = harness();
+      tiles.setScene({commands:Array.from({length:40},(_,i)=>label(i))});
+      tiles.draw({x:0,y:0,zoom:1},1600,1000,1,()=>{});
+      const before = gl.texImage2D.mock.calls.length;
+      if (hold) tiles.holdScaleFor({x:0,y:0,zoom:0.3},1);
+      tiles.draw({x:0,y:0,zoom:0.6},1600,1000,1,()=>{});
+      // An idle refinement that fires during the move does not change the held scale.
+      tiles.refine({x:0,y:0,zoom:0.6},1);
+      tiles.draw({x:0,y:0,zoom:0.3},1600,1000,1,()=>{});
+      const during = gl.texImage2D.mock.calls.length - before;
+      tiles.holdScaleFor(null,1);
+      tiles.refine({x:0,y:0,zoom:0.3},1);
+      tiles.draw({x:0,y:0,zoom:0.3},1600,1000,1,()=>{});
+      return {during, after: gl.texImage2D.mock.calls.length - before - during};
+    };
+    const held = zoomOut(true);
+    const free = zoomOut(false);
+    expect(held.after).toBe(0);
+    expect(free.after).toBeGreaterThan(0);
+    expect(held.during).toBeLessThan((free.during + free.after) / 2);
+  });
+  it("a move that ends zoomed in keeps the current scale until it ends", () => {
+    const {tiles,gl} = harness();
+    tiles.setScene({commands:Array.from({length:40},(_,i)=>label(i))});
+    tiles.draw({x:0,y:0,zoom:0.5},1600,1000,1,()=>{});
+    const before = gl.texImage2D.mock.calls.length;
+    tiles.holdScaleFor({x:0,y:0,zoom:1},1);
+    tiles.draw({x:0,y:0,zoom:0.5},1600,1000,1,()=>{});
+    expect(gl.texImage2D.mock.calls.length).toBe(before);
+  });
   it("bounds the cache without discarding visible text when moving across a large map", () => {
     const {tiles} = harness();
     tiles.setScene({commands:Array.from({length:2000},(_,i)=>label(i))});
