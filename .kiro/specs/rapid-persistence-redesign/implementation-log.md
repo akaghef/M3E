@@ -217,6 +217,28 @@
 - 根拠: 使い捨ての remote と local を実際のブラウザで動かし、409 を再現した。直した後は保存も push も通り、通常の Beta でも 200 で通ることを確かめた。回帰試験は `beta/tests/unit/map_changes.test.ts`。
 - 扱い: 実装で解消（26e93e9: unscopen で競合パネルが出ないようにした。8b5f69d: unscopen の後の scopen で出ないようにした）
 
+### 2026-11-24 残課題を、業務データを置けるかどうかへの効き方の順に並べた
+
+- 種類: 気づき
+- 書いた agent: 多端末連携の orchestrator
+- 対象: このログの「未対応」「akaghef の判断待ち」の項目、[DB 仕様書](../../../docs/03_Spec/Database_Spec.md)、[local モードの設計](local-mode-design.md)
+- 中身: 個々の中身は下の各項目にある。ここでは順序だけを決める。
+  - まず、業務データを置くのを止めているもの。
+    1. Personal と Swingby の workspace は、まだ Syncthing でファイルごと同期する SQLite である。2 台で同時に書くと上書きされる。local モードは Beta のコードにしか無いので、移すには Final を出す必要がある（akaghef の承認が要る）。
+    2. 誰が書いたかが信用できない。remote の journal の issuer に接続した人の login が入らない。map 全体の保存の issuer が接続の account ではない。確定の発行者を端末の申告で決めている。
+    3. mini 上の process は loopback 接続で login を偽れる（akaghef の判断待ち）。
+    4. 拒否した Command の結果を覚えないので、拒否の後で状態が変わってからの同じ ID の再送が黙って確定する。再送の判定は map 単位で、拒否の記憶は store の backup に入らない。
+    5. local モード v1 の未実装。宣言された依存、再送窓の期限切れ、再 clone のときの結果の照合。実機での CA5・CA7・再 clone は未確認。
+    6. 8 MB を超える単一の Command は push できない。
+    7. 復旧の経路で戻す状態と、適用待ちの確定の扱いが仕様に無い。
+    8. Windows の Beta は、再起動すると起動しない（自動起動を置いていない）。
+  - 次に、決定（DC39）との差。local の working store に Neo4j がつながっていない。node の certainty は DB 仕様書に決めただけで、実装と format 3 への移行が無い。remote と local の format を上げる順序が決まっていない。alias の子、parent edge の relationType と attribute の欄、attribute の型の検査、消す操作の残り（OC5）、名前の接頭辞のアプリ側の検査、修飾なしの「正本」の書き換えは、決まったが実装していない。
+  - 次に、量が増えたときに効くもの。削除した node の本文が commit-index.json に積もる。確定のたびに射影と拒否の判定が map 全体を歩く。remote の map の読み込みを圧縮しない。journal の 1 行が変更と変更後のレコードを両方持つ。
+  - 最後に、仕様が決めていないために止まっているもの。保持期間（retention.bytes、短縮の継承、crypto-shredding の消去単位）、名前と形（減衰の record の kind と scale の列、extensionDef の ref、`m3e:target` の欄、位置だけの変更の出来事の種類）、権限（account を Command で作れない、grant の出し手の判定、pull と clone を scope の開示で絞らない）、その他（古い base の移動、書き戻しの CONFLICT、昇格と Deep の配置）。
+  - 2026-11-21 の「消す」と「射影・書き戻し・エンジンの分担」の 2 件は、扱いが「akaghef の判断待ち」のままだが、2026-11-22 に 12 節の未決が案のとおり決まったので、大半は決まっている。どれが残るかを読み直して扱いを更新する必要がある。
+- 根拠: このログの扱いの欄を全件読んだ。2026-11-24 に 3 台の状態を読んだ（remote の確定番号 14、MacBook と Windows の local の確定番号 14、Windows の未送信 0、MacBook の未送信 3）。
+- 扱い: 推奨する順は、誰が書いたか（2・3）、拒否の冪等（4）、Final を出して Personal と Swingby を mini の remote へ移す（1）、その後に Neo4j。着手は akaghef の指示を待つ。
+
 ### 2026-11-23 local モードを実機（MacBook・Mac mini、Tailscale 越し）で通した結果
 
 - 種類: 事実
@@ -224,7 +246,7 @@
 - 対象: [local モードの設計](local-mode-design.md) 7〜8 節、[同期の要件](sync-requirements.md) R1.1、R6.1
 - 中身: 試験用の remote を mini に置き（tailscale serve の後ろ、login の照合つき）、MacBook と mini に local を一台ずつ置いて、両方向の push と pull、同じ node の競合、remote 停止中の編集と復帰後の push を通した。すべて合格。その過程で三点を直した。(1) tailscale serve は止まった remote の代わりに 502 を返し、local はそれを「拒否」と表示していた。gateway の 502・503・504 は「届かない」とした（631d53f）。(2) 同期の表示は使われていない古い toolbar に付いていて画面に出ていなかった。workbench の header の差し込み口へ移した（384a80f）。(3) clone を持つデータディレクトリを M3E_SYNC_REMOTE なしで起動すると remote として動き、編集が outbox を通らなかった。`sync/remote.json` があれば local として起動するようにした（4cca321）。
 - 根拠: 判定 `beta/tests/acceptance/local_mode_judge.mjs`（remote 1・local 2、16/16 合格）と、実機での手順の結果。
-- 扱い: 解消。Windows の local は、Windows の `npm ci` が ENOTEMPTY で失敗し、未確認（依存の入れ直し中）。
+- 扱い: 解消。Windows の local も 2026-11-23 に通した（依存を入れ直し、clone と pull で確定番号が remote と一致、map 42）。
 
 ### 2026-11-23 通常の Beta workspace は mini の remote と MacBook の local になった
 
