@@ -1184,6 +1184,8 @@ describe("M3E MCP semantic service", () => {
     expect(loaded().state.nodes[entity].certainty).toBe(30);
     const read = service.call("m3e_get", { kind: "state", context_id: context.context_id, target: nodeUri(entity) });
     expect(read.nodes[0].certainty).toBe(30);
+    const aliasRead = service.call("m3e_get", { kind: "state", context_id: context.context_id, target: nodeUri(alias) });
+    expect(aliasRead.nodes[0].certainty).toBe(30);
     expect(update(entity, -1).ok).toBe(true);
     expect(loaded().state.nodes[entity].certainty).toBeUndefined();
     const before = saved();

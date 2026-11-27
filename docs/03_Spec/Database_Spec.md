@@ -149,7 +149,7 @@ workspace > map > scope > node
   - 【決定】（akaghef、2026-11-27）Flash ingest は、承認した node の `certainty` に、手で入れた下書きなら `70`、承認の前に編集したものなら `80` を書く。
   - 【決定】（2026-11-27。akaghef が選択をこの節の書き手に任せた）alias は自分の値を持たず、常に `-1` を持つ。確度は実体の性質であり、面ごとに変わらないからである。alias の確度を読むときは、参照先の実体の値を返す。【未実装】viewer は alias を描くとき、まだ参照先の値を読まない。
   - 描画: viewer は `0`〜`100` の値を百分率の印として描く。`-1` は描かない。
-  - MCP: `m3e_create`（kind `node`）と `m3e_update`（kind `content`）は引数 `certainty` を受ける。`m3e_get` は node ごとに `certainty` を返す。alias に指定すると `INVALID_OPERATION` で拒否する。【実装済み】
+  - MCP: `m3e_create`（kind `node`）と `m3e_update`（kind `content`）は引数 `certainty` を受ける。`m3e_get` は node ごとに `certainty` を返し、alias には参照先の実体の値を、参照先のない alias には `-1` を返す。alias に指定すると `INVALID_OPERATION` で拒否する。【実装済み】
   - 【未実装】viewer で値を入れる操作。
   - 【実装済み】`beta/src/shared/record_model/certainty.ts`（範囲の検査、format 3 への移し替え）、`steady.ts`（状態から node のレコードを作るときに検査し、値が無ければ `-1` を書く。範囲の外なら確定を拒否する）。
 - `nodeType` の値【実装済み】は `text`、`alias`、`image` と、移行で運んだそれ以外の値である。種別の扱いは 10 節で改める（【決定】）。【決定】format 2 では `nodeType` を残し、描画器の選択子として使う。`extensions` との統合は、次の format の bump で行う。

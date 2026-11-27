@@ -90,6 +90,12 @@ function resolvedDeleteOperation(value: unknown, node: TreeNode | undefined): De
   return value as DeleteOperation;
 }
 
+/** Reads a node's certainty (Database_Spec 3.2): an alias reads the entity it points at; a broken alias reads -1. */
+function certaintyRead(nodes: Record<string, { certainty?: number; nodeType?: string; targetNodeId?: string }>, node: { certainty?: number; nodeType?: string; targetNodeId?: string }): number {
+  if (node.nodeType === "alias") return (node.targetNodeId ? nodes[node.targetNodeId]?.certainty : undefined) ?? -1;
+  return node.certainty ?? -1;
+}
+
 /** Sets a node's certainty (Database_Spec 3.2). An alias has none of its own; -1 is stored as absent. */
 function setCertainty(node: TreeNode, value: unknown): void {
   if (!isCertainty(value)) fail("INVALID_ARGUMENT", "certainty must be an integer from -1 to 100.");
@@ -840,7 +846,7 @@ export class M3eMcpService {
           switch (property) {
             case "text": value = node.text; break;
             case "node_type": value = node.nodeType ?? "text"; break;
-            case "certainty": value = node.certainty ?? -1; break;
+            case "certainty": value = certaintyRead(state.nodes, node); break;
             case "scope": value = scopeUri; break;
             case "edge_label": value = parentUri ? edgeLabel : undefined; break;
             case "target_uri": value = node.targetNodeId
@@ -866,7 +872,7 @@ export class M3eMcpService {
         .map(([key, value]) => [key.slice(0, 100), clip(String(value))]));
       return {
         ...basic, details: clip(node.details), note: clip(node.note), link: clip(node.link), attributes,
-        certainty: node.certainty ?? -1,
+        certainty: certaintyRead(state.nodes, node),
         content_truncated: node.text !== basic.text || (node.details ?? "") !== clip(node.details) ||
           (node.note ?? "") !== clip(node.note) || (node.link ?? "") !== clip(node.link) ||
           JSON.stringify(node.attributes ?? {}) !== JSON.stringify(attributes),
