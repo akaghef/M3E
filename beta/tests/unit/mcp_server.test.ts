@@ -280,7 +280,7 @@ describe('M3E MCP SDK protocol adapter', () => {
     const otherTransport = new StreamableHTTPClientTransport(new URL(app.url));
     disposers.unshift(async () => { await client.close(); await otherClient.close(); await app.close(); });
     await client.connect(transport);
-    expect((await client.listTools()).tools).toHaveLength(7);
+    expect((await client.listTools()).tools).toHaveLength(8);
     const result = await client.callTool({ name: 'm3e_get', arguments: { kind: 'maps' } });
     expect(result.structuredContent).toMatchObject({ items: [map] });
     const entered = await client.callTool({ name: 'm3e_context', arguments: { action: 'enter', target: scope.uri } });
@@ -305,7 +305,7 @@ describe('M3E MCP SDK protocol adapter', () => {
     const errors: string[] = []; transport.stderr?.on('data', data => errors.push(String(data)));
     disposers.unshift(() => client.close());
     await client.connect(transport);
-    expect((await client.listTools()).tools).toHaveLength(7);
+    expect((await client.listTools()).tools).toHaveLength(8);
     const result = await client.callTool({ name: 'm3e_get', arguments: { kind: 'maps' } });
     expect(result.isError).toBe(false);
     expect(errors).toEqual([]);

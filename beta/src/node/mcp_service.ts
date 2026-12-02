@@ -19,7 +19,6 @@ import { PROVENANCE_LIMIT, type Provenance, type ProvenanceItem } from "./record
 import { accountForConnection } from "./sync/issuer";
 import { MIN_SEQ_TIMEOUT_CODE, minSeqTimeoutMs, waitForAppliedSeq } from "./sync/min_seq";
 import { isTailscaleHttpsOrigin } from "./remote_access";
-
 import { readMcpCypher } from "./mcp_cypher_read";
 
 const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];

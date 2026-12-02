@@ -65,7 +65,7 @@ MF-L p="M:(開発)> 調査 >> 要件" d=2 n~30 qr=1 qa=2 ql=4 lang=ja
 
 MCP の引数は、成果物を依頼する MF 指定とは別の契約を持つ。 `target` または保持中の focus を起点に、`depth` で parent edge の本数、`scope_depth` で越える scope 境界の数を指定する。既定は `depth` が無制限、`scope_depth` が `0`。`scope_depth: "all"` で scope の深さを制限せずに辿る。node の名前を言い換える指定や出力先の指定は、成果物の導線で使う。
 
-整形本文は MCP のテキスト応答で受け取る。revision、返却範囲の件数、継続位置は構造化応答で取得する。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。node の詳細・属性・scope 付属データを取得する場合は `format: "json"` を指定する。
+整形本文は MCP のテキスト応答で受け取る。MF-T のページでは `refs` がページ内の短い参照を正規 URI に結び付け、`anchors` がページ外の親や edge 端点の名前を渡す。`edges` は parent edge、`links` は relation edge を表す。本文が切り詰められた node の参照は `truncated` に列挙する。revision、返却範囲の件数、継続位置は構造化応答で取得する。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。node の詳細・属性・scope 付属データを取得する場合は `format: "json"` を指定する。
 
 ```json
 {"kind":"state","target":"M:(開発)> 調査 >> 要件","depth":2,"scope_depth":0,"format":"MF-ME"}
