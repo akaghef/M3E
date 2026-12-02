@@ -1,0 +1,172 @@
+.app:has(.workspace.agent-pane-open) {
+  --agent-pane-width: clamp(17rem, 28vw, 22rem);
+  --agent-pane-mobile-height: min(42dvh, 20rem);
+}
+
+.workspace.agent-pane-open {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) var(--agent-pane-width);
+}
+
+.workspace.agent-pane-open > .board {
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace.agent-pane-open > .linear-panel {
+  grid-area: 1 / 1 / 2 / 2;
+}
+
+.app:has(.workspace.agent-pane-open) :is(.wb-right-panel, .wb-panel-tab) {
+  right: calc(var(--agent-pane-width) + 14px);
+}
+
+#orrery-network-control-slot:has(> #agent-pane-toggle) {
+  display: inline-flex;
+}
+
+#agent-pane-toggle {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+#agent-pane-toggle:is(:hover, .is-active) {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+#agent-pane {
+  grid-area: 1 / 2;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-top: 4.25rem;
+  border-inline-start: 1px solid var(--grid-line);
+  background: var(--grid-bg);
+  color: var(--ink);
+  font: 14px/1.45 Inter, "Segoe UI", "Yu Gothic UI", sans-serif;
+}
+
+#agent-pane[hidden] {
+  display: none;
+}
+
+#agent-pane > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+#agent-pane h2,
+#agent-pane h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#agent-pane h2 {
+  font-size: 16px;
+}
+
+#agent-pane h3 {
+  font-size: 15px;
+}
+
+#agent-pane > header button {
+  flex: none;
+  font-size: 21px;
+  line-height: 1;
+}
+
+.agent-pane-entries {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px;
+}
+
+.agent-pane-entry {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.agent-pane-entry:last-child {
+  border-bottom: 0;
+}
+
+.agent-pane-identity {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.agent-pane-state {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.agent-pane-entry dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.agent-pane-entry dt,
+.agent-pane-empty {
+  color: var(--status-ink);
+}
+
+.agent-pane-entry dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-pane-entry ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 760px) {
+  .workspace.agent-pane-open {
+    grid-template: minmax(0, 1fr) var(--agent-pane-mobile-height) / minmax(0, 1fr);
+  }
+
+  .app:has(.workspace.agent-pane-open) :is(.wb-right-panel, .wb-panel-tab) {
+    right: 14px;
+  }
+
+  .app:has(.workspace.agent-pane-open) .wb-bottom-controls {
+    bottom: calc(var(--agent-pane-mobile-height) + 12px);
+  }
+
+  #agent-pane {
+    grid-area: 2 / 1;
+    padding-top: 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--grid-line);
+  }
+
+  #agent-pane-toggle {
+    padding-inline: 5px;
+  }
+}

@@ -46,6 +46,7 @@ document.head.append(agentNodeStyle);
 const agentNodePresence = new NodePresence(readAgentNode);
 import { OrreryNetwork } from "./orrery_network";
 import { AgentActivityOverlay } from "./agent_activity_overlay";
+import { AgentPane } from "./agent_pane";
 import {
   layout as layoutPortLayout,
   TreeSpanCache,
@@ -656,7 +657,9 @@ interface LinearNodeDraft {
 
 
 let map: SavedMap | null = null;
-const agentActivity = new AgentActivityOverlay(board);
+const agentPane = new AgentPane(board, toolbarEl);
+const agentActivity = new AgentActivityOverlay(board, entries => agentPane.setAgents(entries));
+board.addEventListener("m3e:agent-pane-layout-changed", () => applyZoom());
 const orreryNetwork = new OrreryNetwork({ board, canvas, toolbar: toolbarEl, render: () => render(), fit: () => { fitDocument(); }, cycleFit: (reverse) => cycleFit(reverse), point: clientToCanvasPoint,
   observe: snapshot => agentActivity.setSnapshot(snapshot) });
 let fatalLoadError = false;

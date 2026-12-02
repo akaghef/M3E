@@ -6,6 +6,7 @@ import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
 import { isScopeRootNode, isWithinScope } from "../shared/scope_plane";
 import type { AppState } from "../shared/types";
 import { initialLifecycleAnimationMapping, petCatalog, resolvePetSprite } from "./agent_node_assets";
+import type { AgentPaneEntry } from "./agent_pane";
 import activityCss from "./agent_activity_overlay.css?inline";
 
 const activityStyle = document.createElement("style");
@@ -27,6 +28,7 @@ interface Frame {
 interface Assignment {
   actorId?: string;
   authored: AgentCardData;
+  branches: Set<string>;
   frames: Frame[];
 }
 
@@ -94,13 +96,14 @@ export class AgentActivityOverlay {
   private assignments: Assignment[] = [];
   private mapId = "";
   private layout: LayoutResult | null = null;
+  private nodes: AppState["nodes"] = {};
   private visible: ReadonlySet<string> = new Set();
   private snapshot: OrrerySnapshot | null = null;
   private anchors: Anchor[] = [];
   private viewport = { x: 0, y: 0, zoom: 1 };
   private size = { width: 0, height: 0 };
 
-  constructor(board: HTMLElement) {
+  constructor(board: HTMLElement, private readonly updateAgentPane: (entries: readonly AgentPaneEntry[]) => void) {
     this.svg.id = "agent-activity-overlay";
     this.svg.setAttribute("role", "img");
     this.svg.setAttribute("aria-label", "AI agent の活動と担当範囲");
@@ -116,6 +119,7 @@ export class AgentActivityOverlay {
 
   updateMap(mapId: string, state: AppState, layout: LayoutResult, visible: ReadonlySet<string>): boolean {
     this.mapId = mapId;
+    this.nodes = state.nodes;
     this.layout = layout;
     this.visible = visible;
     const bindings = new Map<string, Assignment>();
@@ -127,10 +131,11 @@ export class AgentActivityOverlay {
       if (!assignment) {
         const authored = readAgentNode(source);
         if (!authored) continue;
-        assignment = { actorId: source.attributes?.[ACTOR_ATTRIBUTE], authored, frames: [] };
+        assignment = { actorId: source.attributes?.[ACTOR_ATTRIBUTE], authored, branches: new Set(), frames: [] };
         bindings.set(relation.sourceNodeId, assignment);
       }
       const target = relation.targetNodeId;
+      assignment.branches.add(state.nodes[target].text);
       if (!scopeFrames.has(target)) scopeFrames.set(target, assignmentFrame(state, target, layout, visible));
       const frame = scopeFrames.get(target);
       if (frame && !assignment.frames.includes(frame)) assignment.frames.push(frame);
@@ -154,6 +159,7 @@ export class AgentActivityOverlay {
   clear(): void {
     this.mapId = "";
     this.layout = null;
+    this.nodes = {};
     this.visible = new Set();
     this.assignments = [];
     this.render();
@@ -163,15 +169,32 @@ export class AgentActivityOverlay {
     this.frames.replaceChildren();
     this.badges.replaceChildren();
     this.anchors = [];
-    if (!this.layout) return;
+    this.updateAgentPane(this.renderAssignments());
+    this.place();
+  }
+
+  private renderAssignments(): AgentPaneEntry[] {
+    if (!this.layout) return [];
+    const entries: AgentPaneEntry[] = [];
     const actors = new Map((this.snapshot?.actors ?? []).map(actor => [actor.id, actor]));
     const attention = new Set(this.snapshot?.attention.filter(request => request.state === "open").map(request => request.actorId));
     const assignmentOffsets = new Map<Frame, number>();
     const selected = new Map<string, number>();
-    for (const { actorId, authored, frames } of this.assignments) {
+    for (const { actorId, authored, branches, frames } of this.assignments) {
       const actor = actorId ? actors.get(actorId) : undefined;
       const name = authored.name || authored.title || "AI agent";
       const working = isOrreryActorWorking(actor);
+      const lifecycleState = actor?.observationState === "observed" ? actor.lifecycleState : "unobservable";
+      const activity = working ? "作業中" : lifecycleState ? activityLabels[lifecycleState] : "状態不明";
+      const focus = actor?.kind === "ai" && actor.observationState === "observed" ? actor.focus : undefined;
+      const suffix = `｜担当 ${name}`;
+      const paneTitle = (title: string) => title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+      const focusedNode = focus?.mapId === this.mapId ? this.nodes[focus.nodeId] : undefined;
+      entries.push({
+        name, state: activity, assignments: [...branches].map(paneTitle),
+        focus: focusedNode ? paneTitle(focusedNode.text) : undefined,
+        lastActiveAt: actor?.lastActiveAt, backend: actor?.backend,
+      });
       const color = working ? "normal" : authored.semanticColor ?? "unset";
       const style = `agent-semantic-${color}`;
       const anchor = frames[0];
@@ -184,8 +207,6 @@ export class AgentActivityOverlay {
         this.label(`担当 · ${name}`, style, frame, -8, -7 - lane * 14);
       }
       if (anchor) {
-        const lifecycleState = actor?.observationState === "observed" ? actor.lifecycleState : "unobservable";
-        const activity = working ? "作業中" : lifecycleState ? activityLabels[lifecycleState] : "状態不明";
         const sprite = petCatalog.some(pet => pet.id === authored.icon)
           ? resolvePetSprite(authored.icon, working ? "tool-running" : lifecycleState, initialLifecycleAnimationMapping, true) : undefined;
         const rendered = renderAgentCard({
@@ -197,7 +218,6 @@ export class AgentActivityOverlay {
         badge.classList.add("activity-agent-card");
         badge.innerHTML = rendered.svg;
       }
-      const focus = actor?.kind === "ai" && actor.observationState === "observed" ? actor.focus : undefined;
       if (focus?.mapId !== this.mapId || !this.visible.has(focus.nodeId)) continue;
       const position = this.layout.pos[focus.nodeId];
       if (!position) continue;
@@ -207,7 +227,7 @@ export class AgentActivityOverlay {
       this.drawFrame(frame, 4 + 3 * offset, `${style} activity-focus-frame`);
       this.label(`主選択 · ${name}`, style, frame, 2, 15 * offset - 10, "activity-focus-label");
     }
-    this.place();
+    return entries.sort((left, right) => left.name.localeCompare(right.name, "ja"));
   }
 
   private drawFrame(frame: Frame, padding: number, classes: string): void {
