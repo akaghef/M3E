@@ -1,0 +1,25 @@
+{
+  "name": "m3e-flash",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/desktop.cjs",
+  "scripts": {
+    "start": "node src/supervisor.mjs",
+    "test": "node --test test/*.test.mjs",
+    "mcp": "node src/mcp.mjs",
+    "login": "electron .",
+    "structure": "node src/cli.mjs",
+    "install-service": "node src/install-service.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "cheerio": "1.2.0",
+    "electron": "44.4.5",
+    "ipaddr.js": "2.5.0",
+    "markdown-it": "^14.1.0",
+    "mime-types": "^3.0.2",
+    "pdfjs-dist": "6.5.438",
+    "zod": "^3.25.0"
+  }
+}

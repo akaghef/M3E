@@ -3,6 +3,10 @@
     ".",
     "bash scripts/ops/check-personal-path.sh"
   ],
+  "flash-source": [
+    ".",
+    "node scripts/ops/check-flash-source.mjs"
+  ],
   "windows-filenames": [
     ".",
     "node scripts/ops/check-windows-filenames.mjs"

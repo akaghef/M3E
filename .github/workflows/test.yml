@@ -8,6 +8,8 @@ on:
     paths:
       - beta/**
       - final/**
+      - apps/m3e-flash-gateway/**
+      - scripts/ops/check-flash-source.mjs
       - docs/semantic/**
       - .github/workflows/test.yml
       - scripts/ops/preflight.*
@@ -19,6 +21,8 @@ on:
     paths:
       - beta/**
       - final/**
+      - apps/m3e-flash-gateway/**
+      - scripts/ops/check-flash-source.mjs
       - docs/semantic/**
       - .github/workflows/test.yml
       - scripts/ops/preflight.*
@@ -120,3 +124,23 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  flash-gateway:
+    name: Flash gateway source and tests
+    runs-on: ubuntu-latest
+    env:
+      FLASH_FFMPEG: ffmpeg
+      FLASH_FFPROBE: ffprobe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/m3e-flash-gateway/package-lock.json
+      - run: bash scripts/ops/preflight.sh --check flash-source
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci --ignore-scripts
+        working-directory: apps/m3e-flash-gateway
+      - run: npm test
+        working-directory: apps/m3e-flash-gateway

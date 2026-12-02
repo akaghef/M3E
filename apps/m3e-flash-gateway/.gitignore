@@ -1,0 +1,14 @@
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/package-lock.json
+!/src/
+!/test/
+/src/*
+/test/*
+!/src/*.mjs
+!/src/*.cjs
+!/src/*.js
+!/src/*.html
+!/test/*.test.mjs
