@@ -42,6 +42,7 @@ import {
   type PnSafeZone,
 } from "../shared/pn_layout";
 import "./workbench-ui.css";
+import { NodeAttributionPanel } from "./node_attribution_panel";
 
 type ToolId = "select" | "nodes" | "pen" | "highlighter" | "date" | "eraser" | "note";
 type ModalId = "menu" | "settings" | "share" | "help" | "ai" | null;
@@ -179,6 +180,7 @@ type UiSnapshot = {
   displayName: string;
   cameraFollow: boolean;
   joinTokenRequired: boolean;
+  savedAt: string;
 };
 
 const q = <T extends Element>(selector: string): T | null => document.querySelector<T>(selector);
@@ -313,6 +315,7 @@ function readSnapshot(): UiSnapshot {
     displayName,
     cameraFollow: byId("camera-follow-btn")?.getAttribute("aria-pressed") === "true",
     joinTokenRequired: !(byId<HTMLInputElement>("collab-join-token")?.hidden ?? true),
+    savedAt: parseField(meta, "savedAt"),
   };
 }
 
@@ -778,6 +781,7 @@ function RightPanel({
           <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
           <span>{byId("scope-meta")?.textContent || "Scope"}</span>
         </div>
+        <NodeAttributionPanel mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>
           <span>{snapshot.links} links</span>

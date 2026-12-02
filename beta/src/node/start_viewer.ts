@@ -15,6 +15,7 @@ import { spawnSync, spawn, exec } from "child_process";
 import Database from "better-sqlite3";
 import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand } from "./map_commit";
+import { nodeAttribution } from "./attribution";
 import { activeRecordStore, closeActiveRecordStoreOnSignal, localModeStore, openActiveRecordStore } from "./record_store/active";
 import { connectionFromRequest, handleRecordSyncHttp } from "./sync/http";
 import { handleLocalSyncHttp } from "./sync/local_http";
@@ -1026,6 +1027,36 @@ function sendSyncError(
     mapId,
     ...extra,
   });
+}
+
+function parseNodeAttributionRoute(urlPath: string): { mapId: string; nodeId: string } | null {
+  const pathname = new URL(urlPath, "http://localhost").pathname;
+  const match = pathname.match(/^\/api\/maps\/([^/]+)\/nodes\/([^/]+)\/attribution$/);
+  if (!match) return null;
+  return { mapId: decodeURIComponent(match[1]!), nodeId: decodeURIComponent(match[2]!) };
+}
+
+/** Display name and commit time for the selected node. No record ids in the body. */
+async function handleNodeAttributionApi(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  route: { mapId: string; nodeId: string },
+): Promise<void> {
+  if (req.method !== "GET") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+  const store = activeRecordStore();
+  if (store === null || route.mapId === "" || route.nodeId === "") {
+    sendJson(res, 200, { ok: true, lastEdit: null, created: null });
+    return;
+  }
+  try {
+    const attribution = await nodeAttribution(store, route.mapId, route.nodeId);
+    sendJson(res, 200, { ok: true, lastEdit: attribution.lastEdit, created: attribution.created });
+  } catch {
+    sendJson(res, 500, { ok: false, error: "Attribution is unavailable." });
+  }
 }
 
 function parseMapId(urlPath: string): string | null {
@@ -4621,6 +4652,12 @@ export function createAppServer(): http.Server {
     const linkRoute = parseLinkRoute(req.url ?? "/", req.method ?? "GET");
     if (linkRoute) {
       await handleLinkApi(req, res, linkRoute);
+      return;
+    }
+
+    const attributionRoute = parseNodeAttributionRoute(req.url ?? "/");
+    if (attributionRoute) {
+      await handleNodeAttributionApi(req, res, attributionRoute);
       return;
     }
 

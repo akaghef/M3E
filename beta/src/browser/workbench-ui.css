@@ -331,6 +331,27 @@
   background: #fbfbfc;
 }
 
+.wb-attribution {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  color: #71737d;
+  font-size: 12px;
+}
+
+.wb-attribution div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wb-attribution strong {
+  color: #24242a;
+  font-weight: 650;
+  text-align: right;
+}
+
 .wb-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1126,6 +1147,8 @@ body.wb-object-size-off .object-size-label {
 :root[data-theme="dark"] .wb-panel-head span,
 :root[data-theme="dark"] .wb-section-title,
 :root[data-theme="dark"] .wb-selected-card span,
+:root[data-theme="dark"] .wb-attribution,
+:root[data-theme="dark"] .wb-attribution span,
 :root[data-theme="dark"] .wb-user-row span,
 :root[data-theme="dark"] .wb-status-line,
 :root[data-theme="dark"] .wb-popover-title,
@@ -1135,6 +1158,10 @@ body.wb-object-size-off .object-size-label {
 :root[data-theme="dark"] .wb-tabs span,
 :root[data-theme="dark"] .wb-share-link {
   color: #94a3b8;
+}
+
+:root[data-theme="dark"] .wb-attribution strong {
+  color: #e5e7eb;
 }
 
 :root[data-theme="dark"] .wb-selected-card,
