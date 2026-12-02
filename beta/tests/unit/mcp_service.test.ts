@@ -891,7 +891,47 @@ describe("M3E MCP semantic service", () => {
     expect(service.call("m3e_get", { kind: "state", context_id: second.context_id }).ok).toBe(true);
   });
 
-  test("unrelated scope edits are silent while relevant edits emit bounded changes and reject stale writes", () => {
+  test("writes acknowledge the actor and publish facts only to interested contexts", () => {
+    const root = model.state.rootId;
+    const a = model.addNode(root, "Scope A");
+    const b = model.addNode(root, "Scope B");
+    model.setScopeBoundary(a, true);
+    model.setScopeBoundary(b, true);
+    const destination = model.addNode(a, "Destination");
+    model.saveToSqlite(dbPath, mapId);
+    const actor = enter(scopeUri(a));
+    const observer = enter(scopeUri(a));
+    const unrelated = enter(scopeUri(b));
+    expect(actor).not.toHaveProperty("snapshot");
+    const context_id = actor.context_id;
+    const create = service.call("m3e_create", { kind: "node", context_id, text: "Only an explicit read shows this" });
+    expect(create.created).toHaveLength(1);
+    const target = create.created[0].uri;
+    const edit = service.call("m3e_update", { kind: "content", context_id, target, text: "Revised content" });
+    const move = service.call("m3e_update", { kind: "batch_move", context_id, target: nodeUri(destination), targets: [target], command_id: "progressive-move" });
+    const remove = service.call("m3e_delete", { context_id, target });
+    const outcomes = [create, edit, move, remove];
+    for (const outcome of outcomes) {
+      expect(outcome).toMatchObject({ ok: true, committed: true, revision: expect.any(String) });
+      expect(outcome).not.toHaveProperty("snapshot");
+    }
+    const notices = service.events(observer.context_id).events;
+    expect(notices).toHaveLength(outcomes.length);
+    notices.forEach((notice: Record<string, unknown>, i: number) => {
+      expect(notice).toMatchObject({ type: "map_changed", revision: outcomes[i]!.revision, affected_resources: [scopeUri(a)] });
+      expect(notice).not.toHaveProperty("changed_nodes");
+      expect(notice).not.toHaveProperty("snapshot");
+    });
+    expect(service.events(actor.context_id).events).toEqual([]);
+    expect(service.events(unrelated.context_id).events).toEqual([]);
+    const read = service.call("m3e_get", { kind: "state", context_id: observer.context_id, target: scopeUri(a) });
+    expect(read).toMatchObject({ ok: true, revision: remove.revision, total: 2 });
+    const noOp = service.call("m3e_update", { kind: "content", context_id, target: nodeUri(destination), text: "Destination" });
+    expect(noOp).toMatchObject({ ok: true, committed: false, revision: remove.revision });
+    expect(service.events(observer.context_id).events).toHaveLength(outcomes.length);
+  });
+
+  test("unrelated scope edits are silent while relevant edits emit a lightweight notice and reject stale writes", () => {
     const a = model.addNode(model.state.rootId, "A");
     const b = model.addNode(model.state.rootId, "B");
     model.state.nodes[a].nodeType = "folder";
@@ -906,15 +946,18 @@ describe("M3E MCP semantic service", () => {
     externalEdit((other) => other.editNode(aChild, "A changed externally"));
     const events = service.events(context.context_id).events;
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      type: "map_changed", changed_count: 1, links_changed: false, requires_read: false,
-      changed_nodes: [expect.objectContaining({ uri: nodeUri(aChild), change: "updated", text: "A changed externally" })],
-    });
+    expect(events[0]).toMatchObject({ type: "map_changed", affected_resources: [scopeUri(a)], requires_read: true, revision: expect.any(String) });
+    expect(events[0]).not.toHaveProperty("changed_nodes");
+    expect(JSON.stringify(events[0])).not.toContain("A changed externally");
+    externalEdit((other) => other.editNode(bChild, "B changed again while A is unread"));
+    expect(service.events(context.context_id).events).toEqual(events);
     const before = saved();
     const rejected = service.call("m3e_create", { kind: "node", context_id: context.context_id, text: "Needs reconsideration" });
     expect(rejected.ok).toBe(false);
-    expect(rejected.error.code).toBe("REVISION_CONFLICT");
+    expect(rejected).toMatchObject({ error: { code: "REVISION_CONFLICT", recovery: "read_state" }, focus: { uri: scopeUri(a) } });
     expect(saved()).toEqual(before);
+    const details = service.call("m3e_get", { kind: "state", context_id: context.context_id, target: scopeUri(a) });
+    expect(details.nodes).toContainEqual(expect.objectContaining({ text: "A changed externally", uri: nodeUri(aChild) }));
   });
 
   test("scope payload edits respect ownership, require rereading changed content and exclude outside surface views", () => {
@@ -938,7 +981,8 @@ describe("M3E MCP semantic service", () => {
     externalEdit((other) => { other.state.linearNotesByScope![a] = "Updated A memo"; });
     const events = service.events(context.context_id).events;
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "map_changed", scope_payload_changed: true, requires_read: true });
+    expect(events[0]).toMatchObject({ type: "map_changed", affected_resources: [scopeUri(a)], requires_read: true });
+    expect(JSON.stringify(events[0])).not.toContain("Updated A memo");
     const before = saved();
     expect(service.call("m3e_create", { kind: "node", context_id: context.context_id, text: "Stale payload understanding" }).error.code)
       .toBe("REVISION_CONFLICT");
@@ -1036,14 +1080,15 @@ describe("M3E MCP semantic service", () => {
     ["too many attributes", { attributes: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`key${i}`, `value${i}`])) }],
     ["truncated attribute value", { attributes: { long: "x".repeat(600) } }],
     ["truncated attribute key", { attributes: { ["key".repeat(40)]: "value" } }],
-  ])("an incomplete event delta requires a read: %s", (_case, patch) => {
+  ])("change notices keep optional node content behind a read: %s", (_case, patch) => {
     const child = model.addNode(model.state.rootId, "Original");
     model.saveToSqlite(dbPath, mapId);
     const context = enter();
     externalEdit((other) => { Object.assign(other.state.nodes[child], patch); });
     const events = service.events(context.context_id).events;
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "map_changed", changed_count: 1, requires_read: true });
+    expect(events[0]).toMatchObject({ type: "map_changed", affected_resources: [mapUri()], requires_read: true });
+    expect(events[0]).not.toHaveProperty("changed_nodes");
   });
 
   test("content, move, scopen, unscopen and delete reuse the retained context", () => {

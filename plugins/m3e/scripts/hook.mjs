@@ -94,13 +94,19 @@ async function main() {
         deny('M3E has no current context binding for this session and endpoint. Enter the target Map or Scope before writing.'); return;
       }
       const queue = await readJson(path.join(directory, 'queue.json')).catch(() => undefined);
-      // This reads event deltas, never a Map snapshot, and does not acknowledge events.
+      // Read retained change notices without acknowledging them.
       const current = await fetchJson(eventsUrl(binding));
       if (!Array.isArray(current.events) || !Number.isFinite(current.event_cursor)) throw new Error('M3E returned malformed events.');
       const events = [...(queue?.events || []), ...current.events].filter(event => event.cursor > binding.event_cursor);
-      if (current.requires_refocus || current.resync_required || (queue?.resync_required && queue.event_cursor > binding.event_cursor) || events.some(event => event.requires_refocus || ['focus_invalidated', 'subscription_invalidated', 'resync_required'].includes(event.type))) {
+      if (current.requires_refocus || events.some(event => event.requires_refocus || event.type === 'focus_invalidated')) {
         const focus = current.focus?.name || 'an available Scope';
         deny(`M3E changed the selected Scope or its subscriptions. The pending write was stopped. Current focus: ${focus}. Review the returned changes, then explicitly select a valid focus with m3e_context before writing again.`); return;
+      }
+      if (current.resync_required || (queue?.resync_required && queue.event_cursor > binding.event_cursor) || events.some(event => event.type === 'resync_required')) {
+        deny('M3E could not replay all change notices. Read the current scope with m3e_get kind state using the same context_id before retrying.'); return;
+      }
+      if (events.some(event => event.type === 'subscription_invalidated')) {
+        deny('A subscribed M3E scope is no longer available. Read the current focus with m3e_get before retrying.'); return;
       }
       if (events.length) {
         const unique = [...new Map(events.map(event => [event.cursor, event])).values()].sort((a, b) => a.cursor - b.cursor);
@@ -112,7 +118,7 @@ async function main() {
         const incomplete = !limited || unique.some(event => event.requires_read === true);
         if (incomplete || typeof args.expected_revision !== 'string' || args.expected_revision !== latest.revision) {
           const explanation = incomplete
-            ? 'The change exceeds the retained delta. Read the changed target with m3e_get, then reconsider the operation.'
+            ? 'Read the changed target with m3e_get kind state using the same context_id, then reconsider the operation.'
             : 'Review the changes and reconsider the operation. A revised write may acknowledge the shown revision with expected_revision; another GET is not required for a complete delta.';
           output({ hookSpecificOutput: {
             hookEventName: 'PreToolUse', permissionDecision: 'deny',

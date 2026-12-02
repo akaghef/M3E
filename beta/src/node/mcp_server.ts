@@ -19,7 +19,7 @@ export interface M3eMcpOptions {
 }
 
 export const M3E_MCP_INSTRUCTIONS = `M3E is a graphical workspace of maps, nodes and scopes. A scope is an explicit cognition/editing boundary within a map; ordinary hierarchy does not create a scope. Discover maps with m3e_get (kind maps or search), or use a supplied M3E resource URI, then enter it with m3e_context. Keep the returned context_id for subsequent operations. A context has one focus and multiple subscriptions. Tool results contain human summaries and structured machine references; display names to humans, not identifiers.
-The tools contain the normal workflow; no local skill, repository instruction or prompt is required. Resources m3e://docs/glossary, m3e://docs/data-model, m3e://docs/map-manager, m3e://docs/operations and m3e://docs/mindmap-format provide canonical meaning, structural judgment and operation guidance. Reading a resource does not join or subscribe. Tools return bounded state, pagination and retained revision information. Continue using returned context and references; do not repeatedly fetch a whole map, generate node IDs, edit raw state, or recolor automatically. Review changed_nodes in a change event, then use its revision as expected_revision to acknowledge the change without another GET. If requires_read is true, read the changed target first. A focus-invalidated/resync event or failed consistency check requires re-evaluating the requested target and explicitly focusing a surviving scope before writing. Never silently retry a write against a new focus.`;
+The tools contain the normal workflow; no local skill, repository instruction or prompt is required. Resources m3e://docs/glossary, m3e://docs/data-model, m3e://docs/map-manager, m3e://docs/operations and m3e://docs/mindmap-format provide canonical meaning, structural judgment and operation guidance. Reading a resource does not join or subscribe. Tools return bounded state, pagination and retained revision information. Continue using returned context and references; do not repeatedly fetch a whole map, generate node IDs, edit raw state, or recolor automatically. Writes return the committed outcome and revision. Change notifications report which subscribed scope changed and its revision. Request details through m3e_get: use state for the affected scope or changes with a known journal position for committed deltas. Read affected state with the retained context before retrying a stale write. A focus-invalidated/resync event or failed consistency check requires re-evaluating the requested target and explicitly focusing a surviving scope before writing. Never silently retry a write against a new focus.`;
 
 export const M3E_DOC_RESOURCES = [
   { key: 'glossary', name: 'M3E vocabulary', description: 'Canonical meaning of map, node, scope, edge, parent edge, relation edge, alias and display terms.' },
@@ -49,7 +49,6 @@ function resultSummary(name: string, value: RecordValue): string {
   }
   const focus = reference(value.focus);
   const target = reference(value.target);
-  const changed = record(value.changed);
   if (name === 'm3e_feedback') return 'Feedback recorded.';
   if (name === 'm3e_context') return focus ? `Context ready at ${focus.name}. ${references(value.subscriptions).length} subscriptions.` : 'Context updated.';
   if (name === 'm3e_cypher') return `Cypher: ${Array.isArray(value.rows) ? value.rows.length : 0} rows returned${value.truncated ? '; result truncated' : ''}.`;
@@ -60,13 +59,15 @@ function resultSummary(name: string, value: RecordValue): string {
     if (Array.isArray(value.items)) return `${items.length} results${typeof value.total === 'number' ? ` of ${value.total}` : ''}${items.length ? `: ${items.slice(0, 12).map(item => item.name).join(', ')}` : '.'}${items.length > 12 ? '…' : ''}`;
     return `${target?.name || 'Map content'}: ${Array.isArray(value.nodes) ? value.nodes.length : 0} nodes returned${value.next_offset !== null && value.next_offset !== undefined ? '; more results available' : ''}.`;
   }
-  const counts = ['created', 'updated', 'deleted'].flatMap(key => typeof changed[key] === 'number' ? [`${changed[key]} ${key}`] : []);
-  return `Change saved${counts.length ? `: ${counts.join(', ')}` : ''}${focus ? ` in ${focus.name}` : ''}.`;
+  if (value.committed === false) return 'No change was needed.';
+  if (value.replayed === true) return 'The earlier write was already committed.';
+  if (typeof value.warning === 'string') return value.warning;
+  return focus ? `Write committed in ${focus.name}.` : 'Write committed.';
 }
 
 const targetSchema = z.string().min(1).max(4096).describe('Canonical M3E resource URI returned by discovery, e.g. m3e://maps/{map_id}/scopes/{node_id}, or human path M:(map label)> Parent >> Scope. Use > within a scope and >> at a scope boundary; never guess ambiguous names.');
 const contextSchema = z.string().min(1).max(100).describe('Opaque context_id returned by m3e_context enter. Keep it internally; use the returned human focus name in reports.');
-const revisionSchema = z.string().min(1).max(256).optional().describe('Normally omit: Core uses the retained baseline and rejects stale writes. After reviewing a relevant changed_nodes event, pass its revision to acknowledge that delta without another GET. Invalidated focus still requires explicit refocus.');
+const revisionSchema = z.string().min(1).max(256).optional().describe('Normally omit. Core uses the retained baseline and rejects stale writes. A change notification is a signal to read the affected scope before writing. Invalidated focus requires explicit refocus.');
 // A resend with the same command_id is applied once and answers with the first result.
 const commandIdSchema = z.string().min(1).max(200).optional();
 const journalPosition = z.object({
@@ -144,12 +145,16 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     // Overflow control messages describe a gap after the current cursor, so they
     // deliberately reuse it. Ordinary replayed changes remain deduplicated.
     if (cursor < watch.cursor || (cursor === watch.cursor && event.type !== 'resync_required')) return;
-    const uris = new Set(watch.uris);
+    const affected = Array.isArray(event.affected_resources) ? event.affected_resources : [];
+    const uris = new Set(event.type === 'map_changed' && affected.length ?
+      affected.filter((uri): uri is string => typeof uri === 'string' && watch.uris.has(uri)) : watch.uris);
     const newFocus = reference(event.focus);
-    if (newFocus) uris.add(newFocus.uri);
+    if (newFocus && event.type !== 'map_changed') uris.add(newFocus.uri);
     for (const uri of uris) await server.server.sendResourceUpdated({ uri, _meta: { m3e: event } });
-    if (event.requires_refocus || event.type === 'resync_required') {
+    if (event.requires_refocus) {
       await server.server.sendLoggingMessage({ level: 'warning', logger: 'M3E', data: 'M3E context changed. Re-evaluate the target and focus a surviving scope before the next write.' });
+    } else if (event.type === 'resync_required') {
+      await server.server.sendLoggingMessage({ level: 'warning', logger: 'M3E', data: 'M3E could not replay all change notices. Read the current scope with m3e_get before writing.' });
     }
     watch.cursor = cursor;
   }
@@ -247,7 +252,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
 
   server.registerTool('m3e_context', {
     title: 'Join and focus M3E',
-    description: 'Enter a map/scope target to get a retained context, focus, subscriptions and a compact snapshot. enter requires target; focus changes the one focus and requires context_id + target; subscribe/unsubscribe change additional target subscriptions; leave closes context_id. Keep context_id for later tools. Focus changes do not discard other subscriptions. Read resources without entering when only reference material is needed. After focus_invalidated or resync_required, review the returned focus/event and explicitly focus the intended surviving target before writing. Canon: m3e://docs/glossary and m3e://docs/map-manager.',
+    description: 'Enter a map/scope target to get retained context, focus, subscriptions and revision. Request a snapshot explicitly with m3e_get kind state. enter requires target; focus changes the one focus and requires context_id + target; subscribe/unsubscribe change additional target subscriptions; leave closes context_id. Keep context_id for later tools. Focus changes do not discard other subscriptions. Read resources without entering when only reference material is needed. After focus_invalidated or resync_required, review the returned focus/event and explicitly focus the intended surviving target before writing. Canon: m3e://docs/glossary and m3e://docs/map-manager.',
     inputSchema: z.object({ action: z.enum(['enter', 'focus', 'subscribe', 'unsubscribe', 'leave']), target: targetSchema.optional(), context_id: contextSchema.optional(), after: journalPosition.optional().describe('Confirmed journal position from a prior state or changes read. Use with enter.') }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, args => invoke('m3e_context', args));

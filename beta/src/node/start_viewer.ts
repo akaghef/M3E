@@ -446,7 +446,9 @@ function broadcastMapUpdate(mapId: string, savedAt: string, sourceTabId: string 
   const change = store?.mapChanges.latest(mapId, store.seq());
   if (change && broadcastRevisions.get(mapId) === change.revision) return;
   if (change) broadcastRevisions.set(mapId, change.revision);
-  mcpService.notifyMapChanged(mapId);
+  void mcpService.notifyDurableMapChanged(mapId).catch(() => {
+    // A failed database commit must not be advertised by the MCP event stream.
+  });
   const frame = mapRecordChangeFrame({ mapId, savedAt, sourceTabId, ...change, ...(synchronized ? { synchronized } : {}) });
   for (let i = mapWatchClients.length - 1; i >= 0; i--) {
     if (mapWatchClients[i].mapId === mapId) {

@@ -46,8 +46,8 @@ type Ref = { mapId: string; nodeId: string; kind: "map" | "scope" | "node"; uri:
 type Event = { cursor: number; type: string; message: string; [key: string]: unknown };
 type Context = {
   id: string; dbPath: string; focus: Ref | null; subscriptions: Map<string, Ref>;
-  baseline: Map<string, SavedMap>; observed: Map<string, string>; invalidated: boolean;
-  events: Event[]; cursor: number; touched: number; listeners: Set<(event: Event) => void>;
+  baseline: Map<string, SavedMap>; observed: Map<string, SavedMap | null>; invalidated: boolean;
+  events: { event: Event; bytes: number }[]; eventBytes: number; cursor: number; touched: number; listeners: Set<(event: Event) => void>;
   /**
    * Read set: the records (rk) this participation was shown, at the rev it saw, oldest first.
    * Kept only on a store in Neo4j; SQLite has no record keys.
@@ -60,6 +60,7 @@ const WRITE_TOOLS = new Set(["m3e_create", "m3e_update", "m3e_delete"]);
 /** Command lines read from Neo4j before a synchronous mutation, keyed by map id and command id. */
 type PrefetchedCommand = Map<string, StoredCommand | null>;
 type JournalPosition = { seq: number; history: string; anchor: string; map: string };
+type MapChange = { before: SavedMap; after: SavedMap; changes: readonly RecordChange[]; seq: number };
 
 export interface M3eMcpServiceOptions {
   dbPath: () => string;
@@ -176,7 +177,12 @@ function saved(db: string, mapId: string): SavedMap {
   try { return RapidMvpModel.loadSavedMapFromSqlite(db, mapId); }
   catch { return fail("MAP_NOT_FOUND", "The requested map is unavailable."); }
 }
-function revision(doc: SavedMap): string { return RapidMvpModel.savedRevision(doc); }
+const savedRevisions = new WeakMap<SavedMap, string>();
+function revision(doc: SavedMap): string {
+  let value = savedRevisions.get(doc);
+  if (value === undefined) { value = RapidMvpModel.savedRevision(doc); savedRevisions.set(doc, value); }
+  return value;
+}
 function rawModel(state: AppState): RapidMvpModel {
   const model = new RapidMvpModel();
   model.state = copy(state);
@@ -278,6 +284,9 @@ export class M3eMcpService {
   private readonly exports = new McpExports();
   /** Set only for the synchronous `call` that follows a Neo4j prefetch. Absent means "not prefetched". */
   private prefetchedCommands: PrefetchedCommand | null = null;
+  private pendingAnnouncements: (() => void)[] | null = null;
+  private publishedStore: RecordWorkspaceStore | null = null;
+  private readonly publishedRevisions = new Map<string, string>();
   constructor(private readonly options: M3eMcpServiceOptions) {}
 
   private commandKey(mapId: string, commandId: string): string {
@@ -328,52 +337,31 @@ export class M3eMcpService {
   }
   private emit(context: Context, type: string, message: string, data: Args = {}): void {
     const event: Event = { cursor: ++context.cursor, type, message, ...data, focus: publicRef(context.focus), requires_refocus: context.invalidated };
-    // Bound both individual deltas and the aggregate replay response.
-    if (Array.isArray(event.changed_nodes)) {
-      while (event.changed_nodes.length && Buffer.byteLength(JSON.stringify(event)) > 24_000) { event.changed_nodes.pop(); event.requires_read = true; }
+    const bytes = Buffer.byteLength(JSON.stringify(event));
+    context.events.push({ event, bytes });
+    context.eventBytes += bytes;
+    while (context.events.length > MAX_EVENTS || (context.events.length > 1 && context.eventBytes > 240_000)) {
+      context.eventBytes -= context.events.shift()!.bytes;
     }
-    context.events.push(event);
-    while (context.events.length > MAX_EVENTS || (context.events.length > 1 && Buffer.byteLength(JSON.stringify(context.events)) > 240_000)) context.events.shift();
     for (const listener of context.listeners) { try { listener(event); } catch { context.listeners.delete(listener); } }
   }
-  private reconcile(context: Context, mapId: string, doc: SavedMap | null, ownChange = false): void {
+  private reconcile(context: Context, mapId: string, doc: SavedMap | null, ownChange = false,
+    delta?: { before: string; touched: Set<string> | null }): void {
     const nextRevision = doc ? revision(doc) : "deleted";
-    if (context.observed.get(mapId) === nextRevision) return;
-    context.observed.set(mapId, nextRevision);
+    const lastObserved = context.observed.get(mapId);
+    const observed = lastObserved ? revision(lastObserved) : lastObserved === null ? "deleted" : undefined;
+    if (observed === nextRevision) return;
+    context.observed.set(mapId, doc);
     const previous = context.baseline.get(mapId);
-    const watched = [...context.subscriptions.values(), ...(context.focus ? [context.focus] : [])].filter((ref) => ref.mapId === mapId);
-    const relevantIds = new Set<string>();
-    for (const ref of watched) {
-      if (previous?.state.nodes[ref.nodeId]) for (const id of descendants(previous.state, ref.nodeId)) relevantIds.add(id);
-      if (doc?.state.nodes[ref.nodeId]) for (const id of descendants(doc.state, ref.nodeId)) relevantIds.add(id);
-    }
-    const changedIds = [...relevantIds].filter((id) => JSON.stringify(previous?.state.nodes[id]) !== JSON.stringify(doc?.state.nodes[id]));
-    const relevantLinks = (state?: AppState) => Object.values(state?.links ?? {}).filter((link) => relevantIds.has(link.sourceNodeId) || relevantIds.has(link.targetNodeId));
-    const linksChanged = JSON.stringify(relevantLinks(previous?.state)) !== JSON.stringify(relevantLinks(doc?.state));
-    const payloadChanged = JSON.stringify(scopePayload(previous?.state, relevantIds)) !== JSON.stringify(scopePayload(doc?.state, relevantIds));
-    if (doc && previous && !ownChange && !changedIds.length && !linksChanged && !payloadChanged) {
-      // Parent topology can change outside the subtree. Keep the retreat chain current.
-      if (context.focus?.mapId === mapId && doc.state.nodes[context.focus.nodeId]) context.focus = refFor(mapId, doc.state, context.focus.nodeId, context.focus.kind);
-      for (const [uri, ref] of context.subscriptions) {
-        if (ref.mapId === mapId && doc.state.nodes[ref.nodeId]) context.subscriptions.set(uri, refFor(mapId, doc.state, ref.nodeId, ref.kind));
-      }
-      // Full-map CAS stays current without making unrelated scope changes interrupt this participant.
+    const watched = new Map([...context.subscriptions.values(), ...(context.focus ? [context.focus] : [])]
+      .filter(ref => ref.mapId === mapId).map(ref => [ref.uri, ref]));
+    const touched = delta && observed === delta.before ? delta.touched : null;
+    const affected = ownChange ? [] : [...watched.values()]
+      .filter(ref => touched ? touched.has(ref.nodeId) : this.scopeChanged(ref, lastObserved?.state, doc?.state)).map(ref => ref.uri);
+    if (doc && previous && !ownChange && affected.length === 0 && observed === revision(previous)) {
+      // Keep an unrelated change from invalidating this context's write revision.
       context.baseline.set(mapId, doc);
-      return;
     }
-    const changes = changedIds.slice(0, 30).map((id) => {
-      const old = previous?.state.nodes[id], node = doc?.state.nodes[id];
-      const state = node ? doc!.state : previous!.state;
-      const changedFields = [...new Set([...Object.keys(old ?? {}), ...Object.keys(node ?? {})])].filter((key) => JSON.stringify((old as unknown as Args)?.[key]) !== JSON.stringify((node as unknown as Args)?.[key]));
-      return { ...publicRef(refFor(mapId, state, id)), change: !old ? "created" : !node ? "deleted" : "updated", changed_fields: changedFields, ...(node ? { text: node.text.slice(0, 2000), node_type: node.nodeType ?? "text", child_count: node.children.length, attributes: Object.fromEntries(Object.entries(node.attributes ?? {}).slice(0, 12).map(([key, value]) => [key.slice(0, 100), value.slice(0, 500)])) } : {}) };
-    });
-    // The nodes whose content the event shows (the first 30 that still exist).
-    const shownIds = changedIds.slice(0, 30).filter((id) => doc?.state.nodes[id]);
-    const attributesTruncated = changedIds.some((id) => {
-      const entries = Object.entries(doc?.state.nodes[id]?.attributes ?? {});
-      return entries.length > 12 || entries.some(([key, value]) => key.length > 100 || value.length > 500);
-    });
-    const delta = { changed_nodes: changes, changed_count: changedIds.length, links_changed: linksChanged, scope_payload_changed: payloadChanged, requires_read: changedIds.length > 30 || linksChanged || payloadChanged || attributesTruncated || changes.some((change) => change.changed_fields.some((field) => !["text", "attributes", "nodeType", "id"].includes(field)) || (change.text?.length ?? 0) >= 2000 || JSON.stringify(change.attributes ?? {}).length >= 6000), affected_resources: watched.slice(0, 10).map((ref) => ref.uri) };
     let invalidated = false;
     if (context.focus?.mapId === mapId) {
       const old = context.focus;
@@ -382,8 +370,7 @@ export class M3eMcpService {
         const ancestor = old.ancestors.find((id) => doc?.state.nodes[id] && (old.kind !== "scope" || id === doc.state.rootId || doc.state.nodes[id]!.nodeType === "folder"));
         context.focus = ancestor && doc ? refFor(mapId, doc.state, ancestor) : null;
         context.invalidated = true; invalidated = true;
-        this.observe(context, mapId, { nodes: shownIds });
-        this.emit(context, "focus_invalidated", "The focused boundary disappeared. Re-evaluate and explicitly focus a surviving target before writing.", { map_uri: mapUri(mapId), affected_uri: old.uri, revision: nextRevision, ...delta });
+        this.emit(context, "focus_invalidated", "The focused boundary disappeared. Re-evaluate and explicitly focus a surviving target before writing.", { map_uri: mapUri(mapId), affected_uri: old.uri, revision: nextRevision, affected_resources: affected });
       } else if (doc) context.focus = refFor(mapId, doc.state, old.nodeId, old.kind);
     }
     for (const [uri, ref] of context.subscriptions) {
@@ -394,14 +381,69 @@ export class M3eMcpService {
         this.emit(context, "subscription_invalidated", "A subscribed boundary disappeared.", { map_uri: mapUri(mapId), affected_uri: uri, revision: nextRevision });
       } else if (doc) context.subscriptions.set(uri, refFor(mapId, doc.state, ref.nodeId, ref.kind));
     }
-    if (!invalidated && !ownChange) this.observe(context, mapId, { nodes: shownIds });
-    if (!invalidated && !ownChange) this.emit(context, "map_changed", "The map changed. Review the change before applying further edits.", { map_uri: mapUri(mapId), revision: nextRevision, ...delta });
+    if (!invalidated && affected.length) {
+      this.emit(context, "map_changed", "The subscribed scope changed. Read the relevant state before writing.", {
+        map_uri: mapUri(mapId), revision: nextRevision, affected_resources: affected, requires_read: true,
+      });
+    }
+  }
+
+  private touchedAncestors(change: MapChange): Set<string> | null {
+    const nodes = new Set<string>();
+    const links = new Set<string>();
+    for (const patch of change.changes) {
+      if (patch.kind === "node" || patch.kind === "edge") nodes.add(patch.key[0]!);
+      else if (patch.kind === "graph-link") links.add(patch.key[0]!);
+      else if (patch.kind === "attribute") {
+        (patch.key[0] === "node" ? nodes : links).add(patch.key[1]!);
+      } else return null; // Scope payload has its own ownership rules.
+    }
+    const result = new Set<string>();
+    for (const state of [change.before.state, change.after.state]) {
+      const seen = new Set<string>();
+      const include = (id: string) => {
+        let cursor: string | null = id;
+        while (cursor && !seen.has(cursor)) {
+          seen.add(cursor);
+          result.add(cursor);
+          cursor = state.nodes[cursor]?.parentId ?? null;
+        }
+      };
+      for (const id of nodes) include(id);
+      for (const id of links) {
+        const link = state.links?.[id];
+        if (link) { include(link.sourceNodeId); include(link.targetNodeId); }
+      }
+    }
+    return result;
+  }
+
+  private scopeChanged(ref: Ref, before?: AppState, after?: AppState): boolean {
+    if (!before?.nodes[ref.nodeId] || !after?.nodes[ref.nodeId]) return true;
+    const relevant = new Set<string>();
+    for (const state of [before, after]) {
+      const nodes = walkState(state, ref, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, false);
+      for (const { id } of nodes) relevant.add(id);
+    }
+    for (const id of relevant) {
+      if (JSON.stringify(before.nodes[id]) !== JSON.stringify(after.nodes[id])) return true;
+    }
+    const links = (state: AppState) => Object.values(state.links ?? {})
+      .filter(link => relevant.has(link.sourceNodeId) || relevant.has(link.targetNodeId));
+    return JSON.stringify(links(before)) !== JSON.stringify(links(after)) ||
+      JSON.stringify(scopePayload(before, relevant)) !== JSON.stringify(scopePayload(after, relevant));
   }
   /** Called by the server's real change broadcast, never by a polling timer. */
-  notifyMapChanged(mapId: string): void {
+  notifyMapChanged(mapId: string, change?: MapChange): void {
+    const store = activeRecordStore();
+    if (store !== this.publishedStore) { this.publishedStore = store; this.publishedRevisions.clear(); }
+    const publishedRevision = store?.mapChanges.cursor(mapId, store.seq()).revision;
+    if (publishedRevision !== undefined && this.publishedRevisions.get(mapId) === publishedRevision) return;
+    if (change && store && (!store.hasMap(mapId) || store.revisionOf(mapId) !== String(change.seq))) change = undefined;
     const dbPath = this.options.dbPath();
-    let doc: SavedMap | null = null;
-    let loaded = false;
+    let doc: SavedMap | null = change?.after ?? null;
+    let loaded = change !== undefined;
+    const delta = change && { before: revision(change.before), touched: this.touchedAncestors(change) };
     for (const context of this.contexts.values()) {
       if (context.dbPath !== dbPath) continue;
       if (context.focus?.mapId !== mapId && ![...context.subscriptions.values()].some((ref) => ref.mapId === mapId)) continue;
@@ -409,15 +451,30 @@ export class M3eMcpService {
         loaded = true;
         try { doc = saved(dbPath, mapId); } catch { /* map deletion */ }
       }
-      this.reconcile(context, mapId, doc);
+      this.reconcile(context, mapId, doc, false, delta);
     }
+    if (publishedRevision !== undefined) this.publishedRevisions.set(mapId, publishedRevision);
+  }
+  async notifyDurableMapChanged(mapId: string): Promise<void> {
+    const store = activeRecordStore();
+    const held = await awaitDurableCommit(store);
+    if (held.ok && store === activeRecordStore()) this.notifyMapChanged(mapId);
+  }
+
+  private announce(mapId: string, doc: SavedMap, change?: MapChange): void {
+    const publish = () => {
+      this.notifyMapChanged(mapId, change);
+      this.options.onSaved?.(mapId, doc.savedAt);
+    };
+    if (this.pendingAnnouncements) this.pendingAnnouncements.push(publish);
+    else publish();
   }
   events(contextId: string, after = 0): any {
     try {
       const context = this.context(contextId);
       if (!Number.isSafeInteger(after) || after < 0 || after > context.cursor) fail("INVALID_CURSOR", "The event cursor is invalid.");
-      const overflow = after < (context.events[0]?.cursor ?? 1) - 1;
-      return { ok: true, events: context.events.filter((event) => event.cursor > after), event_cursor: context.cursor, expires_at: this.expires(context), resync_required: overflow, requires_refocus: context.invalidated, focus: publicRef(context.focus) };
+      const overflow = after < (context.events[0]?.event.cursor ?? 1) - 1;
+      return { ok: true, events: context.events.filter(({ event }) => event.cursor > after).map(({ event }) => event), event_cursor: context.cursor, expires_at: this.expires(context), resync_required: overflow, requires_refocus: context.invalidated, focus: publicRef(context.focus) };
     } catch (err) { return this.error(err); }
   }
   listen(contextId: string, listener: (event: Event) => void): () => void {
@@ -468,19 +525,25 @@ export class M3eMcpService {
   private summary(context: Context): Args {
     const focus = context.focus;
     const doc = focus ? context.baseline.get(focus.mapId) : null;
-    const node = focus && doc?.state.nodes[focus.nodeId];
     return {
       context_id: context.id, revision: doc ? revision(doc) : null, focus: publicRef(focus),
       subscriptions: [...context.subscriptions.values()].map(publicRef), event_cursor: context.cursor, expires_at: this.expires(context),
-      requires_refocus: context.invalidated, operations: TOOLS, documents: DOCUMENTS,
-      snapshot: node && doc && focus ? { node_count: descendants(doc.state, node.id).length, child_count: node.children.length, children: node.children.slice(0, 40).map((id) => publicRef(refFor(focus.mapId, doc.state, id))), children_truncated: node.children.length > 40 } : null,
+      requires_refocus: context.invalidated,
     };
   }
   private expires(context: Context): string { return new Date(context.touched + CONTEXT_TTL).toISOString(); }
   private error(err: unknown): Args {
-    if (err instanceof McpError) return { ok: false, error: { code: err.code, message: err.message } };
-    if ((err as Error)?.message === "REVISION_CONFLICT") return { ok: false, error: { code: "REVISION_CONFLICT", message: "The saved map changed before commit. Refresh the context before retrying." } };
-    return { ok: false, error: { code: "INVALID_OPERATION", message: "The Core rejected this operation. No partial batch was saved." } };
+    const recovery: Record<string, string> = {
+      REVISION_CONFLICT: "read_state", CONFLICT: "read_state",
+      FOCUS_INVALIDATED: "refocus", CONTEXT_EXPIRED: "enter", CONTEXT_REQUIRED: "enter",
+      TARGET_NOT_FOUND: "resolve_target", SCOPE_NOT_FOUND: "resolve_target", DATABASE_UNAVAILABLE: "restore_connection",
+    };
+    const code = err instanceof McpError ? err.code :
+      (err as Error)?.message === "REVISION_CONFLICT" ? "REVISION_CONFLICT" : "INVALID_OPERATION";
+    const message = err instanceof McpError ? err.message :
+      code === "REVISION_CONFLICT" ? "The map changed before commit. Read the focused scope with m3e_get before retrying." :
+        "The Core rejected this operation. Review the operation and its target before retrying.";
+    return { ok: false, error: { code, message, ...(recovery[code] ? { recovery: recovery[code] } : {}) } };
   }
   /**
    * `m3e_get` may name `minSeq`. The read waits until the journal and, when an engine is
@@ -572,15 +635,20 @@ export class M3eMcpService {
       }
       this.prefetchedCommands = cache;
     }
+    const announcements: (() => void)[] = [];
+    this.pendingAnnouncements = writes && store ? announcements : null;
     let result: ReturnType<M3eMcpService["call"]>;
     try {
       result = this.call(tool, input);
     } finally {
       this.prefetchedCommands = null;
+      this.pendingAnnouncements = null;
     }
     if (writes && store && result?.ok) {
       const held = await awaitDurableCommit(store);
-      if (!held.ok) return { ok: false, error: { code: held.code, message: held.error } };
+      if (!held.ok) return this.error(new McpError(held.code, held.error));
+      try { for (const announce of announcements) announce(); }
+      catch { return { ...result, warning: "The write was committed. Change notification failed. Read current state if a listener missed it." }; }
     }
     return result;
   }
@@ -652,7 +720,7 @@ export class M3eMcpService {
       const { ref, doc } = this.resolve(args.target);
       for (const [id, old] of this.contexts) if (Date.now() - old.touched > CONTEXT_TTL) this.contexts.delete(id);
       if (this.contexts.size >= MAX_CONTEXTS) fail("CONTEXT_LIMIT", "Too many active participations. Leave unused contexts first.");
-      context = { id: randomUUID(), dbPath: this.options.dbPath(), focus: ref, subscriptions: new Map([[ref.uri, ref]]), baseline: new Map([[ref.mapId, doc]]), observed: new Map([[ref.mapId, revision(doc)]]), invalidated: false, events: [], cursor: 0, touched: Date.now(), listeners: new Set(), readSet: new Map(), ownSeqs: new Set() };
+      context = { id: randomUUID(), dbPath: this.options.dbPath(), focus: ref, subscriptions: new Map([[ref.uri, ref]]), baseline: new Map([[ref.mapId, doc]]), observed: new Map([[ref.mapId, doc]]), invalidated: false, events: [], eventBytes: 0, cursor: 0, touched: Date.now(), listeners: new Set(), readSet: new Map(), ownSeqs: new Set() };
       this.contexts.set(context.id, context);
     } else {
       if (!context) fail("CONTEXT_REQUIRED", "Enter a map or scope first.");
@@ -675,10 +743,10 @@ export class M3eMcpService {
         context.subscriptions.set(ref.uri, ref);
         // Subscribing is not an acknowledgement of stale focus state.
         if (action === "focus" || !context.baseline.has(ref.mapId)) context.baseline.set(ref.mapId, doc);
-        context.observed.set(ref.mapId, revision(doc));
+        context.observed.set(ref.mapId, doc);
       }
     }
-    return { ok: true, ...this.summary(context) };
+    return { ok: true, ...this.summary(context), ...(action === "enter" ? { operations: TOOLS, documents: DOCUMENTS } : {}) };
   }
   private get(args: Args, context?: Context): Args {
     if (args.kind === "export") return this.exportScope(args, context);
@@ -908,7 +976,7 @@ export class M3eMcpService {
     this.reconcile(context, mapId, current);
     if (context.invalidated) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const expected = args.expected_revision === undefined ? revision(context.baseline.get(mapId)!) : str(args.expected_revision, "expected_revision", 100);
-    if (expected !== revision(current)) fail("REVISION_CONFLICT", "The map changed since the retained context. Read the relevant state or explicitly refocus before retrying.");
+    if (expected !== revision(current)) fail("REVISION_CONFLICT", "The map changed since the retained context. Read the affected scope with m3e_get and the same context_id before reconsidering the write.");
     const blocked = this.options.canWrite?.(mapId);
     if (blocked) fail("WRITE_UNAVAILABLE", blocked);
     if (tool === "m3e_update" && args.kind === "batch_content") {
@@ -997,7 +1065,7 @@ export class M3eMcpService {
         const prior = Object.values(model.state.nodes).find(n => n.attributes?.["m3e:flashImportKey"] === key);
         if (prior) {
           if (prior.parentId !== target) fail("IMPORT_CONFLICT", "The imported scope was moved; do not append it again.");
-          return { ok: true, ...this.summary(context), changed: { created: 0, updated: 0, deleted: 0 }, created: [publicRef(refFor(mapId, model.state, prior.id))], replayed: true };
+          return { ok: true, committed: true, ...this.summary(context), changed: { created: 0, updated: 0, deleted: 0 }, created: [publicRef(refFor(mapId, model.state, prior.id))], replayed: true };
         }
         if (!Array.isArray(graph.nodes) || !graph.nodes.length || graph.nodes.length > MAX_BATCH || !Array.isArray(graph.roots) || graph.roots.length !== 1) fail("INVALID_STRUCTURE", "Use one rooted tree with at most 1000 nodes.");
         const byId = new Map<string, Args>();
@@ -1139,7 +1207,7 @@ export class M3eMcpService {
     });
     if (errors.length) fail("INVALID_STATE", "The requested operation violates the Core invariants.");
     const changes = diffState(current.state, model.state);
-    return this.commitMutation({ context, mapId, changes, expected, commandId, intent, declared,
+    return this.commitMutation({ context, mapId, before: current, changes, expected, commandId, intent, declared,
       created, createdLinks, updated, deleted: Math.max(0, before - Object.keys(model.state.nodes).length) + deletedLinks });
   }
   private updateBatch(args: Args, context: Context, mapId: string, current: SavedMap, expected: string, commandId: string | undefined): Args {
@@ -1167,7 +1235,7 @@ export class M3eMcpService {
     const changes = diffState({ nodes: Object.fromEntries(previous) }, { nodes: Object.fromEntries(revised) },
       new Map([["nodes", new Set(previous.keys())]]));
     const updated = changedContentNodes(changes).size;
-    return this.commitMutation({ context, mapId, changes, expected, commandId, intent: "set-attribute", updated, deleted: 0 });
+    return this.commitMutation({ context, mapId, before: current, changes, expected, commandId, intent: "set-attribute", updated, deleted: 0 });
   }
   private moveBatch(args: Args, context: Context, mapId: string, current: SavedMap, expected: string, commandId: string | undefined): Args {
     fields(args, ["kind", "context_id", "target", "targets", "outside_scope", "expected_revision", "command_id"]);
@@ -1226,15 +1294,15 @@ export class M3eMcpService {
     }
     const changes = diffState({ nodes: Object.fromEntries(previous) }, { nodes: Object.fromEntries(revised) },
       new Map([["$edges", selected]]));
-    return this.commitMutation({ context, mapId, changes, expected, commandId, intent: "reparent",
+    return this.commitMutation({ context, mapId, before: current, changes, expected, commandId, intent: "reparent",
       updated: reparentedNodes(changes).size, deleted: 0 });
   }
   private commitMutation(input: {
-    context: Context; mapId: string; changes: RecordChange[]; expected: string; commandId?: string; intent: string;
+    context: Context; mapId: string; before: SavedMap; changes: RecordChange[]; expected: string; commandId?: string; intent: string;
     declared?: Array<{ rk: string; rev: number }>; created?: string[]; createdLinks?: string[]; updated: number; deleted: number;
   }): Args {
     const { context, mapId, changes, expected, commandId, intent, declared = [], created = [], createdLinks = [], updated, deleted } = input;
-    if (changes.length === 0) return { ok: true, ...this.summary(context), changed: { created: 0, updated: 0, deleted: 0 }, created: [], created_truncated: false };
+    if (changes.length === 0) return { ok: true, committed: false, ...this.summary(context), changed: { created: 0, updated: 0, deleted: 0 }, created: [], created_truncated: false };
     const sentCommandId = commandId ?? randomUUID();
     const committed = commitMapCommand(this.options.dbPath(), mapId, {
       commandId: sentCommandId,
@@ -1244,7 +1312,9 @@ export class M3eMcpService {
       changes,
     }, expected, this.issuerAccount(context));
     if (!committed.ok) {
-      if (committed.code === "CONFLICT" || committed.code === "NOT_FOUND") fail("REVISION_CONFLICT", "The map changed since the retained context. Read the relevant state or explicitly refocus before retrying.");
+      if (committed.code === "CONFLICT" || committed.code === "NOT_FOUND") {
+        fail("REVISION_CONFLICT", "The map changed before commit. Read the affected scope with m3e_get and the same context_id before reconsidering the write.");
+      }
       fail("INVALID_STATE", (committed as { message?: string }).message ?? "The requested operation violates the Core invariants.");
     }
     if (committed.replayed) {
@@ -1263,9 +1333,8 @@ export class M3eMcpService {
     try {
       this.reconcile(context, mapId, result, true);
       // The shared server broadcast reaches other participants; this path also supports embedded consumers.
-      this.notifyMapChanged(mapId);
-      this.options.onSaved?.(mapId, result.savedAt);
-      return { ok: true, ...this.summary(context), changed, created: createdRefs, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
+      this.announce(mapId, result, { before: input.before, after: result, changes, seq: committed.seq });
+      return { ok: true, committed: true, ...this.summary(context), changed, created: createdRefs, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
     } catch {
       // Commit succeeded; downstream delivery must never invite a duplicate mutation retry.
       return { ok: true, committed: true, context_id: context.id, revision: revision(result), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created: createdRefs, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}), warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
@@ -1325,9 +1394,8 @@ export class M3eMcpService {
     const changed = { created: 0, updated: 1, deleted: 0 };
     try {
       this.reconcile(context, mapId, result, true);
-      this.notifyMapChanged(mapId);
-      this.options.onSaved?.(mapId, result.savedAt);
-      return { ok: true, ...this.summary(context), changed, created: [], created_truncated: false };
+      this.announce(mapId, result);
+      return { ok: true, committed: true, ...this.summary(context), changed, created: [], created_truncated: false };
     } catch {
       return { ok: true, committed: true, context_id: context.id, revision: revision(result), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created: [], created_truncated: false, warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
     }
@@ -1383,9 +1451,7 @@ export class M3eMcpService {
     const receipt = changed.created ? { target: mapUri(mapId), command_id: prior.commandId, offset: 0, total: changed.created } : undefined;
     try {
       this.reconcile(context, mapId, doc, true);
-      this.notifyMapChanged(mapId);
-      this.options.onSaved?.(mapId, prior.savedAt);
-      return { ok: true, replayed: true, ...this.summary(context), changed, created, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
+      return { ok: true, committed: true, replayed: true, ...this.summary(context), changed, created, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
     } catch {
       return { ok: true, replayed: true, committed: true, context_id: context.id, revision: revision(doc), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created, created_truncated: createdTruncated, warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
     }

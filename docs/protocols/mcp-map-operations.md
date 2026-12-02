@@ -14,15 +14,19 @@ M3E MCPは既存BetaサーバーとCoreへのアダプターである。Nodeの�
 
 `m3e_create` はNode生成・部分木コピー・MF-H一括作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
 
-通常の連続操作では、取得済みのContextを利用する。Agentによる全状態のRead–Modify–Write、一時書込スクリプト、Node ID生成、成功後の機械的な再GETは要求しない。Coreの成功結果が、保存された操作の完了根拠となる。表示上の受入や元症状の確認が必要なタスクでは、別途実画面を検証する。
+通常の連続操作では、取得済みのContextを利用する。Coreの確定応答を保存の根拠とし、続けて必要な操作に進む。表示上の受入や元症状の確認が必要なタスクでは、別途実画面を検証する。
+
+## 応答・通知と Progressive Disclosure
+
+[Progressive Disclosure](../01_Vision/Principle.md#8-progressive-disclosure) を、作成・更新・削除と購読通知に適用する。行為者への応答は確定リビジョンと操作結果を返す。作成した node・relation edge の参照や作成レシートは操作結果に含む。変更が不要だった場合は `committed: false` を返す。状態やスナップショットは `m3e_get(kind="state")` または `kind="export"` で要求する。
+
+購読対象に確定した変更があれば、Contextごとに対象の参照とリビジョンを通知する。通知の再開位置はイベントのカーソルで管理する。書き込んだ Context は確定応答を受け取る。変更の詳細は要求時に、ジャーナル差分か指定した対象の状態を返す。
 
 ## 変更認識と競合
 
-購読対象の変更をContextごとのイベントとして蓄積する。Codexフックは書込直前に未読イベントを確認する。Scope消滅などで前提が失効した場合は、旧書込を実行せず、新しいFocusと変更内容をAgentへ渡して再判断する。
+Codexフックは書込直前に未読通知を確認する。変更を検討して書き込みを続ける場合は、同じContextで対象の状態を読む。無関係なScopeの変更では通常の作業を停止しない。競合のエラーには、確認すべきContextのFocusと復旧操作を含める。
 
-Scope削除時の退避先は生存する祖先から決定する。退避後に古い意図を新しい場所へ自動適用してはならない。通知欠落や購読断で整合性を保証できない場合は、再同期を要求する。フックの失敗・タイムアウトだけに安全性を依存させず、Coreも書込時点のScopeとrevisionを検証する。
-
-完全な変更差分が返る場合は、その内容を再判断して `expected_revision` で受け入れた変更を指定できる。`requires_read` がある場合は対象を取得し直す。無関係なScopeの変更では通常の作業を停止しない。
+Scope削除時の退避先は生存する祖先から決定する。失効したFocusに対する書き込みは止め、次の対象を明示的に選び直す。通知の履歴に欠落があれば再同期を要求する。Coreも書込時点のScopeとリビジョンを検証する。
 
 ## 意味と表示の保持
 
