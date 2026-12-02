@@ -73,7 +73,7 @@ describe("M3E MCP semantic service", () => {
     expect(texts(state({ scope_depth: "all" }, scopeUri(scope)))).toEqual(["Scope A", "A child", "Outer sibling", "Scope B", "B child"]);
 
     expect(state({}, scopeUri(scope)).nodes[2]).toMatchObject({ uri: scopeUri(nested), child_count: 0, children: [] });
-    const toon = state({ format: "MF-T", limit: 1, offset: 1 }, scopeUri(scope));
+    const toon = state({ format: "MF-T", properties: ["text", "edge_label"], limit: 1, offset: 1 }, scopeUri(scope));
     expect(toon).toMatchObject({ ok: true, total: 3, next_offset: 2, link_total: 0, mindmap: {
       nodes: [{ uri: nodeUri(inside), parent_uri: scopeUri(scope), edge_label: "edge label" }],
       references: [{ uri: scopeUri(scope), name: "Scope A" }],

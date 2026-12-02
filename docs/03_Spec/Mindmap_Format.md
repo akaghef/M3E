@@ -20,17 +20,21 @@ Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope 
 
 MF-L は兄弟順を保持し、既定で各 node を一行に置く。MF-MM の node ラベルに文字を書いても edge のラベルにはならない。MF-ME では `A -->|ラベル| B` のように edge ラベルの構文を使う。MF-MS の `subgraph` は境界を表す。M3E の scope が指定されている場合は既存の scope 所属に従う。
 
-MF-T は[Token-Oriented Object Notation 仕様](https://github.com/toon-format/spec/blob/main/SPEC.md)に従う。参照にはラベルと独立したキーを用い、固定列の表で node、parent edge、relation edge を区別する。任意の属性を含む成果物では、node、parent edge、relation edge の参照と属性名を割り当てる `nodeAttrs`、`edgeAttrs`、`linkAttrs` を使える。TOON は読み取りや受け渡しに使用する。
+MF-T は[Token-Oriented Object Notation 仕様](https://github.com/toon-format/spec/blob/main/SPEC.md)に従う。参照にはラベルと独立したキーを用い、node の参照表、parent edge、relation edge、選択したプロパティを別の欄に出す。任意の属性を含む成果物では、node、parent edge、relation edge の参照と属性名を割り当てる `nodeAttrs`、`edgeAttrs`、`linkAttrs` を使える。TOON は読み取りや受け渡しに使用する。
 
 ```text
-root: n0
-nodes[3]{id,type,label}:
-  n0,text,研究計画
-  n1,text,問い
-  n2,text,検証
-edges[2]{id,parent,child,order,label}:
-  e1,n0,n1,0,""
-  e2,n0,n2,1,検証する
+format: M3E.TOON.v1
+map: map_example
+root: n1
+ids:
+  n1: n_core
+  n2: n_db
+  n3: n_script
+tree[2]: n1->n2,n1->n3
+text:
+  n1: core
+  n2: DB
+  n3: script
 ```
 
 ## 成果物の指定
@@ -65,10 +69,14 @@ MF-L p="M:(開発)> 調査 >> 要件" d=2 n~30 qr=1 qa=2 ql=4 lang=ja
 
 MCP の引数は、成果物を依頼する MF 指定とは別の契約を持つ。 `target` または保持中の focus を起点に、`depth` で parent edge の本数、`scope_depth` で越える scope 境界の数を指定する。既定は `depth` が無制限、`scope_depth` が `0`。`scope_depth: "all"` で scope の深さを制限せずに辿る。node の名前を言い換える指定や出力先の指定は、成果物の導線で使う。
 
-整形本文は MCP のテキスト応答で受け取る。MF-T のページでは `refs` がページ内の短い参照を正規 URI に結び付け、`anchors` がページ外の親や edge 端点の名前を渡す。`edges` は parent edge、`links` は relation edge を表す。本文が切り詰められた node の参照は `truncated` に列挙する。revision、返却範囲の件数、継続位置は構造化応答で取得する。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。node の詳細・属性・scope 付属データを取得する場合は `format: "json"` を指定する。
+整形本文は MCP のテキスト応答で受け取る。MF-T は `map` と `ids` に元の識別子を一度ずつ載せ、`tree` で `親->子` を兄弟順に示す。ページ内の短い参照は `n1` から始まる。map の root node を指す参照は `m`。 `scopes` に含まれる参照は scope、`r1` などは relation edge、その他の `n*` は node として、識別子を URI に戻せる。`anchors` はページ外で参照される親や端点を示す。`relations` は `r1:n1->n2` の形で端点を示す。relation edge の描画方向は `direction` を要求した場合に取得する。
+
+`properties` の既定は `["text"]`。明示した配列の項目を返し、`[]` で構造だけを返す。本文を選んでいない図やテキストの木では短い参照を表示する。MF-L と MF-MM は本文を表示できる。MF-ME と MF-MS では edge のラベルと relation edge の描画方向も表示できる。詳細や属性を選ぶ場合は MF-T か JSON を指定する。選べる項目は `text`、`node_type`、`details`、`note`、`attributes`、`link`、`certainty`、`collapsed`、`scope`、`target_uri`、`alias_access`、`is_broken`、`edge_label`、`relation_label`、`relation_type`、`direction`。JSON で scope 付属データや従来の詳細応答が必要なら `format: "json", properties: "all"` を指定する。
+
+revision、返却範囲の件数、継続位置は構造化応答で得る。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。選択したプロパティが応答上限を超える場合は、件数を黙って変えず、`limit` やプロパティを絞れるようエラーを返す。
 
 ```json
-{"kind":"state","target":"M:(開発)> 調査 >> 要件","depth":2,"scope_depth":0,"format":"MF-ME"}
+{"kind":"state","target":"M:(開発)> 調査 >> 要件","depth":2,"scope_depth":0,"format":"MF-ME","properties":["text","edge_label"]}
 ```
 
 MCP Resources の map、scope、node は JSON で取得できる。MCP 操作の手順は [MCP による Map 操作](../protocols/mcp-map-operations.md) を参照。

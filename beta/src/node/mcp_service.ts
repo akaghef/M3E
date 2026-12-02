@@ -22,6 +22,7 @@ import { isTailscaleHttpsOrigin } from "./remote_access";
 import { readMcpCypher } from "./mcp_cypher_read";
 import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
 import { EDGE_LABEL_ATTRIBUTE } from "../shared/record_model/to_snapshot";
+import { MINDMAP_PROPERTIES, type MindmapProperty } from "./mindmap_output";
 
 const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
 const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindmap-format"].map((name) => `m3e://docs/${name}`);
@@ -168,7 +169,7 @@ function bounded<T>(items: T[], offset: number, limit: number): { items: T[]; ne
 }
 
 const FORMATS = ["MF-T", "MF-L", "MF-MM", "MF-ME", "MF-MS", "MF-M", "json"];
-const STATE_OPTIONS = ["depth", "scope_depth", "format"];
+const STATE_OPTIONS = ["depth", "scope_depth", "format", "properties"];
 
 type WalkEntry = { id: string; depth: number; scopeDepth: number; scopeRoot: string; incomingScope: string; order: number };
 
@@ -203,10 +204,12 @@ function walkState(state: AppState, ref: Ref, depth: number, scopeDepth: number)
 
 // Page before constructing detailed records. If a single item exhausts the byte
 // budget, return an error instead of a cursor which will keep returning itself.
-function readPage<T, R>(items: T[], offset: number, limit: number, project: (item: T) => R) {
+function readPage<T, R>(items: T[], offset: number, limit: number, project: (item: T) => R, exact = false) {
   const slice = items.slice(offset, offset + limit).map(project);
   const { items: pageItems } = bounded(slice, 0, limit);
-  if (slice.length && !pageItems.length) fail("RESPONSE_TOO_LARGE", "An item exceeds the response budget. Request a more compact format.");
+  if ((slice.length && !pageItems.length) || (exact && pageItems.length !== slice.length)) {
+    fail("RESPONSE_TOO_LARGE", "This page exceeds the response budget. Lower limit or request fewer properties.");
+  }
   const paid = offset + pageItems.length;
   return { items: pageItems, next: paid < items.length ? paid : null };
 }
@@ -591,7 +594,23 @@ export class M3eMcpService {
     if (!FORMATS.includes(requestedFormat)) fail("INVALID_ARGUMENT", "Choose MF-T, MF-L, MF-M, MF-MM, MF-ME, MF-MS or json.");
     const format = requestedFormat === "MF-M" ? "MF-MM" : requestedFormat;
     const formatted = format !== "json";
-    if (formatted && args.payload_offset !== undefined) fail("INVALID_ARGUMENT", "Use json format to read scope payload.");
+    const selection = args.properties;
+    if (selection !== undefined && selection !== "all" &&
+      (!Array.isArray(selection) || selection.some((key) => !MINDMAP_PROPERTIES.includes(key as MindmapProperty)))) {
+      fail("INVALID_ARGUMENT", "Choose supported property names or the explicit json compatibility option all.");
+    }
+    if (formatted && selection === "all") fail("INVALID_ARGUMENT", "Use json format with properties all.");
+    const detailed = !formatted && (selection === "all" || (selection === undefined && args.format === undefined));
+    if (!detailed && args.payload_offset !== undefined) fail("INVALID_ARGUMENT", "Use json format with properties all to read scope payload.");
+    const properties = new Set<MindmapProperty>((Array.isArray(selection) ? selection : ["text"]) as MindmapProperty[]);
+    const graphical = format === "MF-ME" || format === "MF-MS";
+    if (formatted && format !== "MF-T" && [...properties].some((property) =>
+      property !== "text" && !(graphical && ["edge_label", "relation_label", "direction"].includes(property)))) {
+      fail("INVALID_ARGUMENT", "Use MF-T or json for properties that this diagram format cannot represent.");
+    }
+    const withName = (reference: ReturnType<typeof publicRef>) => (
+      !reference || detailed || properties.has("text") ? reference : { uri: reference.uri, kind: reference.kind }
+    );
     const depth = page(args, "depth", Number.MAX_SAFE_INTEGER);
     const scopeDepth = args.scope_depth === "all" ? Number.MAX_SAFE_INTEGER : page(args, "scope_depth");
     const state = doc.state;
@@ -607,17 +626,39 @@ export class M3eMcpService {
       const node = state.nodes[id]!;
       const parentUri = node.parentId && (!formatted || selected.has(node.parentId)) ? readRef(node.parentId)?.uri ?? null : null;
       const edgeLabel = node.attributes?.[EDGE_LABEL_ATTRIBUTE];
+      const children = formatted ? [] : node.children.filter((child) => selected.has(child));
+      if (!detailed) {
+        const scopeUri = readRef(scopeRoot)?.uri;
+        const fields: Partial<Record<MindmapProperty, unknown>> = {};
+        for (const property of properties) {
+          let value: unknown;
+          switch (property) {
+            case "text": value = node.text; break;
+            case "node_type": value = node.nodeType ?? "text"; break;
+            case "certainty": value = node.certainty ?? -1; break;
+            case "scope": value = scopeUri; break;
+            case "edge_label": value = parentUri ? edgeLabel : undefined; break;
+            case "target_uri": value = node.targetNodeId
+              ? `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}` : undefined; break;
+            case "alias_access": value = node.targetNodeId ? node.access ?? "read" : undefined; break;
+            case "is_broken": value = node.targetNodeId ? Boolean(node.isBroken) : undefined; break;
+            case "details": case "note": case "link": value = node[property] ?? ""; break;
+            case "collapsed": value = node.collapsed ?? false; break;
+            case "attributes": value = node.attributes ?? {}; break;
+          }
+          if (value !== undefined) fields[property] = value;
+        }
+        const identity = readRef(id)!;
+        const basic = { uri: identity.uri, kind: identity.kind, parent_uri: parentUri, ...fields };
+        if (formatted) return { ...basic, scope_uri: scopeUri, order };
+        return { ...basic, children: children.slice(0, 100).map((child) => readRef(child)?.uri), child_count: children.length };
+      }
       const basic = {
-        ...readRef(id),
-        text: formatted ? node.text : clip(node.text),
-        node_type: node.nodeType ?? "text",
-        parent_uri: parentUri,
-        ...(edgeLabel === undefined || (formatted && parentUri === null) ? {} : { edge_label: formatted ? edgeLabel : clip(edgeLabel) }),
+        ...readRef(id), text: clip(node.text), node_type: node.nodeType ?? "text", parent_uri: parentUri,
+        ...(edgeLabel === undefined ? {} : { edge_label: clip(edgeLabel) }),
       };
-      if (formatted) return { ...basic, scope_uri: readRef(scopeRoot)?.uri, order };
       const attributes = Object.fromEntries(Object.entries(node.attributes ?? {}).slice(0, 32)
         .map(([key, value]) => [key.slice(0, 100), clip(String(value))]));
-      const children = node.children.filter((child) => selected.has(child));
       return {
         ...basic, details: clip(node.details), note: clip(node.note), link: clip(node.link), attributes,
         certainty: node.certainty ?? -1,
@@ -627,21 +668,22 @@ export class M3eMcpService {
         children: children.slice(0, 100).map((child) => readRef(child)?.uri), child_count: children.length,
         ...(node.targetNodeId ? { target_uri: `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}`, alias_access: node.access ?? "read", is_broken: Boolean(node.isBroken) } : {}),
       };
-    });
-    const links = Object.values(state.links ?? {}).filter((link) => formatted
+    }, !detailed);
+    const links = Object.values(state.links ?? {}).filter((link) => !detailed
       ? selected.has(link.sourceNodeId) && selected.has(link.targetNodeId)
       : selected.has(link.sourceNodeId) || selected.has(link.targetNodeId));
     const linkOffset = page(args, "link_offset");
     const linkPage = readPage(links, linkOffset, limit, (link) => {
       const uri = linkUri(ref.mapId, link.id);
-      if (formatted) return {
+      if (!detailed) return {
         uri, source_uri: readRef(link.sourceNodeId)?.uri, target_uri: readRef(link.targetNodeId)?.uri,
-        ...(link.label ? { label: link.label } : {}), ...(link.relationType ? { relation_type: link.relationType } : {}),
-        direction: link.direction,
+        ...(properties.has("relation_label") && link.label !== undefined ? { label: link.label } : {}),
+        ...(properties.has("relation_type") && link.relationType !== undefined ? { relation_type: link.relationType } : {}),
+        ...(properties.has("direction") ? { direction: link.direction ?? "none" } : {}),
       };
       return { uri, ...link, ...(link.label ? { label: clip(link.label) } : {}), ...(link.relationType ? { relationType: clip(link.relationType) } : {}) };
-    });
-    const payload = formatted ? [] : scopePayload(state, selected);
+    }, !detailed);
+    const payload = detailed ? scopePayload(state, selected) : [];
     const payloadPage = readPage(payload, page(args, "payload_offset"), limit, (entry) => {
       const text = JSON.stringify(entry.value);
       return text.length > 24_000 ? { kind: entry.kind, key: entry.key, value_preview: text.slice(0, 24_000), content_truncated: true } : { ...entry, content_truncated: false };
@@ -653,7 +695,7 @@ export class M3eMcpService {
       });
     }
     const metadata = {
-      ok: true, target: publicRef(ref), revision: revision(doc), total: walk.length, link_total: links.length,
+      ok: true, target: withName(publicRef(ref)), revision: revision(doc), total: walk.length, link_total: links.length,
       offset, limit, next_offset: nodes.next, next_link_offset: linkPage.next,
       ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor } : {}),
     };
@@ -663,9 +705,10 @@ export class M3eMcpService {
         ...nodes.items.flatMap((node) => "scope_uri" in node ? [node.parent_uri, node.scope_uri] : []),
         ...linkPage.items.flatMap((link) => "source_uri" in link ? [link.source_uri, link.target_uri] : []),
       ]);
-      const references = [...refs.values()].filter((entry) => entry && !nodeUris.has(entry.uri) && needed.has(entry.uri));
-      return { ...metadata, format, mindmap: { root: metadata.target, nodes: nodes.items, references, relations: linkPage.items } };
+      const references = [...refs.values()].filter((entry) => entry && !nodeUris.has(entry.uri) && needed.has(entry.uri)).map(withName);
+      return { ...metadata, format, mindmap: { root: metadata.target, nodes: nodes.items, references, relations: linkPage.items, properties: [...properties] } };
     }
+    if (!detailed) return { ...metadata, nodes: nodes.items, links: linkPage.items };
     return { ...metadata, nodes: nodes.items, links: linkPage.items, scope_payload: payloadPage.items, payload_total: payload.length, next_payload_offset: payloadPage.next };
   }
   private mutate(tool: string, args: Args, context: Context): Args {

@@ -208,16 +208,28 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
       expect(toc.structuredContent).not.toHaveProperty("nodes");
       const decoded = JSON.stringify(decode((toc.content as Array<{ text: string }>)[0]!.text));
       expect(decoded).toContain(JSON.stringify(state.nodes.a.text));
-      expect(decoded).toContain("問い, 検証");
+      expect(decoded).not.toContain("問い, 検証");
       expect(decoded).toContain("Nested");
       expect(decoded).not.toContain("E one");
+      const types = await read({ properties: ["node_type"] });
+      const typesText = decode((types.content as Array<{ text: string }>)[0]!.text);
+      expect(typesText).toHaveProperty("node_type");
+      expect(typesText).not.toHaveProperty("text");
+      expect(types.structuredContent).not.toHaveProperty("target.name");
+      const onlyTree = await read({ format: "json", properties: [] });
+      expect(onlyTree.structuredContent).toMatchObject({ total: 4, nodes: expect.any(Array) });
+      for (const entry of onlyTree.structuredContent!.nodes as Record<string, unknown>[]) {
+        expect(entry).not.toHaveProperty("text");
+        expect(entry).not.toHaveProperty("name");
+        expect(entry).not.toHaveProperty("details");
+      }
 
       const full = await read({ scope_depth: 1, depth: 2, format: "json" });
       expect(full.structuredContent).toMatchObject({ nodes: [
-        { name: "Scope" }, { text: state.nodes.a.text }, { name: "B" },
-        { name: "Nested" }, { name: "E one" }, { name: "E two" },
+        { text: "Scope" }, { text: state.nodes.a.text }, { text: "B" },
+        { text: "Nested" }, { text: "E one" }, { text: "E two" },
       ] });
-      const edgeDiagram = await read({ scope_depth: 1, depth: 1, format: "MF-ME" });
+      const edgeDiagram = await read({ scope_depth: 1, depth: 1, format: "MF-ME", properties: ["text", "edge_label"] });
       const mermaid = (edgeDiagram.content as Array<{ text: string }>)[0]!.text;
       expect(mermaid).toMatch(/^flowchart/);
       expect(mermaid).toContain("問い, 検証");
@@ -225,6 +237,19 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
       const resource = await client.readResource({ uri: target });
       expect(resource.contents[0]).toMatchObject({ mimeType: "application/json" });
       expect(JSON.parse((resource.contents[0] as { text: string }).text)).toMatchObject({ total: 6 });
+
+      const cypher = await client.callTool({ name: "m3e_cypher", arguments: {
+        query: "MATCH (n:M3eNode) WHERE n.f_mapId = $map AND n.f_text = $text RETURN n.f_text AS text",
+        params: { map, text: state.nodes.a.text },
+      } });
+      if (mode === "sqlite") {
+        expect(cypher).toMatchObject({ isError: true, structuredContent: { error: { code: "DATABASE_UNAVAILABLE" } } });
+      } else {
+        expect(cypher.structuredContent).toMatchObject({ ok: true, format: "MF-T", truncated: false });
+        expect(decode((cypher.content as Array<{ text: string }>)[0]!.text)).toEqual({
+          columns: ["text"], rows: [[state.nodes.a.text]],
+        });
+      }
     } finally {
       await app.close();
       await client.close();

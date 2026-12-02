@@ -57,7 +57,7 @@ export async function snapshot(base, target) {
   let linkOffset = 0;
   let revision = null;
   for (;;) {
-    const page = await call(base, 'm3e_get', {kind: 'state', target, format: 'json', scope_depth: 'all', limit: 100, offset: offset ?? 0, link_offset: linkOffset ?? 0});
+    const page = await call(base, 'm3e_get', {kind: 'state', target, format: 'json', properties: 'all', scope_depth: 'all', limit: 100, offset: offset ?? 0, link_offset: linkOffset ?? 0});
     if (revision !== null && page.revision !== revision) throw new Error("The map changed while reading its pages. Retry the inspection.");
     revision = page.revision;
     if (offset != null) for (const node of page.nodes) {

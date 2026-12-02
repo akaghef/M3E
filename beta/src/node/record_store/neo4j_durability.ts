@@ -25,6 +25,8 @@ function recordKeyOf(record: SnapshotRecord): string {
 }
 import { dump } from "../neo4j_store/store";
 
+import { runMcpCypher, type CypherRead } from "../neo4j_store/mcp_cypher";
+
 export interface Neo4jConnection {
   uri: string;
   user?: string;
@@ -220,6 +222,11 @@ export class Neo4jDurability {
       this.markUnavailable((error as Error).message);
       throw this.unavailableError();
     }
+  }
+
+  readCypher(query: string, params: Record<string, unknown>): Promise<CypherRead> {
+    if (this.broken !== undefined || this.closed) return Promise.reject(this.unavailableError());
+    return runMcpCypher(this.session(false), this.store, query, params);
   }
 
   /** Reads the store again once Neo4j answers; null while it does not. Clears the unavailable mark. */

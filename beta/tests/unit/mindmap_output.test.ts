@@ -9,7 +9,7 @@ const nodeA = `${root.uri}/nodes/n_a`;
 const nodeB = `${root.uri}/nodes/n_b`;
 const edge = `${root.uri}/links/e`;
 const page: MindmapPage = {
-  root, references: [parent],
+  root, references: [parent], properties: ["text", "edge_label", "relation_label", "direction"],
   nodes: [
     { uri: nodeA, name: label, kind: "node", node_type: "text", text: label, parent_uri: parent.uri, order: 2, scope_uri: parent.uri, edge_label: '入る, "scope"' },
     { uri: nodeB, name: "", kind: "node", node_type: "text", text: "", parent_uri: parent.uri, order: 3, scope_uri: parent.uri, content_truncated: true },
@@ -20,13 +20,37 @@ const page: MindmapPage = {
 describe("Mindmap Format", () => {
   it("preserves values, order and resolvable references in TOON even on a continuation page", () => {
     expect(decode(formatMindmap("MF-T", page))).toEqual({
-      format: "M3E.TOON.v1", root: "n0",
-      refs: [{ id: "n0", uri: root.uri }, { id: "n1", uri: parent.uri }, { id: "n2", uri: nodeA }, { id: "n3", uri: nodeB }],
-      anchors: [{ id: "n0", label: "Root" }, { id: "n1", label: "Parent" }],
-      nodes: [{ id: "n2", type: "text", label, scope: "n1" }, { id: "n3", type: "text", label: "", scope: "n1" }],
-      edges: [{ parent: "n1", child: "n2", order: 2, label: '入る, "scope"' }, { parent: "n1", child: "n3", order: 3, label: "" }],
-      links: [{ uri: edge, source: "n2", target: "n3", label: '見る | "版"', type: "misc:examines", direction: "forward" }],
-      truncated: ["n3"],
+      format: "M3E.TOON.v1", map: "map", root: "m",
+      ids: { n1: "n_parent", n2: "n_a", n3: "n_b", r1: "e" },
+      anchors: ["m", "n1"], scopes: ["n1"], tree: ["n1->n2", "n1->n3"],
+      relations: ["r1:n2->n3"],
+      text: { m: "Root", n1: "Parent", n2: label, n3: "" },
+      edge_label: { n2: '入る, "scope"' },
+      relation_label: { r1: '見る | "版"' },
+      direction: { r1: "forward" },
+    });
+  });
+
+  it("writes a core tree with each persistent ID once and only the requested properties", () => {
+    const ids = ["n_1000000000001_core", "n_1000000000002_db", "n_1000000000003_script"];
+    const nodes = ids.map((id, index) => ({
+      uri: `${root.uri}/nodes/${id}`, kind: "node", node_type: "text",
+      text: ["core", "DB", "script"][index]!, parent_uri: index ? `${root.uri}/nodes/${ids[0]}` : null,
+      order: Math.max(0, index - 1), scope_uri: root.uri, details: "", collapsed: false,
+    }));
+    const tree = { root: nodes[0]!, references: [], nodes, relations: [] };
+    const output = formatMindmap("MF-T", tree);
+    for (const id of ids) expect(output.split(id)).toHaveLength(2);
+    expect(output).toContain("tree[2]: n1->n2,n1->n3");
+    const topology = {
+      format: "M3E.TOON.v1", map: "map", root: "n1",
+      ids: { n1: ids[0], n2: ids[1], n3: ids[2] },
+      tree: ["n1->n2", "n1->n3"],
+    };
+    expect(decode(output)).toEqual({ ...topology, text: { n1: "core", n2: "DB", n3: "script" } });
+    expect(decode(formatMindmap("MF-T", { ...tree, properties: [] }))).toEqual(topology);
+    expect(decode(formatMindmap("MF-T", { ...tree, properties: ["node_type", "details"] }))).toEqual({
+      ...topology, node_type: { n1: "text", n2: "text", n3: "text" }, details: { n1: "", n2: "", n3: "" },
     });
   });
 

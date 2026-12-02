@@ -872,6 +872,13 @@ export class RecordWorkspaceStore {
   }
 
   /** The journal line of a Command committed under this id: from Neo4j, or from the old files. */
+  readCypher(query: string, params: Record<string, unknown>) {
+    if (!this.durability) {
+      return Promise.reject(Object.assign(new Error("Neo4j is unavailable"), { code: "DATABASE_UNAVAILABLE" }));
+    }
+    return this.durability.readCypher(query, params);
+  }
+
   async readCommittedCommand(mapId: string, commandId: string): Promise<JournalLine | null> {
     if (!this.durability) throw new Error("The record store is closed.");
     const known = this.commands.get(commandId);

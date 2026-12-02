@@ -106,7 +106,7 @@ test('each page asks for JSON and all scopes and a revision change aborts the in
   const ledger = ledgerPath(t);
   assert.equal(await main(['record', '--target', target, '--ledger', ledger, '--base', app.base]), 3);
   assert.equal(app.reads.length, 2);
-  assert.ok(app.reads.every(args => args.format === 'json' && args.scope_depth === 'all'));
+  assert.ok(app.reads.every(args => args.format === 'json' && args.properties === 'all' && args.scope_depth === 'all'));
   assert.equal(fs.existsSync(ledger), false);
   assert.equal(app.feedback.length, 0);
 });

@@ -3,7 +3,7 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema, McpError, ErrorCode, 
 import { createParser } from 'eventsource-parser';
 import { z } from 'zod';
 import { validateM3eApiUrl } from './remote_access';
-import { encodeToon, formatMindmap, type MindmapPage } from './mindmap_output';
+import { encodeToon, formatMindmap, MINDMAP_PROPERTIES, type MindmapPage } from './mindmap_output';
 
 export { validateM3eApiUrl } from './remote_access';
 
@@ -73,6 +73,7 @@ const depthOptions = {
   depth: z.number().int().nonnegative().optional().describe('Maximum parent edges from the target. Omit for unlimited depth.'),
   scope_depth: z.union([z.number().int().nonnegative(), z.literal('all')]).optional().describe('Maximum nested scopes to enter. Defaults to 0. Use all to traverse all nested scopes.'),
   format: stateFormat.optional().describe('LLM output defaults to MF-T (TOON). Choose another MF format or json explicitly.'),
+  properties: z.union([z.array(z.enum(MINDMAP_PROPERTIES)).max(MINDMAP_PROPERTIES.length), z.literal('all')]).optional().describe('Node and edge properties to include. Defaults to text only; [] is topology only. Use all with json for the detailed compatibility response.'),
 };
 const paging = {
   offset: z.number().int().nonnegative().optional().describe('Node/result offset; follow next_offset from the prior result.'),
@@ -230,7 +231,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   }, args => invoke('m3e_context', args));
   server.registerTool('m3e_get', {
     title: 'Read M3E maps',
-    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. State returns MF-T by default; specify format json for structured node, edge and scope data. depth limits parent edges; scope_depth limits nested scopes and defaults to 0. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
+    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. State returns MF-T by default; specify format json and properties all for the detailed node, edge and scope data. depth limits parent edges; scope_depth limits nested scopes and defaults to 0. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
     inputSchema: z.object({ kind: z.enum(['maps', 'search', 'state']), target: targetSchema.optional(), context_id: contextSchema.optional(), query: z.string().min(1).max(200).optional(), ...paging, ...depthOptions, link_offset: z.number().int().nonnegative().optional(), payload_offset: z.number().int().nonnegative().optional().describe('Independent scope payload offset; use next_payload_offset to continue notes, annotations, scope and surface records.'), minSeq: z.number().int().nonnegative().optional().describe('Wait until this seq is applied by the journal and the storage engine. The wait is bounded and then fails with ENGINE_BEHIND.') }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, args => invoke('m3e_get', args));
@@ -327,7 +328,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     { name: 'M3E node', template: 'm3e://maps/{map_id}/nodes/{node_id}' },
   ]) {
     server.registerResource(item.name, new ResourceTemplate(item.template, { list: undefined }), { title: item.name, description: 'Read a bounded state snapshot without entering or subscribing. Resolve canonical URIs with m3e_get or a map/scope mention.', mimeType: 'application/json' }, async uri => {
-      const result = await call('m3e_get', { kind: 'state', target: uri.href, format: 'json', scope_depth: 'all' });
+      const result = await call('m3e_get', { kind: 'state', target: uri.href, format: 'json', properties: 'all', scope_depth: 'all' });
       if (result.ok === false) throw new McpError(-32002, resultSummary('m3e_get', result));
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(result) }] };
     });

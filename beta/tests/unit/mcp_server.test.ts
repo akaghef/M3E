@@ -122,7 +122,7 @@ describe('M3E MCP SDK protocol adapter', () => {
     expect((await client.readResource({ uri: 'm3e://docs/glossary' })).contents[0]).toMatchObject({ text: 'Canonical fixture glossary' });
     const read = await client.readResource({ uri: scope.uri });
     expect(read.contents[0]).toMatchObject({ uri: scope.uri, mimeType: 'application/json' });
-    expect(fixture.calls).toEqual([{ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', scope_depth: 'all' } }]);
+    expect(fixture.calls).toEqual([{ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', properties: 'all', scope_depth: 'all' } }]);
     expect((await client.listPrompts()).prompts.map(prompt => prompt.name)).toEqual(['m3e_structure']);
     const prompt = await client.getPrompt({ name: 'm3e_structure', arguments: { intent: 'Group the selected concepts' } });
     expect(prompt.messages[1]?.content).toMatchObject({ type: 'resource', resource: { uri: 'm3e://docs/map-manager', text: 'Canonical fixture map-manager' } });
@@ -175,10 +175,10 @@ describe('M3E MCP SDK protocol adapter', () => {
 
   it('continues independently paginated scope content through the strict tool schema', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
-    const first = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json' } });
+    const first = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', properties: 'all' } });
     const firstPage = first.structuredContent as RecordValue;
     expect(firstPage).toMatchObject({ scope_payload: [{ kind: 'linear_note', value: 'Scope notes' }], next_payload_offset: 1 });
-    const next = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', offset: 0, link_offset: 0, payload_offset: firstPage.next_payload_offset } });
+    const next = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', properties: 'all', offset: 0, link_offset: 0, payload_offset: firstPage.next_payload_offset } });
     expect(next.isError).toBe(false);
     expect(next.structuredContent).toMatchObject({ scope_payload: [{ kind: 'surface', value: { name: 'Overview' } }], next_payload_offset: null });
     expect(fixture.calls.at(-1)?.arguments).toMatchObject({ offset: 0, link_offset: 0, payload_offset: 1 });

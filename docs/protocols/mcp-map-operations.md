@@ -40,6 +40,28 @@ Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scop
 
 形式と探索の引数は [Mindmap Format](../03_Spec/Mindmap_Format.md) を参照。JSON の状態取得はNode、relation edge、Scope付属データごとにページを持つ。`next_offset`、`next_link_offset`、`next_payload_offset` を各offsetへ渡して続きを取得する。単独の長文・大きな付属値には明示的な切詰め表示があり、その値の全文分割取得は未対応。省略を完全取得と解釈しない。
 
+## Cypher の読み取り
+
+`m3e_cypher` は有効な Neo4j workspace に対する読み取り専用 Tool。引数は `query`、`params`、任意の `minSeq` と `format`。既定は TOON、`format: "json"` では列名と行を構造化して返す。結果には確定順序の `seq` と、サーバーの制限で切り詰めがあったかを含める。
+
+初回の対応範囲は、単一の `MATCH`、任意の `WHERE`、`RETURN`、任意の `ORDER BY` と `LIMIT`。`WHERE` は提供したパラメータとの `=`、`CONTAINS`、`STARTS WITH` と `AND` を扱う。`RETURN` は node の `id`、`f_text`、`f_mapId`、`f_nodeType` の列を選べる。経路では `length(p) / 2` が parent edge の本数となる。`p` はクエリで定義した経路名。
+
+```cypher
+MATCH (n:M3eNode)
+WHERE n.f_text CONTAINS $term
+RETURN n.f_mapId AS map, n.f_text AS text
+ORDER BY text LIMIT 20
+```
+
+```cypher
+MATCH p = (a:M3eNode)-[:SOURCE|TARGET*2..8]->(b:M3eNode)
+WHERE a.id = $root
+RETURN b.f_text AS text, length(p) / 2 AS depth
+ORDER BY depth
+```
+
+経路では起点の `id` をパラメータで指定する。parent edge 1 本に `SOURCE` と `TARGET` を使うため、範囲は偶数の端点で指定する。サーバーで範囲を最大 100 parent edge、結果を最大 1,000 行・200 kB、クエリを 7 秒に制限する。利用できるデータは active store の node と、その store 内で結ばれる parent edge。対応範囲外の構文と、Neo4j 以外の workspace はエラーになる。
+
 ## クライアント別の確認
 
 CodexではSkillとM3E専用AGENTS.mdがない新規SessionでTool発見、操作、通知、書込拒否を確認する。ChatGPT DesktopではMap / Scopeのメンション検索・選択・Resource参照から実書込まで確認する。どちらかの診断試験をもう一方の実機受入として扱わない。
