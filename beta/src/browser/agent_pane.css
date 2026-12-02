@@ -95,14 +95,48 @@
   padding: 0 16px;
 }
 
-.agent-pane-entry {
-  padding: 16px 0;
+#agent-pane .agent-pane-hierarchy-title {
+  margin: 12px 0 2px;
+  color: var(--status-ink);
+  font-size: 13px;
+}
+.agent-pane-tree,
+.agent-pane-tree li > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-pane-tree li > ul {
+  margin-inline-start: 4px;
+  padding-inline-start: 13px;
+  border-inline-start: 2px solid var(--grid-line);
+}
+.agent-pane-tree ul ul ul ul ul {
+  margin-inline-start: 0;
+  padding-inline-start: 0;
+  border: 0;
+}
+.agent-pane-tree > li {
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--grid-line);
 }
-
-.agent-pane-entry:last-child {
-  border-bottom: 0;
+.agent-pane-tree > li:last-child { border-bottom: 0; }
+.agent-pane-fold {
+  margin: 0 0 5px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
 }
+.agent-pane-fold::before { content: "▸"; margin-inline-end: 5px; }
+.agent-pane-fold[aria-expanded="true"]::before { content: "▾"; }
+.agent-pane-fold:hover { background: var(--accent-soft); }
+.agent-pane-entry { padding: 10px 0; }
+
 
 .agent-pane-identity {
   display: flex;
@@ -110,6 +144,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 8px;
+}
+
+.agent-pane-role {
+  color: var(--status-ink);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .agent-pane-state {

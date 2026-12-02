@@ -2,10 +2,11 @@ import { renderAgentCard, type AgentCardData, type AgentLifecycleState } from ".
 import { readAgentNode } from "../shared/agent_node_data";
 import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
 import { isOrreryActorWorking } from "../shared/orrery_observation";
-import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
+import type { OrreryActor, OrrerySnapshot } from "../shared/orrery_seam_interface";
 import { isScopeRootNode, isWithinScope } from "../shared/scope_plane";
 import type { AppState } from "../shared/types";
 import { initialLifecycleAnimationMapping, petCatalog, resolvePetSprite } from "./agent_node_assets";
+import { mapAgentLineage } from "../shared/agent_pane_lineage";
 import type { AgentPaneEntry } from "./agent_pane";
 import activityCss from "./agent_activity_overlay.css?inline";
 
@@ -52,6 +53,19 @@ const activityLabels: Record<AgentLifecycleState, string> = {
   disconnected: "切断",
   unobservable: "観測不能",
 };
+
+function activityState(actor?: OrreryActor): string {
+  if (isOrreryActorWorking(actor)) return "作業中";
+  if (actor?.observationState !== "observed") return activityLabels.unobservable;
+  return actor.lifecycleState ? activityLabels[actor.lifecycleState] : "状態不明";
+}
+
+// Providers can put a generated identity in either display field.
+const generatedIdentity = /(?:[0-9a-f]{8}-[0-9a-f]{4}-|[0-9a-f]{16,}|^(?:codex|observed|orrery|agmsg|term)[-_:])/i;
+function runtimeName(actor: OrreryActor): string {
+  return actor.name && actor.name !== actor.externalId && !generatedIdentity.test(actor.name)
+    ? actor.name : actor.kind === "human" ? "参加者" : "AI agent";
+}
 
 function positionFrame(position: LayoutNodePosition): Frame {
   return {
@@ -117,30 +131,32 @@ export class AgentActivityOverlay {
     }).observe(board);
   }
 
-  updateMap(mapId: string, state: AppState, layout: LayoutResult, visible: ReadonlySet<string>): boolean {
+  updateMap(mapId: string, state: AppState, layout: LayoutResult, visible: ReadonlySet<string>,
+    agentNodeIds: ReadonlySet<string>): boolean {
     this.mapId = mapId;
     this.nodes = state.nodes;
     this.layout = layout;
     this.visible = visible;
     const bindings = new Map<string, Assignment>();
     const scopeFrames = new Map<string, Frame | null>();
+    for (const id of agentNodeIds) {
+      const source = state.nodes[id];
+      const authored = readAgentNode(source);
+      if (authored) bindings.set(id, {
+        actorId: source.attributes?.[ACTOR_ATTRIBUTE], authored, branches: new Set(), frames: [],
+      });
+    }
     for (const relation of Object.values(state.links ?? {})) {
       if (relation.relationType !== ASSIGNMENT_RELATION || !state.nodes[relation.targetNodeId]) continue;
-      const source = state.nodes[relation.sourceNodeId];
-      let assignment = bindings.get(relation.sourceNodeId);
-      if (!assignment) {
-        const authored = readAgentNode(source);
-        if (!authored) continue;
-        assignment = { actorId: source.attributes?.[ACTOR_ATTRIBUTE], authored, branches: new Set(), frames: [] };
-        bindings.set(relation.sourceNodeId, assignment);
-      }
+      const assignment = bindings.get(relation.sourceNodeId);
+      if (!assignment) continue;
       const target = relation.targetNodeId;
       assignment.branches.add(state.nodes[target].text);
       if (!scopeFrames.has(target)) scopeFrames.set(target, assignmentFrame(state, target, layout, visible));
       const frame = scopeFrames.get(target);
       if (frame && !assignment.frames.includes(frame)) assignment.frames.push(frame);
     }
-    this.assignments = [...bindings.values()];
+    this.assignments = [...bindings.values()].filter(entry => entry.actorId || entry.branches.size);
     this.render();
     return this.assignments.length > 0;
   }
@@ -180,17 +196,20 @@ export class AgentActivityOverlay {
     const attention = new Set(this.snapshot?.attention.filter(request => request.state === "open").map(request => request.actorId));
     const assignmentOffsets = new Map<Frame, number>();
     const selected = new Map<string, number>();
+    const bound = new Set(this.assignments.flatMap(assignment => assignment.actorId ? [assignment.actorId] : []));
+    const lineage = this.snapshot ? mapAgentLineage(this.snapshot, bound) : new Map<string, string | null>();
     for (const { actorId, authored, branches, frames } of this.assignments) {
       const actor = actorId ? actors.get(actorId) : undefined;
       const name = authored.name || authored.title || "AI agent";
       const working = isOrreryActorWorking(actor);
       const lifecycleState = actor?.observationState === "observed" ? actor.lifecycleState : "unobservable";
-      const activity = working ? "作業中" : lifecycleState ? activityLabels[lifecycleState] : "状態不明";
+      const activity = activityState(actor);
       const focus = actor?.kind === "ai" && actor.observationState === "observed" ? actor.focus : undefined;
       const suffix = `｜担当 ${name}`;
       const paneTitle = (title: string) => title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
       const focusedNode = focus?.mapId === this.mapId ? this.nodes[focus.nodeId] : undefined;
       entries.push({
+        key: authored.id, actorId, parent: actorId ? lineage.get(actorId) : null,
         name, state: activity, assignments: [...branches].map(paneTitle),
         focus: focusedNode ? paneTitle(focusedNode.text) : undefined,
         lastActiveAt: actor?.lastActiveAt, backend: actor?.backend,
@@ -226,6 +245,17 @@ export class AgentActivityOverlay {
       selected.set(focus.nodeId, offset + 1);
       this.drawFrame(frame, 4 + 3 * offset, `${style} activity-focus-frame`);
       this.label(`主選択 · ${name}`, style, frame, 2, 15 * offset - 10, "activity-focus-label");
+    }
+    for (const [id, parent] of lineage) {
+      if (bound.has(id)) continue;
+      const actor = actors.get(id);
+      if (!actor) continue;
+      const focus = actor.focus?.mapId === this.mapId ? this.nodes[actor.focus.nodeId] : undefined;
+      entries.push({
+        key: id, actorId: id, parent, runtimeOnly: true, name: runtimeName(actor), state: activityState(actor),
+        title: actor.title && !generatedIdentity.test(actor.title) && actor.title !== actor.name ? actor.title : undefined,
+        assignments: [], focus: focus?.text, lastActiveAt: actor.lastActiveAt, backend: actor.backend,
+      });
     }
     return entries.sort((left, right) => left.name.localeCompare(right.name, "ja"));
   }

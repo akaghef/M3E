@@ -14,12 +14,15 @@ export class NodePresence {
       else this.matched.delete(id);
     }
   }
-  has(state: AppState): boolean {
+  ids(state: AppState): ReadonlySet<string> {
     if (this.state !== state) {
       this.matched.clear();
       for (const node of Object.values(state.nodes)) if (this.matches(node)) this.matched.add(node.id);
       this.state = state;
     }
-    return this.matched.size > 0;
+    return this.matched;
+  }
+  has(state: AppState): boolean {
+    return this.ids(state).size > 0;
   }
 }

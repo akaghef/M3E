@@ -713,7 +713,7 @@ function syncAgentActivity(): void {
   }
   const { result } = viewerFilter.getSnapshot();
   const visible = new Set([...nodeDrawInputs.keys()].filter(id => !result.active || result.nodes.has(id)));
-  orreryNetwork.setCanvasObservation(agentActivity.updateMap(LOCAL_MAP_ID, map.state, lastLayout, visible));
+  orreryNetwork.setCanvasObservation(agentActivity.updateMap(LOCAL_MAP_ID, map.state, lastLayout, visible, agentNodePresence.ids(map.state)));
 }
 let appliedRules = displayScripts.getSnapshot().active;
 displayScripts.subscribe(() => {
