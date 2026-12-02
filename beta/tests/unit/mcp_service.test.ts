@@ -48,6 +48,46 @@ describe("M3E MCP semantic service", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  test("state uses independent scope and parent-edge depths, including siblings on the outer scope", () => {
+    const root = model.state.rootId;
+    const scope = model.addNode(root, "Scope A");
+    const inside = model.addNode(scope, "A child");
+    const outside = model.addNode(scope, "Outer sibling");
+    const nested = model.addNode(scope, "Scope B");
+    const deep = model.addNode(nested, "B child");
+    model.setScopeBoundary(nested, true);
+    model.setScopeBoundary(scope, true);
+    model.state.nodes[outside]!.edgeOutsideScope = true;
+    model.state.nodes[inside]!.attributes = { "m3e:edge-label": "edge label", "misc:large": "long detail".repeat(1500) };
+    model.addLink(inside, outside, { label: "external relation" });
+    model.saveToSqlite(dbPath, mapId);
+
+    const state = (options: Record<string, unknown>, target = mapUri()) => service.call("m3e_get", { kind: "state", target, ...options });
+    const texts = (result: any) => result.nodes.map((node: { text: string }) => node.text);
+    expect(texts(state({}))).toEqual(["MCP verification", "Scope A", "Outer sibling"]);
+    expect(texts(state({ scope_depth: 2, depth: 1 }))).toEqual(["MCP verification", "Scope A"]);
+    expect(texts(state({ scope_depth: 1 }))).toEqual(["MCP verification", "Scope A", "A child", "Outer sibling", "Scope B"]);
+    expect(texts(state({ scope_depth: 2 }))).toEqual(["MCP verification", "Scope A", "A child", "Outer sibling", "Scope B", "B child"]);
+    expect(texts(state({ scope_depth: "all", depth: 0 }))).toEqual(["MCP verification"]);
+    expect(texts(state({}, scopeUri(scope)))).toEqual(["Scope A", "A child", "Scope B"]);
+    expect(texts(state({ scope_depth: "all" }, scopeUri(scope)))).toEqual(["Scope A", "A child", "Outer sibling", "Scope B", "B child"]);
+
+    expect(state({}, scopeUri(scope)).nodes[2]).toMatchObject({ uri: scopeUri(nested), child_count: 0, children: [] });
+    const toon = state({ format: "MF-T", limit: 1, offset: 1 }, scopeUri(scope));
+    expect(toon).toMatchObject({ ok: true, total: 3, next_offset: 2, link_total: 0, mindmap: {
+      nodes: [{ uri: nodeUri(inside), parent_uri: scopeUri(scope), edge_label: "edge label" }],
+      references: [{ uri: scopeUri(scope), name: "Scope A" }],
+      relations: [],
+    } });
+    expect(toon).not.toHaveProperty("scope_payload");
+    expect(JSON.stringify(toon)).not.toContain("misc:large");
+    expect(state({ scope_depth: -1 })).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(state({ depth: 0.5 })).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(state({ format: "MF-SEQ" })).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(service.call("m3e_get", { kind: "maps", depth: 1 })).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(state({ format: "json", scope_depth: "all" }).nodes.at(-1)).toMatchObject({ uri: nodeUri(deep) });
+  });
+
   test("change notifications read only watched maps and share one read across participants", () => {
     const read = vi.spyOn(RapidMvpModel, "loadSavedMapFromSqlite");
     service.notifyMapChanged(mapId);

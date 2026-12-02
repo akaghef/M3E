@@ -20,6 +20,8 @@ import { accountForConnection } from "./sync/issuer";
 import { MIN_SEQ_TIMEOUT_CODE, minSeqTimeoutMs, waitForAppliedSeq } from "./sync/min_seq";
 import { isTailscaleHttpsOrigin } from "./remote_access";
 import { readMcpCypher } from "./mcp_cypher_read";
+import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
+import { EDGE_LABEL_ATTRIBUTE } from "../shared/record_model/to_snapshot";
 
 const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
 const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindmap-format"].map((name) => `m3e://docs/${name}`);
@@ -127,12 +129,12 @@ function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null 
   catch { return fail("INVALID_TARGET", "The resource URI has invalid escaping."); }
 }
 const LINK_DIRECTIONS = ["none", "forward", "backward", "both"];
-function refFor(mapId: string, state: AppState, nodeId: string, kind?: Ref["kind"]): Ref {
+function refFor(mapId: string, state: AppState, nodeId: string, kind?: Ref["kind"], withAncestors = true): Ref {
   const node = state.nodes[nodeId];
   if (!node) fail("TARGET_NOT_FOUND", "The requested node no longer exists.");
   const type = kind ?? (nodeId === state.rootId ? "map" : node.nodeType === "folder" ? "scope" : "node");
   const ancestors: string[] = [];
-  let parent = node.parentId;
+  let parent = withAncestors ? node.parentId : null;
   while (parent && state.nodes[parent] && !ancestors.includes(parent)) {
     ancestors.push(parent); parent = state.nodes[parent]!.parentId;
   }
@@ -163,6 +165,50 @@ function bounded<T>(items: T[], offset: number, limit: number): { items: T[]; ne
     result.push(item); bytes += size;
   }
   return { items: result, next: offset + result.length < items.length ? offset + result.length : null };
+}
+
+const FORMATS = ["MF-T", "MF-L", "MF-MM", "MF-ME", "MF-MS", "MF-M", "json"];
+const STATE_OPTIONS = ["depth", "scope_depth", "format"];
+
+type WalkEntry = { id: string; depth: number; scopeDepth: number; scopeRoot: string; incomingScope: string; order: number };
+
+function walkState(state: AppState, ref: Ref, depth: number, scopeDepth: number): WalkEntry[] {
+  const incoming = edgeScopeRootOf(state.nodes, state.rootId, ref.nodeId);
+  const scopeRoot = ref.kind === "node" ? incoming : ref.nodeId;
+  if (!scopeRoot) fail("INVALID_STATE", "The target has no valid scope.");
+  const stack: WalkEntry[] = [{ id: ref.nodeId, depth: 0, scopeDepth: 0, scopeRoot, incomingScope: incoming, order: 0 }];
+  const entries: WalkEntry[] = [];
+  const visited = new Set<string>();
+  for (let entry = stack.pop(); entry; entry = stack.pop()) {
+    const node = state.nodes[entry.id];
+    if (!node || visited.has(entry.id)) fail("INVALID_STATE", "The selected parent edges do not form a tree.");
+    entries.push(entry);
+    visited.add(entry.id);
+    if (entry.depth >= depth) continue;
+    const opensScope = isScopeRootNode(state.rootId, node);
+    for (let order = node.children.length - 1; order >= 0; order--) {
+      const childId = node.children[order]!;
+      const child = state.nodes[childId];
+      if (!child || child.parentId !== node.id) fail("INVALID_STATE", "The selected parent edges do not form a tree.");
+      const onOutside = child.edgeOutsideScope === true && node.id !== state.rootId;
+      const childScope = opensScope && !onOutside ? node.id : entry.incomingScope;
+      const crossings = entry.scopeDepth + (entry.scopeRoot === childScope ? 0 : 1);
+      if (crossings <= scopeDepth) {
+        stack.push({ id: childId, depth: entry.depth + 1, scopeDepth: crossings, scopeRoot: childScope, incomingScope: childScope, order });
+      }
+    }
+  }
+  return entries;
+}
+
+// Page before constructing detailed records. If a single item exhausts the byte
+// budget, return an error instead of a cursor which will keep returning itself.
+function readPage<T, R>(items: T[], offset: number, limit: number, project: (item: T) => R) {
+  const slice = items.slice(offset, offset + limit).map(project);
+  const { items: pageItems } = bounded(slice, 0, limit);
+  if (slice.length && !pageItems.length) fail("RESPONSE_TOO_LARGE", "An item exceeds the response budget. Request a more compact format.");
+  const paid = offset + pageItems.length;
+  return { items: pageItems, next: paid < items.length ? paid : null };
 }
 
 type ScopePayloadEntry = { kind: "linear_note" | "annotation" | "scope" | "surface"; key: string; value: unknown };
@@ -513,11 +559,12 @@ export class M3eMcpService {
     return { ok: true, ...this.summary(context) };
   }
   private get(args: Args, context?: Context): Args {
-    fields(args, ["kind", "target", "context_id", "query", "offset", "limit", "link_offset", "payload_offset", "minSeq"]);
+    fields(args, ["kind", "target", "context_id", "query", "offset", "limit", "link_offset", "payload_offset", "minSeq", ...STATE_OPTIONS]);
     const kind = str(args.kind, "kind", 20);
     const offset = page(args), limit = page(args, "limit", 50, 100);
     if (!limit) fail("INVALID_ARGUMENT", "limit must be positive.");
     if (kind === "maps" || kind === "search") {
+      if (STATE_OPTIONS.some((key) => args[key] !== undefined)) fail("INVALID_ARGUMENT", "Depth and format options are supported only when reading state.");
       const query = args.query === undefined ? "" : str(args.query, "query", 200).toLocaleLowerCase();
       const items: Args[] = [];
       const scope = kind === "search" && (args.target || context?.focus) ? this.resolve(args.target ?? context!.focus!.uri) : null;
@@ -540,24 +587,86 @@ export class M3eMcpService {
       this.reconcile(context, ref.mapId, doc);
       if (!context.invalidated) context.baseline.set(ref.mapId, doc);
     }
-    const ids = descendants(doc.state, ref.nodeId);
-    const clip = (value: string | undefined): string => (value ?? "").slice(0, 4000);
-    const nodes = ids.map((id) => {
-      const node = doc.state.nodes[id]!;
-      const attributes = Object.fromEntries(Object.entries(node.attributes ?? {}).slice(0, 32).map(([key, value]) => [key.slice(0, 100), clip(String(value))]));
-      return { ...publicRef(refFor(ref.mapId, doc.state, id)), text: clip(node.text), details: clip(node.details), note: clip(node.note), link: clip(node.link), node_type: node.nodeType ?? "text", attributes, certainty: node.certainty ?? -1, content_truncated: JSON.stringify({ text: node.text, details: node.details, note: node.note, link: node.link, attributes: node.attributes }) !== JSON.stringify({ text: clip(node.text), details: clip(node.details), note: clip(node.note), link: clip(node.link), attributes }), parent_uri: node.parentId ? refFor(ref.mapId, doc.state, node.parentId).uri : null, children: node.children.slice(0, 100).map((child) => refFor(ref.mapId, doc.state, child).uri), child_count: node.children.length, ...(node.targetNodeId ? { target_uri: `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}`, alias_access: node.access ?? "read", is_broken: Boolean(node.isBroken) } : {}) };
+    const requestedFormat = args.format === undefined ? "json" : str(args.format, "format", 20);
+    if (!FORMATS.includes(requestedFormat)) fail("INVALID_ARGUMENT", "Choose MF-T, MF-L, MF-M, MF-MM, MF-ME, MF-MS or json.");
+    const format = requestedFormat === "MF-M" ? "MF-MM" : requestedFormat;
+    const formatted = format !== "json";
+    if (formatted && args.payload_offset !== undefined) fail("INVALID_ARGUMENT", "Use json format to read scope payload.");
+    const depth = page(args, "depth", Number.MAX_SAFE_INTEGER);
+    const scopeDepth = args.scope_depth === "all" ? Number.MAX_SAFE_INTEGER : page(args, "scope_depth");
+    const state = doc.state;
+    const walk = walkState(state, ref, depth, scopeDepth);
+    const selected = new Set(walk.map((entry) => entry.id));
+    const refs = new Map<string, ReturnType<typeof publicRef>>();
+    const readRef = (id: string) => {
+      if (!refs.has(id)) refs.set(id, publicRef(refFor(ref.mapId, state, id, undefined, false)));
+      return refs.get(id)!;
+    };
+    const clip = (value: string | undefined) => (value ?? "").slice(0, 4000);
+    const nodes = readPage(walk, offset, limit, ({ id, scopeRoot, order }) => {
+      const node = state.nodes[id]!;
+      const parentUri = node.parentId && (!formatted || selected.has(node.parentId)) ? readRef(node.parentId)?.uri ?? null : null;
+      const edgeLabel = node.attributes?.[EDGE_LABEL_ATTRIBUTE];
+      const basic = {
+        ...readRef(id),
+        text: formatted ? node.text : clip(node.text),
+        node_type: node.nodeType ?? "text",
+        parent_uri: parentUri,
+        ...(edgeLabel === undefined || (formatted && parentUri === null) ? {} : { edge_label: formatted ? edgeLabel : clip(edgeLabel) }),
+      };
+      if (formatted) return { ...basic, scope_uri: readRef(scopeRoot)?.uri, order };
+      const attributes = Object.fromEntries(Object.entries(node.attributes ?? {}).slice(0, 32)
+        .map(([key, value]) => [key.slice(0, 100), clip(String(value))]));
+      const children = node.children.filter((child) => selected.has(child));
+      return {
+        ...basic, details: clip(node.details), note: clip(node.note), link: clip(node.link), attributes,
+        certainty: node.certainty ?? -1,
+        content_truncated: node.text !== basic.text || (node.details ?? "") !== clip(node.details) ||
+          (node.note ?? "") !== clip(node.note) || (node.link ?? "") !== clip(node.link) ||
+          JSON.stringify(node.attributes ?? {}) !== JSON.stringify(attributes),
+        children: children.slice(0, 100).map((child) => readRef(child)?.uri), child_count: children.length,
+        ...(node.targetNodeId ? { target_uri: `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}`, alias_access: node.access ?? "read", is_broken: Boolean(node.isBroken) } : {}),
+      };
     });
-    const selected = new Set(ids);
-    const links = Object.values(doc.state.links ?? {}).filter((link) => selected.has(link.sourceNodeId) || selected.has(link.targetNodeId)).map((link) => ({ uri: linkUri(ref.mapId, link.id), ...link, ...(link.label ? { label: clip(link.label) } : {}), ...(link.relationType ? { relationType: clip(link.relationType) } : {}) }));
+    const links = Object.values(state.links ?? {}).filter((link) => formatted
+      ? selected.has(link.sourceNodeId) && selected.has(link.targetNodeId)
+      : selected.has(link.sourceNodeId) || selected.has(link.targetNodeId));
     const linkOffset = page(args, "link_offset");
-    const result = bounded(nodes, offset, limit), linkResult = bounded(links, linkOffset, limit);
-    const payload = scopePayload(doc.state, selected).map((entry) => {
+    const linkPage = readPage(links, linkOffset, limit, (link) => {
+      const uri = linkUri(ref.mapId, link.id);
+      if (formatted) return {
+        uri, source_uri: readRef(link.sourceNodeId)?.uri, target_uri: readRef(link.targetNodeId)?.uri,
+        ...(link.label ? { label: link.label } : {}), ...(link.relationType ? { relation_type: link.relationType } : {}),
+        direction: link.direction,
+      };
+      return { uri, ...link, ...(link.label ? { label: clip(link.label) } : {}), ...(link.relationType ? { relationType: clip(link.relationType) } : {}) };
+    });
+    const payload = formatted ? [] : scopePayload(state, selected);
+    const payloadPage = readPage(payload, page(args, "payload_offset"), limit, (entry) => {
       const text = JSON.stringify(entry.value);
       return text.length > 24_000 ? { kind: entry.kind, key: entry.key, value_preview: text.slice(0, 24_000), content_truncated: true } : { ...entry, content_truncated: false };
     });
-    const payloadResult = bounded(payload, page(args, "payload_offset"), limit);
-    if (context) this.observe(context, ref.mapId, { nodes: ids.slice(offset, offset + result.items.length), links: links.slice(linkOffset, linkOffset + linkResult.items.length).map((link) => link.id) });
-    return { ok: true, target: publicRef(ref), revision: revision(doc), nodes: result.items, links: linkResult.items, scope_payload: payloadResult.items, payload_total: payload.length, next_payload_offset: payloadResult.next, total: nodes.length, link_total: links.length, offset, limit, next_offset: result.next, next_link_offset: linkResult.next, ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor } : {}) };
+    if (context) {
+      this.observe(context, ref.mapId, {
+        nodes: walk.slice(offset, offset + nodes.items.length).map((entry) => entry.id),
+        links: links.slice(linkOffset, linkOffset + linkPage.items.length).map((link) => link.id),
+      });
+    }
+    const metadata = {
+      ok: true, target: publicRef(ref), revision: revision(doc), total: walk.length, link_total: links.length,
+      offset, limit, next_offset: nodes.next, next_link_offset: linkPage.next,
+      ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor } : {}),
+    };
+    if (formatted) {
+      const nodeUris = new Set(nodes.items.map((node) => node.uri));
+      const needed = new Set([
+        ...nodes.items.flatMap((node) => "scope_uri" in node ? [node.parent_uri, node.scope_uri] : []),
+        ...linkPage.items.flatMap((link) => "source_uri" in link ? [link.source_uri, link.target_uri] : []),
+      ]);
+      const references = [...refs.values()].filter((entry) => entry && !nodeUris.has(entry.uri) && needed.has(entry.uri));
+      return { ...metadata, format, mindmap: { root: metadata.target, nodes: nodes.items, references, relations: linkPage.items } };
+    }
+    return { ...metadata, nodes: nodes.items, links: linkPage.items, scope_payload: payloadPage.items, payload_total: payload.length, next_payload_offset: payloadPage.next };
   }
   private mutate(tool: string, args: Args, context: Context): Args {
     const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "parent", "expected_revision", "command_id", "mode", "relation_type", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];

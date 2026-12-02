@@ -12,6 +12,7 @@ const node = (uri, text) => ({uri, name: text, text, parent_uri: null});
 // A stand-in for the app's /api/mcp/call that pages m3e_get state and records feedback.
 async function fakeApp(t, state) {
   const feedback = [];
+  const reads = [];
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -19,11 +20,12 @@ async function fakeApp(t, state) {
       const {name, arguments: args} = JSON.parse(body);
       let result;
       if (name === 'm3e_get') {
+        reads.push(args);
         const links = state.links ?? [];
         const nodes = state.nodes.slice(args.offset, args.offset + 2);
         const next = args.offset + 2 < state.nodes.length ? args.offset + 2 : null;
         const nextLink = args.link_offset + 2 < links.length ? args.link_offset + 2 : null;
-        result = {ok: true, revision: state.revision, nodes, next_offset: next,
+        result = {ok: true, revision: args.offset && state.nextRevision ? state.nextRevision : state.revision, nodes, next_offset: next,
           links: links.slice(args.link_offset, args.link_offset + 2), next_link_offset: nextLink};
       } else if (name === 'm3e_feedback') {
         feedback.push(args);
@@ -35,7 +37,7 @@ async function fakeApp(t, state) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  return {base: `http://127.0.0.1:${server.address().port}`, feedback};
+  return {base: `http://127.0.0.1:${server.address().port}`, feedback, reads};
 }
 
 function ledgerPath(t) {
@@ -95,6 +97,17 @@ test('a node that becomes a scope boundary keeps its identity', async t => {
   await main(['record', ...args]);
   state.nodes = [node('m3e://maps/m/scopes/a', 'C0'), node('m3e://maps/m/nodes/b', 'C1')];
   assert.equal(await main(['check', ...args]), 0);
+  assert.equal(app.feedback.length, 0);
+});
+
+test('each page asks for JSON and all scopes and a revision change aborts the inspection', async t => {
+  const state = {revision: 'r1', nextRevision: 'r2', nodes: [node('a', 'C0'), node('b', 'C1'), node('c', 'C2')]};
+  const app = await fakeApp(t, state);
+  const ledger = ledgerPath(t);
+  assert.equal(await main(['record', '--target', target, '--ledger', ledger, '--base', app.base]), 3);
+  assert.equal(app.reads.length, 2);
+  assert.ok(app.reads.every(args => args.format === 'json' && args.scope_depth === 'all'));
+  assert.equal(fs.existsSync(ledger), false);
   assert.equal(app.feedback.length, 0);
 });
 
