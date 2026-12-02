@@ -45,12 +45,19 @@ export function orreryActorId(sourceId: string, hostId: string, externalId: stri
   return `orrery:${[sourceId, hostId, externalId].map((part) => encodeURIComponent(string(part))).join(":")}`;
 }
 
+/** A reported active turn does not establish whether the agent is reasoning or invoking a tool. */
+export function isOrreryActorWorking(actor: OrreryActor | undefined): boolean {
+  return actor?.observationState === "observed" && (
+    actor.rawState === "working" || actor.lifecycleState === "thinking" || actor.lifecycleState === "tool-running"
+  );
+}
+
 export function emptyOrrerySnapshot(generatedAt = new Date().toISOString()): OrrerySnapshot {
   return { schema: ORRERY_SCHEMA, revision: "empty", generatedAt: date(generatedAt), sources: [], actors: [], relations: [], evidence: [], attention: [] };
 }
 
 /** Validate before using a portable observation. Does not trust IDs merely because JSON parsed. */
-export function validateOrrerySnapshot(input: unknown): OrrerySnapshot {
+export function validateOrrerySnapshot(input: unknown, options: { allowFocus?: boolean } = {}): OrrerySnapshot {
   const value = record(input);
   fields(value, ["schema", "revision", "generatedAt", "sources", "actors", "relations", "evidence", "attention"]);
   if (value.schema !== ORRERY_SCHEMA) throw new Error("orrery_unsupported_schema");
@@ -84,7 +91,7 @@ export function validateOrrerySnapshot(input: unknown): OrrerySnapshot {
   }
   for (const item of actors) {
     const actor = record(item); provenance(actor);
-    fields(actor, ["id", "externalId", "kind", "name", "backend", "nativeSessionRef", "mailPrincipalRef", "parentActorId", "incarnation", "model", "title", "message", "rawState", "lifecycleState", "observationState", "lastActiveAt", "capabilities", "provenance"]);
+    fields(actor, ["id", "externalId", "kind", "name", "backend", "nativeSessionRef", "mailPrincipalRef", "parentActorId", "incarnation", "model", "title", "message", "rawState", "lifecycleState", "observationState", "lastActiveAt", "capabilities", "provenance", "focus"]);
     const p = record(actor.provenance);
     if (actor.id !== orreryActorId(string(p.sourceId), string(p.hostId), string(actor.externalId))) throw new Error("orrery_identity_mismatch");
     if (actor.kind !== "ai" && actor.kind !== "human") throw new Error("orrery_invalid_kind");
@@ -92,6 +99,12 @@ export function validateOrrerySnapshot(input: unknown): OrrerySnapshot {
     if (actor.observationState !== "observed" && actor.observationState !== "unobservable") throw new Error("orrery_invalid_observation_state");
     if (actor.lifecycleState !== undefined && !LIFECYCLE.has(actor.lifecycleState as OrreryLifecycleState)) throw new Error("orrery_invalid_lifecycle");
     array(actor.capabilities).forEach(string);
+    if (actor.focus !== undefined) {
+      if (options.allowFocus === false || actor.kind !== "ai" || actor.observationState !== "observed") throw new Error("orrery_invalid_focus");
+      const focus = record(actor.focus);
+      fields(focus, ["mapId", "nodeId"]);
+      string(focus.mapId); string(focus.nodeId);
+    }
     for (const key of ["nativeSessionRef", "mailPrincipalRef", "incarnation", "model", "title", "message"]) {
       if (actor[key] !== undefined) string(actor[key]);
     }

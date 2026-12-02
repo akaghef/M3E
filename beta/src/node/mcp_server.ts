@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { validateM3eApiUrl } from './remote_access';
 import { encodeToon, formatMindmap, MINDMAP_PROPERTIES, type MindmapPage } from './mindmap_output';
 import { MCP_SURFACE_VIEWS } from '../shared/surface_layout';
+import { MCP_AUXILIARY_HEADER, MCP_FOCUS_BEARER, MCP_FOCUS_TOKEN } from './mcp_focus';
 
 export { validateM3eApiUrl } from './remote_access';
 
@@ -101,6 +102,10 @@ const paging = {
 
 export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpServer; close: () => Promise<void> } {
   const apiUrl = validateM3eApiUrl(options.apiUrl ?? process.env.M3E_API_URL ?? 'http://127.0.0.1:4173');
+  const focusToken = process.env.M3E_ORRERY_MCP_TOKEN;
+  if (focusToken !== undefined && (!MCP_FOCUS_TOKEN.test(focusToken) || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(apiUrl).hostname))) {
+    throw new Error('M3E focus credentials require a valid token and a loopback Beta origin.');
+  }
   const fetcher = options.fetch ?? fetch;
   const timeout = options.requestTimeoutMs ?? 15_000;
   const server = new McpServer({ name: 'm3e', title: 'M3E', version: '0.1.0' }, {
@@ -112,8 +117,14 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   const contexts = new Set<string>();
   let closed = false;
 
+  function headersForBeta(headers: HeadersInit | undefined): HeadersInit | undefined {
+    if (!focusToken) return headers;
+    const authenticated = new Headers(headers);
+    authenticated.set('Authorization', MCP_FOCUS_BEARER + focusToken);
+    return authenticated;
+  }
   async function request(path: string, init: RequestInit = {}, timeoutMs = timeout): Promise<RecordValue> {
-    const response = await fetcher(`${apiUrl}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetcher(`${apiUrl}${path}`, { ...init, headers: headersForBeta(init.headers), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok && response.status !== 503 && (response.status < 400 || response.status >= 500)) throw new Error(`The local M3E app returned HTTP ${response.status}. Check that Beta is running with MCP support.`);
     const result = record(await response.json());
     if (typeof result.ok !== 'boolean') throw new Error('The local M3E app returned an invalid response. Check that Beta includes MCP support.');
@@ -121,8 +132,8 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     return result;
   }
 
-  const call = (name: string, args: RecordValue) => request('/api/mcp/call', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, arguments: args }),
+  const call = (name: string, args: RecordValue, auxiliary = false) => request('/api/mcp/call', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(auxiliary && focusToken ? { [MCP_AUXILIARY_HEADER]: '1' } : {}) }, body: JSON.stringify({ name, arguments: args }),
   }, name === 'm3e_cypher' ? options.requestTimeoutMs ?? 25_000 : timeout);
 
   async function doc(key: string): Promise<string> {
@@ -164,7 +175,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     while (!watch.controller.signal.aborted && !closed) {
       try {
         const query = new URLSearchParams({ context_id: contextId, after: String(watch.cursor) });
-        const response = await fetcher(`${apiUrl}/api/mcp/events/stream?${query}`, { redirect: 'error', headers: { Accept: 'text/event-stream' }, signal: watch.controller.signal });
+        const response = await fetcher(`${apiUrl}/api/mcp/events/stream?${query}`, { redirect: 'error', headers: headersForBeta({ Accept: 'text/event-stream' }), signal: watch.controller.signal });
         if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) throw new Error('M3E event stream unavailable.');
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -385,7 +396,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   server.server.setRequestHandler(SubscribeRequestSchema, async ({ params }) => {
     if (!/^m3e:\/\/maps\/[^/?#]+(?:\/(?:scopes|nodes)\/[^/?#]+)?$/.test(params.uri)) throw new McpError(ErrorCode.InvalidParams, 'Subscribe to a canonical M3E map, scope or node resource.');
     if (resourceContexts.has(params.uri)) return {};
-    const result = await call('m3e_context', { action: 'enter', target: params.uri });
+    const result = await call('m3e_context', { action: 'enter', target: params.uri }, true);
     if (result.ok === false || typeof result.context_id !== 'string') throw new McpError(-32002, resultSummary('m3e_context', result));
     resourceContexts.set(params.uri, result.context_id); retain(result);
     watches.get(result.context_id)?.uris.add(params.uri);

@@ -26,6 +26,11 @@ export interface OrrerySource {
   problem?: string;
 }
 
+export interface OrreryActorFocus {
+  mapId: string;
+  nodeId: string;
+}
+
 export interface OrreryActor {
   id: string;
   externalId: string;
@@ -46,6 +51,8 @@ export interface OrreryActor {
   lastActiveAt: string;
   capabilities: string[];
   provenance: OrreryProvenance;
+  /** Retained focus reported by M3E for this observed AI agent. */
+  focus?: OrreryActorFocus;
 }
 
 export interface OrreryTransportEvidence {

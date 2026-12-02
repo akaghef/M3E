@@ -37,22 +37,15 @@ import { surfaceLayoutForKind } from "../shared/surface_layout";
 import { laneFrames, laneLinkParts, laneNodeInput } from "./lane_scene";
 import { renderUpdateMetrics } from "../rendering/render_update_metrics";
 import { sanitizeGraphLinkAttributes } from "../shared/graph_link_attributes";
-import { readAgentNode, agentNodeMetric, agentNodeLod } from "../shared/agent_node_data";
+import { readAgentNode, agentNodeMetric } from "../shared/agent_node_data";
 import { initialLifecycleAnimationMapping, petCatalog, resolvePetSprite } from "./agent_node_assets";
 import agentNodeCss from "../shared/agent_node.css?inline";
 const agentNodeStyle = document.createElement("style");
 agentNodeStyle.textContent = agentNodeCss;
 document.head.append(agentNodeStyle);
 const agentNodePresence = new NodePresence(readAgentNode);
-let renderedAgentNodeLod = agentNodeLod(1);
-let agentNodeLodRenderPending = false;
-window.addEventListener("m3e:viewport-changed", () => {
-  if (agentNodeLod(viewState.zoom) === renderedAgentNodeLod || agentNodeLodRenderPending
-    || !map || !agentNodePresence.has(map.state)) return;
-  agentNodeLodRenderPending = true;
-  requestAnimationFrame(() => { agentNodeLodRenderPending = false; render(); });
-});
 import { OrreryNetwork } from "./orrery_network";
+import { AgentActivityOverlay } from "./agent_activity_overlay";
 import {
   layout as layoutPortLayout,
   TreeSpanCache,
@@ -663,7 +656,9 @@ interface LinearNodeDraft {
 
 
 let map: SavedMap | null = null;
-const orreryNetwork = new OrreryNetwork({ board, canvas, toolbar: toolbarEl, render: () => render(), fit: () => { fitDocument(); }, cycleFit: (reverse) => cycleFit(reverse), point: clientToCanvasPoint });
+const agentActivity = new AgentActivityOverlay(board);
+const orreryNetwork = new OrreryNetwork({ board, canvas, toolbar: toolbarEl, render: () => render(), fit: () => { fitDocument(); }, cycleFit: (reverse) => cycleFit(reverse), point: clientToCanvasPoint,
+  observe: snapshot => agentActivity.setSnapshot(snapshot) });
 let fatalLoadError = false;
 let visibleOrder: string[] = [];
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -704,6 +699,18 @@ function applyViewFilter(): void {
   filterScene.apply(canvas, result, selection, map?.state.nodes || {}, scriptPaint);
   hadScriptPaint = scriptPaint.active;
   retainedSvgScene.refreshViewport(currentSvgViewport());
+  syncAgentActivity();
+}
+
+function syncAgentActivity(): void {
+  if (!map || !lastLayout || !agentNodePresence.has(map.state)) {
+    agentActivity.clear();
+    orreryNetwork.setCanvasObservation(false);
+    return;
+  }
+  const { result } = viewerFilter.getSnapshot();
+  const visible = new Set([...nodeDrawInputs.keys()].filter(id => !result.active || result.nodes.has(id)));
+  orreryNetwork.setCanvasObservation(agentActivity.updateMap(LOCAL_MAP_ID, map.state, lastLayout, visible));
 }
 let appliedRules = displayScripts.getSnapshot().active;
 displayScripts.subscribe(() => {
@@ -5233,6 +5240,7 @@ function applyLinearPanelViewportTransform(): void {
 function applyZoom(options: ViewportApplyOptions = {}): void {
   const metricStartedAt = performance.now();
   try {
+    agentActivity.setViewport(viewState.cameraX, viewState.cameraY, viewState.zoom);
     syncNodeResizeHandle();
     if (isWebGLRendererActive()) {
       webglProjection?.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
@@ -7545,6 +7553,7 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
   if (!next) { disperseFastGate = `topology=${webglLastSnapshot.nodes.length}/${snapshot.nodes.length} links=${webglLastSnapshot.graphLinks.length}`; return false; }
   disperseFastFrames++; disperseFastGate = "positions";
   lastLayout = next.layout; webglLastSnapshot = next.scene;
+  syncAgentActivity();
   contentMinX = next.scene.bounds.minX; contentMinY = next.scene.bounds.minY;
   contentWidth = next.scene.bounds.maxX - contentMinX; contentHeight = next.scene.bounds.maxY - contentMinY;
   webglProjection.setSnapshot(next.scene, next.updates);
@@ -8022,9 +8031,9 @@ function renderScene(incremental: boolean): void {
   nodeSvgCache.begin(!incremental);
   edgeSvgCache.begin(!incremental);
   incrementalProjection = incremental;
-  renderedAgentNodeLod = agentNodeLod(viewState.zoom);
   updateModeBadge();
   if (!map) {
+    syncAgentActivity();
     syncThinkingModeUi();
     syncNodeComponentUi();
     updateScopeMeta();
@@ -8452,7 +8461,7 @@ function renderScene(incremental: boolean): void {
       footer: [attrs["m3e:meeting-owner"], attrs["m3e:meeting-due"], attrs["m3e:meeting-source"]].filter(Boolean).join(" · "),
     } : agent ? {
       kind: "agent", agent: {
-        card: agent, width: 320, lod: agentNodeLod(viewState.zoom), displayAt: Date.now(),
+        card: agent, width: 320, lod: "near", displayAt: Date.now(),
         sprite: petCatalog.some(pet => pet.id === agent.icon)
           ? resolvePetSprite(agent.icon, agent.lifecycleState, initialLifecycleAnimationMapping, true)
           : undefined,
@@ -8835,6 +8844,7 @@ function renderScene(incremental: boolean): void {
       board.dataset.renderRevision = String(renderRevision);
       board.dataset.editWork = JSON.stringify({ incremental: true, measured: changed.size, layouts: 0, branches: 0, nodes: changed.size, edges: reorder ? changed.size : 0, fragments: changed.size * (reorder ? 2 : 1) });
       retainedSvgScene.refreshViewport(currentSvgViewport());
+      syncAgentActivity();
       syncNodeSelectionPresentation(); updateScopeMeta(); updateScopeSummary([...changed]); updateMapTitle();
       return true;
     };

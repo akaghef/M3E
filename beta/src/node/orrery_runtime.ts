@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { emptyOrrerySnapshot, markOrrerySourceUnavailable, mergeOrrerySnapshots, normalizeCodexAppSnapshot, reconcileOrrerySnapshot, validateOrrerySnapshot } from "../shared/orrery_observation";
-import type { OrrerySnapshot, OrrerySnapshotReader, OrrerySourceConfig } from "../shared/orrery_seam_interface";
+import type { OrreryActor, OrreryActorFocus, OrrerySnapshot, OrrerySnapshotReader, OrrerySourceConfig } from "../shared/orrery_seam_interface";
 
 export interface OrreryRuntimeOptions {
   sources?: OrrerySourceConfig[];
@@ -11,6 +11,13 @@ export interface OrreryRuntimeOptions {
   configurationProblem?: string;
 }
 const MAX_BYTES = 8 * 1024 * 1024;
+function projectFocus(actor: OrreryActor, focus: OrreryActorFocus | undefined): OrreryActor {
+  if (actor.kind !== "ai" || actor.observationState !== "observed") return actor;
+  if (focus) return { ...actor, focus };
+  if (!actor.focus) return actor;
+  const { focus: _previousFocus, ...withoutFocus } = actor;
+  return withoutFocus;
+}
 function bounded(value: unknown, fallback: number, min: number, max: number): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= min && parsed <= max ? parsed : fallback;
@@ -38,16 +45,30 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
 }
 
 /** One server-owned, bounded file poller. Never discovers paths or reads raw session/mail stores. */
-export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntimeOptionsFromEnv()): OrrerySnapshotReader & { refresh(): void } {
+export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntimeOptionsFromEnv()): OrrerySnapshotReader & {
+  refresh(): void;
+  setMcpFocus(actorId: string, contextId: string, focus: OrreryActorFocus | null): void;
+} {
   const now = options.now ?? Date.now;
   const configs = options.sources ?? [];
   const listeners = new Set<(snapshot: OrrerySnapshot) => void>();
   const lastGood = new Map<string, OrrerySnapshot>();
+  const mcpFocus = new Map<string, { contextId: string; focus: OrreryActorFocus }>();
   let closed = false;
   let snapshot = emptyOrrerySnapshot(new Date(now()).toISOString());
   let signature = "";
+  let baseRevision = snapshot.revision;
+  let focusRevision = 0;
   const staleMs = bounded(options.staleMs, 120000, 1, 86400000);
   const keyFor = (source: OrrerySourceConfig) => JSON.stringify([source.id, source.hostId]);
+  function publish(next: OrrerySnapshot): void {
+    snapshot = {
+      ...next,
+      generatedAt: new Date(Math.max(Date.parse(next.generatedAt), Date.parse(snapshot.generatedAt) + 1)).toISOString(),
+      revision: focusRevision ? `${baseRevision}:mcp-focus:${focusRevision}` : baseRevision,
+    };
+    for (const listener of listeners) { try { listener(structuredClone(snapshot)); } catch { /* isolate disconnected subscribers */ } }
+  }
   function refresh(): void {
     if (closed) return;
     const timestamp = new Date(now()).toISOString();
@@ -69,7 +90,7 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
           raw = bytes.toString("utf8", 0, size);
         } finally { fs.closeSync(fd); }
         const parsed: unknown = JSON.parse(raw);
-        value = config.format === "codex-app-v1" ? normalizeCodexAppSnapshot(parsed, config, previous) : reconcileOrrerySnapshot(validateOrrerySnapshot(parsed), previous);
+        value = config.format === "codex-app-v1" ? normalizeCodexAppSnapshot(parsed, config, previous) : reconcileOrrerySnapshot(validateOrrerySnapshot(parsed, { allowFocus: false }), previous);
         // One configured file owns exactly one source/host boundary.
         if (value.sources.length !== 1 || value.sources[0].id !== config.id || value.sources[0].hostId !== config.hostId) throw new Error();
         if (previous && Date.parse(value.generatedAt) < Date.parse(previous.generatedAt)) { problem = "source_out_of_order"; throw new Error(); }
@@ -93,8 +114,8 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
     const nextSignature = JSON.stringify({ ...next, generatedAt: "" });
     if (nextSignature === signature) return;
     signature = nextSignature;
-    snapshot = next;
-    for (const listener of listeners) { try { listener(structuredClone(snapshot)); } catch { /* isolate disconnected subscribers */ } }
+    baseRevision = next.revision;
+    publish({ ...next, actors: next.actors.map(actor => projectFocus(actor, mcpFocus.get(actor.id)?.focus)) });
   }
   refresh();
   const timer = configs.length ? setInterval(refresh, bounded(options.pollMs, 2000, 10, 60000)) : undefined;
@@ -103,6 +124,20 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
     snapshot: () => structuredClone(snapshot),
     subscribe(listener) { if (closed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh,
-    close() { closed = true; if (timer) clearInterval(timer); listeners.clear(); },
+    setMcpFocus(actorId, contextId, focus) {
+      if (closed) return;
+      if (focus) mcpFocus.set(actorId, { contextId, focus });
+      else if (mcpFocus.get(actorId)?.contextId === contextId) mcpFocus.delete(actorId);
+      else return;
+      const index = snapshot.actors.findIndex(actor => actor.id === actorId && actor.kind === "ai" && actor.observationState === "observed");
+      if (index < 0) return;
+      const current = snapshot.actors[index];
+      if (current.focus?.mapId === focus?.mapId && current.focus?.nodeId === focus?.nodeId) return;
+      const actors = snapshot.actors.slice();
+      actors[index] = projectFocus(current, focus ?? undefined);
+      focusRevision++;
+      publish({ ...snapshot, generatedAt: new Date(now()).toISOString(), actors });
+    },
+    close() { closed = true; if (timer) clearInterval(timer); listeners.clear(); mcpFocus.clear(); },
   };
 }

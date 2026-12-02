@@ -25,6 +25,7 @@ import { allowedLogin, movedToRemote, listenViewer } from "./remote_access";
 import type { MapCommand } from "../shared/map_changes";
 import { extractScopeView, ScopeViewError, SCOPE_VIEW_HEADER, type ScopeViewInfo } from "../shared/scope_view";
 import { M3eMcpService, mcpRequestAllowed } from "./mcp_service";
+import { loadMcpFocusBindings, mcpFocusCaller } from "./mcp_focus";
 import { loadCloudSyncConfig, pushWithConflictBackup, startAutoSync, type AutoSyncHandle } from "./cloud_sync";
 import { parseIndentedTextToNodes } from "./indented_text_parser";
 import { parseMdContent } from "./md_reader";
@@ -235,7 +236,7 @@ async function handleFlashJobsApi(req: http.IncomingMessage, res: http.ServerRes
   return true;
 }
 
-async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse, tailscaleAuthenticated: boolean): Promise<boolean> {
+async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse, tailscaleAuthenticated: boolean, focusBindings: ReturnType<typeof loadMcpFocusBindings>): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (!url.pathname.startsWith("/api/mcp/")) return false;
   if (!mcpRequestAllowed(req, tailscaleAuthenticated)) {
@@ -243,6 +244,11 @@ async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse,
       ? "MCP access requires a local or Tailscale Serve origin."
       : "MCP access is limited to the local application.";
     sendJson(res, 403, { ok: false, error: { code: "LOCAL_ONLY", message } });
+    return true;
+  }
+  const caller = mcpFocusCaller(req, focusBindings, !tailscaleAuthenticated && mcpRequestAllowed(req));
+  if (caller === null) {
+    sendJson(res, 403, { ok: false, error: { code: "BINDING_UNAUTHORIZED", message: "This M3E focus credential is not valid for this connection." } });
     return true;
   }
   try {
@@ -256,7 +262,7 @@ async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse,
         sendJson(res, 400, { ok: false, error: { code: "INVALID_REQUEST", message: "Provide name and arguments." } });
         return true;
       }
-      const result = await mcpService.callAsync(body.name, body.arguments);
+      const result = await mcpService.callAsync(body.name, body.arguments, caller);
       const unavailable = !result.ok && result.error?.code === "DATABASE_UNAVAILABLE";
       sendJson(res, result.ok ? 200 : unavailable ? 503 : 400, result);
       return true;
@@ -264,12 +270,12 @@ async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse,
     if ((url.pathname === "/api/mcp/events" || url.pathname === "/api/mcp/events/stream") && req.method === "GET") {
       const contextId = url.searchParams.get("context_id") ?? "";
       const after = Number(url.searchParams.get("after") ?? 0);
-      const result = mcpService.events(contextId, after);
+      const result = mcpService.events(contextId, after, caller);
       if (!result.ok || url.pathname === "/api/mcp/events") { sendJson(res, result.ok ? 200 : 400, result); return true; }
       // Listener and replay are installed in the same synchronous turn: no event gap.
       const remove = mcpService.listen(contextId, (event) => {
         if (!res.write(`event: change\nid: ${event.cursor}\ndata: ${JSON.stringify(event)}\n\n`)) res.end();
-      });
+      }, caller);
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
       res.write("retry: 1500\n: connected\n\n");
       if (result.resync_required) res.write(`event: change\ndata: ${JSON.stringify({ type: "resync_required", cursor: after, requires_refocus: result.requires_refocus, message: "Event history was truncated. Read current state before continuing." })}\n\n`);
@@ -4446,7 +4452,10 @@ export function createAppServer(): http.Server {
 
   const tailscaleUsers = process.env.M3E_TAILSCALE_USERS;
   const tailscaleGateEnabled = tailscaleUsers !== undefined;
-  const orreryApi = createOrreryApi(createOrreryRuntime());
+  const focusBindings = loadMcpFocusBindings();
+  const orreryRuntime = createOrreryRuntime();
+  const orreryApi = createOrreryApi(orreryRuntime);
+  const unsubscribeFocus = mcpService.subscribeFocus(orreryRuntime.setMcpFocus);
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (!allowedLogin(req.headers["tailscale-user-login"], tailscaleUsers)) {
       sendJson(res, 403, { ok: false, code: "FORBIDDEN", error: "Tailscale login is not allowed." });
@@ -4467,7 +4476,7 @@ export function createAppServer(): http.Server {
         return;
       }
     }
-    if (await handleMcpApi(req, res, tailscaleGateEnabled)) return;
+    if (await handleMcpApi(req, res, tailscaleGateEnabled, focusBindings)) return;
     if (await handleLocalSyncHttp(req, res, (mapIds) => {
       for (const mapId of mapIds) broadcastMapUpdate(mapId, "", null, true);
     })) return;
@@ -4714,6 +4723,7 @@ export function createAppServer(): http.Server {
     });
   });
   orreryApi.attach(server);
+  server.once("close", unsubscribeFocus);
   return server;
 }
 

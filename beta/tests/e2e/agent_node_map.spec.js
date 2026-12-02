@@ -61,11 +61,12 @@ test('ordinary saved map renders, edits, moves, undoes and reloads Agent nodes w
   await page.screenshot({ path: info.outputPath('agent-node-normal-map.png'), fullPage: true });
 });
 
-test('standard zoom changes Agent detail and the verified icon keeps playing', async ({ page, request }, info) => {
+test('standard zoom keeps Agent detail fixed and the verified icon keeps playing', async ({ page, request }, info) => {
   await setup(page, request);
   const node = page.locator('[data-agent-node-id="agent"]');
-  await expect(node).toHaveAttribute('data-lod', 'middle');
-  await expect(node.locator('[data-field]')).toHaveCount(3);
+  await expect(node).toHaveAttribute('data-lod', 'near');
+  const detailFields = await node.locator('[data-field]').count();
+  expect(detailFields).toBeGreaterThan(3);
   for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect(node).toHaveAttribute('data-lod', 'near');
   await expect(node).toContainText('Mac');
@@ -76,7 +77,7 @@ test('standard zoom changes Agent detail and the verified icon keeps playing', a
   expect(await node.locator('.agent-card-surface').evaluate(el => getComputedStyle(el).fillOpacity)).toBe('0.1');
   await page.screenshot({ path: info.outputPath('agent-node-near.png'), fullPage: true });
   for (let i = 0; i < 12; i++) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
-  await expect(node).toHaveAttribute('data-lod', 'far');
-  await expect(node.locator('[data-field]')).toHaveCount(0);
+  await expect(node).toHaveAttribute('data-lod', 'near');
+  await expect(node.locator('[data-field]')).toHaveCount(detailFields);
   await expect(node.locator('.agent-card-pet')).toHaveCount(1);
 });

@@ -29,6 +29,8 @@ import { MCP_SURFACE_VIEWS, surfaceLayoutForKind } from "../shared/surface_layou
 import { MAX_EXPORT_BYTES, McpExports } from "./mcp_exports";
 import type { JournalLine, RecordWorkspaceStore } from "./record_store/store";
 import { FORBIDDEN_RELATION_TYPES } from "../shared/scope_constraints";
+import type { OrreryActorFocus } from "../shared/orrery_seam_interface";
+import type { McpFocusBinding, McpFocusCaller } from "./mcp_focus";
 
 const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
 const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindmap-format"].map((name) => `m3e://docs/${name}`);
@@ -48,6 +50,9 @@ type Context = {
   id: string; dbPath: string; focus: Ref | null; subscriptions: Map<string, Ref>;
   baseline: Map<string, SavedMap>; observed: Map<string, SavedMap | null>; invalidated: boolean;
   events: { event: Event; bytes: number }[]; eventBytes: number; cursor: number; touched: number; listeners: Set<(event: Event) => void>;
+  binding?: McpFocusBinding;
+  auxiliary?: boolean;
+  expiration?: ReturnType<typeof setTimeout>;
   /**
    * Read set: the records (rk) this participation was shown, at the rev it saw, oldest first.
    * Kept only on a store in Neo4j; SQLite has no record keys.
@@ -286,6 +291,7 @@ function scopePayload(state: AppState | undefined, selected: Set<string>): Scope
 
 /** Session-local participation around the existing Rapid Core and SQLite storage. */
 export class M3eMcpService {
+  private readonly focusListeners = new Set<(actorId: string, contextId: string, focus: OrreryActorFocus | null) => void>();
   private readonly contexts = new Map<string, Context>();
   private readonly exports = new McpExports();
   /** Set only for the synchronous `call` that follows a Neo4j prefetch. Absent means "not prefetched". */
@@ -306,15 +312,42 @@ export class M3eMcpService {
     return cache.get(this.commandKey(mapId, commandId)) ?? null;
   }
 
-  private context(id: unknown): Context {
+  subscribeFocus(listener: (actorId: string, contextId: string, focus: OrreryActorFocus | null) => void): () => void {
+    this.focusListeners.add(listener);
+    return () => { this.focusListeners.delete(listener); };
+  }
+  private emitFocus(context: Context, focus: Ref | null): void {
+    if (!context.binding || context.auxiliary) return;
+    const target = focus && { mapId: focus.mapId, nodeId: focus.nodeId };
+    for (const listener of this.focusListeners) {
+      try { listener(context.binding.actorId, context.id, target); } catch { /* observation does not own participation */ }
+    }
+  }
+  private removeContext(context: Context): void {
+    this.contexts.delete(context.id);
+    clearTimeout(context.expiration);
+    this.emitFocus(context, null);
+  }
+  private scheduleExpiry(context: Context): void {
+    context.expiration = setTimeout(() => {
+      if (context.dbPath !== this.options.dbPath() || Date.now() - context.touched >= CONTEXT_TTL) this.removeContext(context);
+      else this.scheduleExpiry(context);
+    }, Math.max(1, context.touched + CONTEXT_TTL - Date.now()));
+    context.expiration.unref();
+  }
+  private context(id: unknown, caller?: McpFocusCaller): Context {
     const key = str(id, "context_id", 100);
     const context = this.contexts.get(key);
-    if (!context || context.dbPath !== this.options.dbPath() || Date.now() - context.touched > CONTEXT_TTL) {
-      this.contexts.delete(key);
+    if (!context || context.dbPath !== this.options.dbPath() || Date.now() - context.touched >= CONTEXT_TTL) {
+      if (context) this.removeContext(context);
       fail("CONTEXT_EXPIRED", "Participation has ended or expired. Enter the map again.");
     }
+    if (context.binding !== caller?.binding) fail("CONTEXT_SESSION_MISMATCH", "This participation belongs to another connection.");
     context.touched = Date.now();
     return context;
+  }
+  private checkBindingMap(binding: McpFocusBinding | undefined, mapId: string): void {
+    if (binding && binding.mapId !== mapId) fail("BINDING_MAP_MISMATCH", "This connection is bound to a different map.");
   }
   private resolve(target: unknown, existing?: { mapId: string; doc: SavedMap }): { ref: Ref; doc: SavedMap } {
     const value = str(target, "target", 4096).trim();
@@ -376,6 +409,7 @@ export class M3eMcpService {
         const ancestor = old.ancestors.find((id) => doc?.state.nodes[id] && (old.kind !== "scope" || id === doc.state.rootId || doc.state.nodes[id]!.nodeType === "folder"));
         context.focus = ancestor && doc ? refFor(mapId, doc.state, ancestor) : null;
         context.invalidated = true; invalidated = true;
+        this.emitFocus(context, null);
         this.emit(context, "focus_invalidated", "The focused boundary disappeared. Re-evaluate and explicitly focus a surviving target before writing.", { map_uri: mapUri(mapId), affected_uri: old.uri, revision: nextRevision, affected_resources: affected });
       } else if (doc) context.focus = refFor(mapId, doc.state, old.nodeId, old.kind);
     }
@@ -475,16 +509,16 @@ export class M3eMcpService {
     if (this.pendingAnnouncements) this.pendingAnnouncements.push(publish);
     else publish();
   }
-  events(contextId: string, after = 0): any {
+  events(contextId: string, after = 0, caller?: McpFocusCaller): any {
     try {
-      const context = this.context(contextId);
+      const context = this.context(contextId, caller);
       if (!Number.isSafeInteger(after) || after < 0 || after > context.cursor) fail("INVALID_CURSOR", "The event cursor is invalid.");
       const overflow = after < (context.events[0]?.event.cursor ?? 1) - 1;
       return { ok: true, events: context.events.filter(({ event }) => event.cursor > after).map(({ event }) => event), event_cursor: context.cursor, expires_at: this.expires(context), resync_required: overflow, requires_refocus: context.invalidated, focus: publicRef(context.focus) };
     } catch (err) { return this.error(err); }
   }
-  listen(contextId: string, listener: (event: Event) => void): () => void {
-    const context = this.context(contextId);
+  listen(contextId: string, listener: (event: Event) => void, caller?: McpFocusCaller): () => void {
+    const context = this.context(contextId, caller);
     if (context.listeners.size >= 8) fail("LISTENER_LIMIT", "This participation already has the maximum number of listeners.");
     context.listeners.add(listener);
     return () => context.listeners.delete(listener);
@@ -555,8 +589,11 @@ export class M3eMcpService {
    * `m3e_get` may name `minSeq`. The read waits until the journal and, when an engine is
    * attached, the engine have applied it. `call` stays synchronous and does not wait.
    */
-  async callAsync(tool: string, input: unknown): Promise<any> {
-    if (tool === "m3e_cypher") return readMcpCypher(input);
+  async callAsync(tool: string, input: unknown, caller?: McpFocusCaller): Promise<any> {
+    if (tool === "m3e_cypher") {
+      if (caller) return this.error(new McpError("BINDING_MAP_REQUIRED", "Workspace-wide queries are unavailable on a map-bound connection."));
+      return readMcpCypher(input);
+    }
     const store = activeRecordStore();
     if (tool === "m3e_get" && store && recordKind(input, "created")) {
       try {
@@ -625,7 +662,8 @@ export class M3eMcpService {
       const args = input as Args;
       const commandId = typeof args.command_id === "string" ? args.command_id : undefined;
       const contextId = typeof args.context_id === "string" ? args.context_id : undefined;
-      const focus = contextId ? this.contexts.get(contextId)?.focus : undefined;
+      const context = contextId ? this.contexts.get(contextId) : undefined;
+      const focus = context?.binding === caller?.binding ? context?.focus : undefined;
       const cache: PrefetchedCommand = new Map();
       if (commandId && focus) {
         let line: Awaited<ReturnType<typeof store.readCommittedCommand>>;
@@ -645,7 +683,7 @@ export class M3eMcpService {
     this.pendingAnnouncements = writes && store ? announcements : null;
     let result: ReturnType<M3eMcpService["call"]>;
     try {
-      result = this.call(tool, input);
+      result = this.call(tool, input, caller);
     } finally {
       this.prefetchedCommands = null;
       this.pendingAnnouncements = null;
@@ -702,15 +740,15 @@ export class M3eMcpService {
     return { ok: true, resync_required: false, target: publicRef(ref), changes: commits,
       journal_position: position, has_more: position.seq < latest };
   }
-  call(tool: string, input: unknown): any {
+  call(tool: string, input: unknown, caller?: McpFocusCaller): any {
     let context: Context | undefined;
     try {
       const args = object(input);
       if (!TOOLS.includes(tool)) fail("UNKNOWN_TOOL", "This operation is not available.");
       if (tool === "m3e_cypher") fail("ASYNC_REQUIRED", "Cypher requires the asynchronous Neo4j read path.");
-      if (args.context_id !== undefined) context = this.context(args.context_id);
-      if (tool === "m3e_context") return this.participate(args, context);
-      if (tool === "m3e_get") return this.get(args, context);
+      if (args.context_id !== undefined) context = this.context(args.context_id, caller);
+      if (tool === "m3e_context") return this.participate(args, context, caller);
+      if (tool === "m3e_get") return this.get(args, context, caller?.binding);
       if (tool === "m3e_feedback") return this.feedback(args, context);
       if (!context) fail("CONTEXT_REQUIRED", "Enter a map or scope before writing.");
       return this.mutate(tool, args, context);
@@ -718,21 +756,25 @@ export class M3eMcpService {
       return { ...this.error(err), ...(context ? { context_id: context.id, focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor } : {}) };
     }
   }
-  private participate(args: Args, context?: Context): Args {
+  private participate(args: Args, context?: Context, caller?: McpFocusCaller): Args {
     fields(args, ["action", "target", "context_id"]);
     const action = str(args.action, "action", 30);
     if (action === "enter") {
       if (context) fail("INVALID_ARGUMENT", "Enter creates a new participation; omit context_id.");
       const { ref, doc } = this.resolve(args.target);
-      for (const [id, old] of this.contexts) if (Date.now() - old.touched > CONTEXT_TTL) this.contexts.delete(id);
+      this.checkBindingMap(caller?.binding, ref.mapId);
+      for (const old of this.contexts.values()) if (Date.now() - old.touched >= CONTEXT_TTL) this.removeContext(old);
       if (this.contexts.size >= MAX_CONTEXTS) fail("CONTEXT_LIMIT", "Too many active participations. Leave unused contexts first.");
       context = { id: randomUUID(), dbPath: this.options.dbPath(), focus: ref, subscriptions: new Map([[ref.uri, ref]]), baseline: new Map([[ref.mapId, doc]]), observed: new Map([[ref.mapId, doc]]), invalidated: false, events: [], eventBytes: 0, cursor: 0, touched: Date.now(), listeners: new Set(), readSet: new Map(), ownSeqs: new Set() };
+      context.binding = caller?.binding;
+      context.auxiliary = caller?.auxiliary;
       this.contexts.set(context.id, context);
+      if (context.binding && !context.auxiliary) this.scheduleExpiry(context);
     } else {
       if (!context) fail("CONTEXT_REQUIRED", "Enter a map or scope first.");
       if (action === "leave") {
         this.emit(context, "context_left", "Participation ended.");
-        this.contexts.delete(context.id);
+        this.removeContext(context);
         return { ok: true, left: true, context_id: context.id };
       }
       if (!["focus", "subscribe", "unsubscribe"].includes(action)) fail("INVALID_ARGUMENT", "Unknown context action.");
@@ -743,6 +785,7 @@ export class M3eMcpService {
         context.subscriptions.delete(uri);
       } else {
         const { ref, doc } = this.resolve(args.target);
+        this.checkBindingMap(context.binding, ref.mapId);
         if (action === "subscribe" && context.baseline.has(ref.mapId)) this.reconcile(context, ref.mapId, doc);
         if (context.subscriptions.size >= 32 && !context.subscriptions.has(ref.uri)) fail("SUBSCRIPTION_LIMIT", "Use at most 32 subscriptions per participation.");
         if (action === "focus") { context.focus = ref; context.invalidated = false; }
@@ -752,10 +795,12 @@ export class M3eMcpService {
         context.observed.set(ref.mapId, doc);
       }
     }
-    return { ok: true, ...this.summary(context), ...(action === "enter" ? { operations: TOOLS, documents: DOCUMENTS } : {}) };
+    const summary = this.summary(context);
+    if (action === "enter" || action === "focus") this.emitFocus(context, context.focus);
+    return { ok: true, ...summary, ...(action === "enter" ? { operations: TOOLS, documents: DOCUMENTS } : {}) };
   }
-  private get(args: Args, context?: Context): Args {
-    if (args.kind === "export") return this.exportScope(args, context);
+  private get(args: Args, context?: Context, binding?: McpFocusBinding): Args {
+    if (args.kind === "export") return this.exportScope(args, context, binding);
     if (args.kind === "export_file") {
       fields(args, ["kind", "target"]);
       const exported = this.exports.read(this.exportWorkspace(), str(args.target, "target", 100));
@@ -764,6 +809,7 @@ export class M3eMcpService {
     }
     if (args.kind === "created") {
       const { mapId, commandId } = this.createdQuery(args);
+      this.checkBindingMap(binding, mapId);
       return this.createdResult(mapId, readCommittedCommand(this.options.dbPath(), mapId, commandId), args);
     }
     fields(args, ["kind", "target", "context_id", "query", "offset", "limit", "link_offset", "payload_offset", "minSeq", "include_journal_position", ...STATE_OPTIONS]);
@@ -775,7 +821,9 @@ export class M3eMcpService {
       const query = args.query === undefined ? "" : str(args.query, "query", 200).toLocaleLowerCase();
       const items: Args[] = [];
       const scope = kind === "search" && (args.target || context?.focus) ? this.resolve(args.target ?? context!.focus!.uri) : null;
+      if (scope) this.checkBindingMap(binding, scope.ref.mapId);
       for (const map of RapidMvpModel.listMaps(this.options.dbPath())) {
+        if (binding && binding.mapId !== map.id) continue;
         if (scope && scope.ref.mapId !== map.id) continue;
         const doc = kind === "search" ? saved(this.options.dbPath(), map.id) : null;
         const selected = scope && doc ? new Set(descendants(doc.state, scope.ref.nodeId)) : null;
@@ -797,6 +845,7 @@ export class M3eMcpService {
     }
     const stopAtCollapsed = args.stop_at_collapsed === true;
     const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
+    this.checkBindingMap(binding, ref.mapId);
     if (context) {
       this.reconcile(context, ref.mapId, doc);
       if (!context.invalidated) context.baseline.set(ref.mapId, doc);
@@ -922,9 +971,10 @@ export class M3eMcpService {
     if (!detailed) return { ...metadata, nodes: nodes.items, links: linkPage.items };
     return { ...metadata, nodes: nodes.items, links: linkPage.items, scope_payload: payloadPage.items, payload_total: payload.length, next_payload_offset: payloadPage.next };
   }
-  private exportScope(args: Args, context?: Context): Args {
+  private exportScope(args: Args, context?: Context, binding?: McpFocusBinding): Args {
     fields(args, ["kind", "target", "context_id", "format", "scope_depth", "minSeq"]);
     const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
+    this.checkBindingMap(binding, ref.mapId);
     if (ref.kind === "node") fail("INVALID_TARGET", "Select a scope or map to export.");
     if (args.format !== "json" && args.format !== "MF-H") fail("INVALID_ARGUMENT", "Choose json or MF-H for a scope export.");
     const state = doc.state;
@@ -1055,6 +1105,7 @@ export class M3eMcpService {
       }
       else if (kind === "copy") {
         const source = this.resolve(args.source);
+        this.checkBindingMap(context.binding, source.ref.mapId);
         if (descendants(source.doc.state, source.ref.nodeId).length > MAX_BATCH) fail("BATCH_LIMIT", "The subtree exceeds the atomic copy limit of 1000 nodes.");
         // A cross-map external alias needs an explicit policy, never accidental rebinding.
         if (source.ref.mapId !== mapId) {

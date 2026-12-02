@@ -15,6 +15,7 @@ interface NetworkHost {
   fit(): void;
   cycleFit(reverse: boolean): void;
   point(x: number, y: number): { x: number; y: number };
+  observe?(snapshot: OrrerySnapshot | null): void;
 }
 const escape = (value: string): string => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]!));
 
@@ -30,6 +31,8 @@ export class OrreryNetwork {
   private drag: { pointer: number; x: number; y: number } | null = null;
   private frame = 0;
   private stream: EventSource | null = null;
+  private canvasObservation = false;
+  private observationAvailable = false;
   private abort: AbortController | null = null;
   private generation = 0;
   private pending: OrrerySnapshot | null = null;
@@ -157,17 +160,35 @@ export class OrreryNetwork {
     this.enabled = enabled;
     this.toggle.setAttribute("aria-pressed", String(enabled));
     this.panel.hidden = !enabled;
-    this.disconnect();
+    this.stopFrame();
+    if (this.drag) this.endDrag();
     this.projection = null; this.signature = ""; this.simulation = null; this.selected = null;
-    if (enabled) {
+    this.syncObservation();
+    this.updateDetail();
+    // Construction can precede the Viewer's remaining state initialization.
+    queueMicrotask(() => this.host.render());
+  }
+
+  setCanvasObservation(enabled: boolean): void {
+    if (this.canvasObservation === enabled) return;
+    this.canvasObservation = enabled;
+    this.host.observe?.(enabled && this.observationAvailable ? this.snapshot : null);
+    this.syncObservation();
+  }
+
+  private syncObservation(): void {
+    if (!this.enabled && !this.canvasObservation) {
+      this.disconnect();
+      this.snapshot = null;
+    } else if (!this.stream) {
       const generation = this.generation;
       this.transport = "connecting";
       this.abort = new AbortController();
       void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
         if (!response.ok) throw new Error("runtime_unavailable");
         return response.json();
-      }).then(snapshot => { if (this.enabled && generation === this.generation) this.accept(snapshot); }).catch(() => {
-        if (this.enabled && generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
+      }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
+        if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
       });
       this.stream = new EventSource("/api/orrery/events");
       this.stream.addEventListener("snapshot", event => {
@@ -175,16 +196,21 @@ export class OrreryNetwork {
         try { this.accept(JSON.parse((event as MessageEvent).data)); }
         catch { this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
       });
-      this.stream.onerror = () => { if (generation === this.generation) { this.transport = "disconnected — last observation retained"; this.updateDetail(); } };
+      this.stream.onerror = () => {
+        if (generation !== this.generation) return;
+        this.observationAvailable = false;
+        this.host.observe?.(null);
+        this.transport = "disconnected — last observation retained";
+        this.updateDetail();
+      };
     }
-    this.updateDetail();
-    // Construction can precede the Viewer's remaining state initialization.
-    queueMicrotask(() => this.host.render());
   }
 
   private disconnect(): void {
     this.generation++; this.abort?.abort(); this.abort = null; this.pending = null;
     this.stream?.close(); this.stream = null; this.stopFrame();
+    this.observationAvailable = false;
+    this.host.observe?.(null);
     if (this.drag) this.endDrag();
   }
 
@@ -197,8 +223,10 @@ export class OrreryNetwork {
     if (Date.parse(next.generatedAt) < newestAt) return;
     if (this.drag) { this.pending = next; return; }
     this.snapshot = next;
+    this.observationAvailable = true;
     this.transport = next.sources.map(source => `${source.hostId}: ${source.state}`).join(" · ") || "no observation source";
-    this.host.render(); this.updateDetail();
+    if (this.canvasObservation) this.host.observe?.(next);
+    if (this.enabled) { this.host.render(); this.updateDetail(); }
   }
 
   readView(authoring: AppState): AppState {
