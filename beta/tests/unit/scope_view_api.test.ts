@@ -189,6 +189,7 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
     const state = initialState();
     state.nodes.a.attributes = { "m3e:edge-label": "問い, 検証" };
     state.nodes.a.text = 'a, "quoted"\n行';
+    state.nodes.E.collapsed = true;
     expect((await call(base(), "POST", `/api/maps/${map}`, {
       version: 1, savedAt: "2026-11-17T00:00:00.000Z", state,
     })).status).toBe(200);
@@ -229,6 +230,12 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
         { text: "Scope" }, { text: state.nodes.a.text }, { text: "B" },
         { text: "Nested" }, { text: "E one" }, { text: "E two" },
       ] });
+      const collapsed = await read({ stop_at_collapsed: true, scope_depth: 1, depth: 2 });
+      expect(collapsed.structuredContent).toMatchObject({ ok: true, format: "MF-T", total: 4, next_offset: null });
+      const foldedToon = JSON.stringify(decode((collapsed.content as Array<{ text: string }>)[0]!.text));
+      expect(foldedToon).toContain("Nested");
+      expect(foldedToon).not.toContain("E one");
+      expect(foldedToon).not.toContain("E two");
       const edgeDiagram = await read({ scope_depth: 1, depth: 1, format: "MF-ME", properties: ["text", "edge_label"] });
       const mermaid = (edgeDiagram.content as Array<{ text: string }>)[0]!.text;
       expect(mermaid).toMatch(/^flowchart/);

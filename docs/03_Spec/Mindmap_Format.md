@@ -69,6 +69,8 @@ MF-L p="M:(開発)> 調査 >> 要件" d=2 n~30 qr=1 qa=2 ql=4 lang=ja
 
 MCP の引数は、成果物を依頼する MF 指定とは別の契約を持つ。 `target` または保持中の focus を起点に、`depth` で parent edge の本数、`scope_depth` で越える scope 境界の数を指定する。既定は `depth` が無制限、`scope_depth` が `0`。`scope_depth: "all"` で scope の深さを制限せずに辿る。node の名前を言い換える指定や出力先の指定は、成果物の導線で使う。
 
+`stop_at_collapsed: true` では、保存済みの折り畳み状態に従って探索を止める。折り畳まれた node 自身は返し、その子孫を省く。起点が折り畳まれているときは起点だけを返す。各ページの node と件数はこの範囲で算出し、relation edge は両端がこの範囲にあるものを返す。既定は `false`。折り畳み状態そのものを取得するには、MF-T または JSON で `properties` に `collapsed` を指定する。
+
 整形本文は MCP のテキスト応答で受け取る。MF-T は `map` と `ids` に元の識別子を一度ずつ載せ、`tree` で `親->子` を兄弟順に示す。ページ内の短い参照は `n1` から始まる。map の root node を指す参照は `m`。 `scopes` に含まれる参照は scope、`r1` などは relation edge、その他の `n*` は node として、識別子を URI に戻せる。`anchors` はページ外で参照される親や端点を示す。`relations` は `r1:n1->n2` の形で端点を示す。relation edge の描画方向は `direction` を要求した場合に取得する。
 
 `properties` の既定は `["text"]`。明示した配列の項目を返し、`[]` で構造だけを返す。本文を選んでいない図やテキストの木では短い参照を表示する。MF-L と MF-MM は本文を表示できる。MF-ME と MF-MS では edge のラベルと relation edge の描画方向も表示できる。詳細や属性を選ぶ場合は MF-T か JSON を指定する。選べる項目は `text`、`node_type`、`details`、`note`、`attributes`、`link`、`certainty`、`collapsed`、`scope`、`target_uri`、`alias_access`、`is_broken`、`edge_label`、`relation_label`、`relation_type`、`direction`。JSON で scope 付属データや従来の詳細応答が必要なら `format: "json", properties: "all"` を指定する。
@@ -76,7 +78,7 @@ MCP の引数は、成果物を依頼する MF 指定とは別の契約を持つ
 revision、返却範囲の件数、継続位置は構造化応答で得る。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。選択したプロパティが応答上限を超える場合は、件数を黙って変えず、`limit` やプロパティを絞れるようエラーを返す。
 
 ```json
-{"kind":"state","target":"M:(開発)> 調査 >> 要件","depth":2,"scope_depth":0,"format":"MF-ME","properties":["text","edge_label"]}
+{"kind":"state","target":"M:(開発)> 調査 >> 要件","depth":2,"scope_depth":0,"stop_at_collapsed":true,"format":"MF-ME","properties":["text","edge_label"]}
 ```
 
 MCP Resources の map、scope、node は JSON で取得できる。MCP 操作の手順は [MCP による Map 操作](../protocols/mcp-map-operations.md) を参照。

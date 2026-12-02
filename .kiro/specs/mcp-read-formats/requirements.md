@@ -9,6 +9,7 @@
 - `m3e_get(kind="state")` は起点と、その下にある node を parent edge の兄弟順で返す。子方向への parent edge の本数を `depth` とする。非負整数で、既定（省略）は無限。0 は起点のみ。
 - 起点の scope を深さ 0 とし、辿る parent edge が載る scope を切り替えるたびに `scope_depth` が 1 増える。起点自身は既定の範囲に含む。子 scope の root が現在の scope に現れる場合、その node は入口として含め、scope 境界の累計が上限を超えるときだけ、子 scope に載る parent edge の先を範囲から外す。同じ root の下で現在の scope に載る別の parent edge は辿る。
 - `scope_depth` は非負整数で既定は 0。明示値 `"all"` を従来の全境界探索に用いる。二つの深さはそれぞれ起点から数え、どちらかを超える枝は探索しない。map は root scope、scope はその root、通常 node はその parent edge が載る scope を起点とする。
+- `stop_at_collapsed: true` では保存済みの折り畳み状態を探索に適用する。折り畳まれた node 自身を含め、その下の parent edge は探索しない。起点でも同じ条件を適用する。既定値は `false`。絞り込んだ範囲でページと子の一覧・件数を算出し、relation edge は両端が範囲内にあるものを返す。明示された `true` と `false` 以外の値は拒否する。
 - 探索は alias 自身の子にも進み、参照先は展開しない。parent edge だけで探索し、取得範囲の兄弟順、parent edge のラベル、子 scope の入口、再指定できる参照、revision、ページ継続の情報を残す。子の一覧・件数も探索範囲内とする。整形用の relation edge は両端が探索範囲にあるものを表示する。明示の JSON は既存の relation edge（少なくとも片端が探索範囲にあるもの）と付属データの契約を維持する。検索・部分木コピー・参加時の要約・変更検知の範囲は従来の契約を使う。
 - node 消失検査の全子孫取得、既存の JSON Resource と機械処理を確認する。検査は `scope_depth: "all"` を明示して以前と同じ比較範囲を維持する。MCP で JSON が必要な呼び出しは `format: "json"` を使い、従来の詳細応答が必要なら `properties: "all"` も指定する。JSON Resource は従来の範囲を維持するため `scope_depth: "all"` とする。ページを結合するときは revision を照合し、更新が挟まったときは前のページと混ぜず取り直す。node 消失検査は revision の変化を失敗として扱う。
 - 検証。子 scope の入口、同じ面に残る兄弟、2 段の scope 境界、`depth: 0/1/2`、各オプションの積、`"all"`、alias、範囲の異なる relation edge、ページ継続、不正な入力を確認する。両方を省略すると起点の scope の全ての深さを辿り、子 scope の入口まで返す。境界の先を探索してから除く実装にしない。

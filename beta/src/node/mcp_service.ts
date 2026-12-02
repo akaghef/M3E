@@ -169,11 +169,11 @@ function bounded<T>(items: T[], offset: number, limit: number): { items: T[]; ne
 }
 
 const FORMATS = ["MF-T", "MF-L", "MF-MM", "MF-ME", "MF-MS", "MF-M", "json"];
-const STATE_OPTIONS = ["depth", "scope_depth", "format", "properties"];
+const STATE_OPTIONS = ["depth", "scope_depth", "stop_at_collapsed", "format", "properties"];
 
 type WalkEntry = { id: string; depth: number; scopeDepth: number; scopeRoot: string; incomingScope: string; order: number };
 
-function walkState(state: AppState, ref: Ref, depth: number, scopeDepth: number): WalkEntry[] {
+function walkState(state: AppState, ref: Ref, depth: number, scopeDepth: number, stopAtCollapsed: boolean): WalkEntry[] {
   const incoming = edgeScopeRootOf(state.nodes, state.rootId, ref.nodeId);
   const scopeRoot = ref.kind === "node" ? incoming : ref.nodeId;
   if (!scopeRoot) fail("INVALID_STATE", "The target has no valid scope.");
@@ -185,7 +185,7 @@ function walkState(state: AppState, ref: Ref, depth: number, scopeDepth: number)
     if (!node || visited.has(entry.id)) fail("INVALID_STATE", "The selected parent edges do not form a tree.");
     entries.push(entry);
     visited.add(entry.id);
-    if (entry.depth >= depth) continue;
+    if (entry.depth >= depth || (stopAtCollapsed && node.collapsed === true)) continue;
     const opensScope = isScopeRootNode(state.rootId, node);
     for (let order = node.children.length - 1; order >= 0; order--) {
       const childId = node.children[order]!;
@@ -567,7 +567,7 @@ export class M3eMcpService {
     const offset = page(args), limit = page(args, "limit", 50, 100);
     if (!limit) fail("INVALID_ARGUMENT", "limit must be positive.");
     if (kind === "maps" || kind === "search") {
-      if (STATE_OPTIONS.some((key) => args[key] !== undefined)) fail("INVALID_ARGUMENT", "Depth and format options are supported only when reading state.");
+      if (STATE_OPTIONS.some((key) => args[key] !== undefined)) fail("INVALID_ARGUMENT", "Traversal and format options are supported only when reading state.");
       const query = args.query === undefined ? "" : str(args.query, "query", 200).toLocaleLowerCase();
       const items: Args[] = [];
       const scope = kind === "search" && (args.target || context?.focus) ? this.resolve(args.target ?? context!.focus!.uri) : null;
@@ -585,6 +585,10 @@ export class M3eMcpService {
       return { ok: true, items: result.items, total: items.length, offset, limit, next_offset: result.next };
     }
     if (kind !== "state") fail("INVALID_ARGUMENT", "Unknown read kind.");
+    if (args.stop_at_collapsed !== undefined && typeof args.stop_at_collapsed !== "boolean") {
+      fail("INVALID_ARGUMENT", "stop_at_collapsed must be a boolean.");
+    }
+    const stopAtCollapsed = args.stop_at_collapsed === true;
     const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
     if (context) {
       this.reconcile(context, ref.mapId, doc);
@@ -614,7 +618,7 @@ export class M3eMcpService {
     const depth = page(args, "depth", Number.MAX_SAFE_INTEGER);
     const scopeDepth = args.scope_depth === "all" ? Number.MAX_SAFE_INTEGER : page(args, "scope_depth");
     const state = doc.state;
-    const walk = walkState(state, ref, depth, scopeDepth);
+    const walk = walkState(state, ref, depth, scopeDepth, stopAtCollapsed);
     const selected = new Set(walk.map((entry) => entry.id));
     const refs = new Map<string, ReturnType<typeof publicRef>>();
     const readRef = (id: string) => {
@@ -669,7 +673,7 @@ export class M3eMcpService {
         ...(node.targetNodeId ? { target_uri: `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}`, alias_access: node.access ?? "read", is_broken: Boolean(node.isBroken) } : {}),
       };
     }, !detailed);
-    const links = Object.values(state.links ?? {}).filter((link) => !detailed
+    const links = Object.values(state.links ?? {}).filter((link) => (!detailed || stopAtCollapsed)
       ? selected.has(link.sourceNodeId) && selected.has(link.targetNodeId)
       : selected.has(link.sourceNodeId) || selected.has(link.targetNodeId));
     const linkOffset = page(args, "link_offset");

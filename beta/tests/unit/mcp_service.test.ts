@@ -88,6 +88,35 @@ describe("M3E MCP semantic service", () => {
     expect(state({ format: "json", scope_depth: "all" }).nodes.at(-1)).toMatchObject({ uri: nodeUri(deep) });
   });
 
+  test("state can stop at a collapsed node before paging and projecting edges", () => {
+    const root = model.state.rootId;
+    const folded = model.addNode(root, "Folded");
+    const hidden = model.addNode(folded, "Hidden");
+    const sibling = model.addNode(root, "Visible sibling");
+    model.state.nodes[folded]!.collapsed = true;
+    model.addLink(sibling, hidden, { label: "Link to a hidden child" });
+    model.addLink(folded, sibling, { label: "Visible link" });
+    model.saveToSqlite(dbPath, mapId);
+
+    const state = (options: Record<string, unknown>, target = mapUri()) => service.call("m3e_get", {
+      kind: "state", target, format: "json", properties: "all", ...options,
+    });
+    expect(state({}).nodes.map(({ uri }: { uri: string }) => uri)).toContain(nodeUri(hidden));
+    expect(state({ stop_at_collapsed: false }).link_total).toBe(2);
+    const clipped = state({ stop_at_collapsed: true, limit: 2 });
+    expect(clipped).toMatchObject({ total: 3, next_offset: 2, link_total: 1, links: [{ label: "Visible link" }] });
+    expect(clipped.nodes[1]).toMatchObject({ uri: nodeUri(folded), children: [], child_count: 0 });
+    const remainder = state({ stop_at_collapsed: true, offset: 2, limit: 2 });
+    expect(remainder).toMatchObject({ total: 3, next_offset: null, nodes: [{ uri: nodeUri(sibling) }] });
+    expect(state({ stop_at_collapsed: true }, nodeUri(folded))).toMatchObject({
+      total: 1, nodes: [{ uri: nodeUri(folded), children: [], child_count: 0 }],
+    });
+    expect(state({ stop_at_collapsed: "true" })).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(service.call("m3e_get", { kind: "search", query: "Hidden", stop_at_collapsed: true }))
+      .toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   test("change notifications read only watched maps and share one read across participants", () => {
     const read = vi.spyOn(RapidMvpModel, "loadSavedMapFromSqlite");
     service.notifyMapChanged(mapId);
