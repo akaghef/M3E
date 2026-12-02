@@ -3,14 +3,15 @@ import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
 import { FORBIDDEN_RELATION_TYPES, scopeConstraintError, type ConstraintRelation } from "../shared/scope_constraints";
 import type { AppState } from "../shared/types";
 
-export function sqliteScopeConstraint(state: AppState, before: AppState, changes: readonly RecordChange[]): string | undefined {
+export function sqliteScopeConstraint(state: AppState, before: Partial<AppState>, changes: readonly RecordChange[]): string | undefined {
+  if (!state.nodes) return undefined;
   const declarations = new Set<string>(), moved = new Set<string>();
   const relations: ConstraintRelation[] = [];
   for (const change of changes) {
     const id = change.key[0];
     if (change.kind === "attribute" && id === "node" && change.key[2] === FORBIDDEN_RELATION_TYPES) declarations.add(change.key[1]);
-    if (change.kind === "node" && state.nodes[id]?.attributes?.[FORBIDDEN_RELATION_TYPES] !== before.nodes[id]?.attributes?.[FORBIDDEN_RELATION_TYPES]) declarations.add(id);
-    if (change.kind === "edge" || (change.kind === "node" && state.nodes[id]?.nodeType !== before.nodes[id]?.nodeType)) moved.add(id);
+    if (change.kind === "node" && state.nodes[id]?.attributes?.[FORBIDDEN_RELATION_TYPES] !== before.nodes?.[id]?.attributes?.[FORBIDDEN_RELATION_TYPES]) declarations.add(id);
+    if (change.kind === "edge" || (change.kind === "node" && state.nodes[id]?.nodeType !== before.nodes?.[id]?.nodeType)) moved.add(id);
     if (change.kind !== "graph-link") continue;
     const link = state.links?.[id], prior = before.links?.[id];
     if (link && (!prior || prior.relationType !== link.relationType || prior.sourceNodeId !== link.sourceNodeId || prior.targetNodeId !== link.targetNodeId)) {
