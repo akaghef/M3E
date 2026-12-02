@@ -14,6 +14,11 @@ import { RecordWorkspaceStore } from "../../src/node/record_store/store";
 import { extractScopeView } from "../../src/shared/scope_view";
 import { dropTestStores, testStoreName, TEST_NEO4J } from "./neo4j_test_store";
 import type { AppState } from "../../src/shared/types";
+import { createM3eMcpServer } from "../../src/node/mcp_server";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+const { decode } = require("@toon-format/toon") as { decode: (text: string) => unknown };
 import { node } from "./scope_view_fixture";
 
 const BETA = path.resolve(__dirname, "..", "..");
@@ -177,6 +182,53 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
     expect(subtree.status).toBe(200);
     expect(subtree.body.scope.nodeCount).toBe(6);
     expect(subtree.body.scopeView).toBeUndefined();
+  });
+
+  test("MCP reads the real scope as default TOON and can request deeper JSON or an explicit MF format", async () => {
+    const map = "mindmap-format-a";
+    const state = initialState();
+    state.nodes.a.attributes = { "m3e:edge-label": "問い, 検証" };
+    state.nodes.a.text = 'a, "quoted"\n行';
+    expect((await call(base(), "POST", `/api/maps/${map}`, {
+      version: 1, savedAt: "2026-11-17T00:00:00.000Z", state,
+    })).status).toBe(200);
+
+    const app = createM3eMcpServer({ apiUrl: base() });
+    const client = new Client({ name: "mindmap-format acceptance", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await app.server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const target = `m3e://maps/${map}/scopes/S`;
+      const read = (options: Record<string, unknown>) => client.callTool({
+        name: "m3e_get", arguments: { kind: "state", target, ...options },
+      });
+      const toc = await read({});
+      expect(toc.structuredContent).toMatchObject({ ok: true, format: "MF-T", total: 4 });
+      expect(toc.structuredContent).not.toHaveProperty("nodes");
+      const decoded = JSON.stringify(decode((toc.content as Array<{ text: string }>)[0]!.text));
+      expect(decoded).toContain(JSON.stringify(state.nodes.a.text));
+      expect(decoded).toContain("問い, 検証");
+      expect(decoded).toContain("Nested");
+      expect(decoded).not.toContain("E one");
+
+      const full = await read({ scope_depth: 1, depth: 2, format: "json" });
+      expect(full.structuredContent).toMatchObject({ nodes: [
+        { name: "Scope" }, { text: state.nodes.a.text }, { name: "B" },
+        { name: "Nested" }, { name: "E one" }, { name: "E two" },
+      ] });
+      const edgeDiagram = await read({ scope_depth: 1, depth: 1, format: "MF-ME" });
+      const mermaid = (edgeDiagram.content as Array<{ text: string }>)[0]!.text;
+      expect(mermaid).toMatch(/^flowchart/);
+      expect(mermaid).toContain("問い, 検証");
+      expect(mermaid).not.toContain("E one");
+      const resource = await client.readResource({ uri: target });
+      expect(resource.contents[0]).toMatchObject({ mimeType: "application/json" });
+      expect(JSON.parse((resource.contents[0] as { text: string }).text)).toMatchObject({ total: 6 });
+    } finally {
+      await app.close();
+      await client.close();
+    }
   });
 
   test("404 for a node that does not exist, 400 for a node that is not a scope root, 404 for an unknown map", async () => {

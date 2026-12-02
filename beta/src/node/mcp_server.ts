@@ -3,6 +3,7 @@ import { SubscribeRequestSchema, UnsubscribeRequestSchema, McpError, ErrorCode, 
 import { createParser } from 'eventsource-parser';
 import { z } from 'zod';
 import { validateM3eApiUrl } from './remote_access';
+import { encodeToon, formatMindmap, type MindmapPage } from './mindmap_output';
 
 export { validateM3eApiUrl } from './remote_access';
 
@@ -17,13 +18,14 @@ export interface M3eMcpOptions {
 }
 
 export const M3E_MCP_INSTRUCTIONS = `M3E is a graphical workspace of maps, nodes and scopes. A scope is an explicit cognition/editing boundary within a map; ordinary hierarchy does not create a scope. Discover maps with m3e_get (kind maps or search), or use a supplied M3E resource URI, then enter it with m3e_context. Keep the returned context_id for subsequent operations. A context has one focus and multiple subscriptions. Tool results contain human summaries and structured machine references; display names to humans, not identifiers.
-The six tools contain the normal workflow; no local skill, repository instruction or prompt is required. Resources m3e://docs/glossary, m3e://docs/data-model, m3e://docs/map-manager and m3e://docs/operations provide canonical meaning, structural judgment and operation guidance. Reading a resource does not join or subscribe. Tools return bounded state, pagination and retained revision information. Continue using returned context and references; do not repeatedly fetch a whole map, generate node IDs, edit raw state, or recolor automatically. Review changed_nodes in a change event, then use its revision as expected_revision to acknowledge the change without another GET. If requires_read is true, read the changed target first. A focus-invalidated/resync event or failed consistency check requires re-evaluating the requested target and explicitly focusing a surviving scope before writing. Never silently retry a write against a new focus.`;
+The tools contain the normal workflow; no local skill, repository instruction or prompt is required. Resources m3e://docs/glossary, m3e://docs/data-model, m3e://docs/map-manager, m3e://docs/operations and m3e://docs/mindmap-format provide canonical meaning, structural judgment and operation guidance. Reading a resource does not join or subscribe. Tools return bounded state, pagination and retained revision information. Continue using returned context and references; do not repeatedly fetch a whole map, generate node IDs, edit raw state, or recolor automatically. Review changed_nodes in a change event, then use its revision as expected_revision to acknowledge the change without another GET. If requires_read is true, read the changed target first. A focus-invalidated/resync event or failed consistency check requires re-evaluating the requested target and explicitly focusing a surviving scope before writing. Never silently retry a write against a new focus.`;
 
 export const M3E_DOC_RESOURCES = [
   { key: 'glossary', name: 'M3E vocabulary', description: 'Canonical meaning of map, node, scope, edge, parent edge, relation edge, alias and display terms.' },
   { key: 'data-model', name: 'M3E data model', description: 'Canonical Content, Topology, Layout and Style model and persistent invariants.' },
   { key: 'map-manager', name: 'M3E structural guidance', description: 'Canonical scope purpose, hierarchy and relation decisions, explicit constraints and verification.' },
   { key: 'operations', name: 'M3E operations', description: 'Canonical MCP participation, retained context, change handling and operation guidance.' },
+  { key: 'mindmap-format', name: 'M3E Mindmap Format', description: 'TOON and alternative map output formats, with examples and format selection.' },
 ] as const;
 
 function record(value: unknown): RecordValue {
@@ -49,6 +51,7 @@ function resultSummary(name: string, value: RecordValue): string {
   const changed = record(value.changed);
   if (name === 'm3e_feedback') return 'Feedback recorded.';
   if (name === 'm3e_context') return focus ? `Context ready at ${focus.name}. ${references(value.subscriptions).length} subscriptions.` : 'Context updated.';
+  if (name === 'm3e_cypher') return `Cypher: ${Array.isArray(value.rows) ? value.rows.length : 0} rows returned${value.truncated ? '; result truncated' : ''}.`;
   if (name === 'm3e_get') {
     const items = references(value.items);
     if (Array.isArray(value.items)) return `${items.length} results${typeof value.total === 'number' ? ` of ${value.total}` : ''}${items.length ? `: ${items.slice(0, 12).map(item => item.name).join(', ')}` : '.'}${items.length > 12 ? '…' : ''}`;
@@ -64,6 +67,13 @@ const revisionSchema = z.string().min(1).max(256).optional().describe('Normally 
 // A resend with the same command_id is applied once and answers with the first result.
 const commandIdSchema = z.string().min(1).max(200).optional();
 const attributesSchema = z.record(z.string().min(1).max(100), z.union([z.string().max(10_000), z.null()])).optional().describe('Merge patch for explicitly requested node attributes (for example m3e:status): string sets a value; null deletes the named key. A new attribute name needs a prefix: m3e: for built-in names, misc: for a name made up on the spot. Preserve unrelated attributes and do not add style changes without instruction.');
+const stateFormat = z.enum(['MF-T', 'MF-L', 'MF-M', 'MF-MM', 'MF-ME', 'MF-MS', 'json']);
+const outputFormat = z.enum(['MF-T', 'MF-L', 'MF-MM', 'MF-ME', 'MF-MS']);
+const depthOptions = {
+  depth: z.number().int().nonnegative().optional().describe('Maximum parent edges from the target. Omit for unlimited depth.'),
+  scope_depth: z.union([z.number().int().nonnegative(), z.literal('all')]).optional().describe('Maximum nested scopes to enter. Defaults to 0. Use all to traverse all nested scopes.'),
+  format: stateFormat.optional().describe('LLM output defaults to MF-T (TOON). Choose another MF format or json explicitly.'),
+};
 const paging = {
   offset: z.number().int().nonnegative().optional().describe('Node/result offset; follow next_offset from the prior result.'),
   limit: z.number().int().min(1).max(100).optional().describe('Maximum results per page (1–100).'),
@@ -82,9 +92,9 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   const contexts = new Set<string>();
   let closed = false;
 
-  async function request(path: string, init: RequestInit = {}): Promise<RecordValue> {
-    const response = await fetcher(`${apiUrl}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeout) });
-    if (!response.ok && (response.status < 400 || response.status >= 500)) throw new Error(`The local M3E app returned HTTP ${response.status}. Check that Beta is running with MCP support.`);
+  async function request(path: string, init: RequestInit = {}, timeoutMs = timeout): Promise<RecordValue> {
+    const response = await fetcher(`${apiUrl}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    if (!response.ok && response.status !== 503 && (response.status < 400 || response.status >= 500)) throw new Error(`The local M3E app returned HTTP ${response.status}. Check that Beta is running with MCP support.`);
     const result = record(await response.json());
     if (typeof result.ok !== 'boolean') throw new Error('The local M3E app returned an invalid response. Check that Beta includes MCP support.');
     if (!response.ok && result.ok !== false) throw new Error('The local M3E app returned an invalid error response.');
@@ -93,7 +103,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
 
   const call = (name: string, args: RecordValue) => request('/api/mcp/call', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, arguments: args }),
-  });
+  }, name === 'm3e_cypher' ? options.requestTimeoutMs ?? 25_000 : timeout);
 
   async function doc(key: string): Promise<string> {
     const result = await request(`/api/mcp/docs?name=${encodeURIComponent(key)}`);
@@ -188,10 +198,23 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
       return { isError: true, content: [{ type: 'text', text: message }], structuredContent: { ok: false, error: { code: 'CONTEXT_SESSION_MISMATCH', message }, requires_enter: true } };
     }
     try {
-      const result = await call(name, args);
+      const tree = name === 'm3e_get' && args.kind === 'state';
+      const result = await call(name, tree ? { ...args, format: args.format ?? 'MF-T' } : args);
       if (name === 'm3e_context' && args.action === 'leave' && typeof args.context_id === 'string' && result.ok !== false) {
         watches.get(args.context_id)?.controller.abort(); watches.delete(args.context_id); contexts.delete(args.context_id);
       } else retain(result);
+      if (result.ok && tree && args.format !== 'json') {
+        const { mindmap, ...metadata } = result;
+        const format = outputFormat.parse(metadata.format);
+        return {
+          content: [{ type: 'text', text: formatMindmap(format, mindmap as MindmapPage) }],
+          structuredContent: metadata,
+        };
+      }
+      if (result.ok && name === 'm3e_cypher' && args.format !== 'json') {
+        const { columns, rows, ...metadata } = result;
+        return { content: [{ type: 'text', text: encodeToon({ columns, rows }) }], structuredContent: metadata };
+      }
       return { content: [{ type: 'text', text: resultSummary(name, result) }], structuredContent: result, isError: result.ok === false };
     } catch (error) {
       const message = error instanceof Error && error.message.startsWith('The local M3E app') ? error.message : 'M3E could not be reached. Check that the local Beta app is running, then retry.';
@@ -207,10 +230,21 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   }, args => invoke('m3e_context', args));
   server.registerTool('m3e_get', {
     title: 'Read M3E maps',
-    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. Returns canonical resource URIs, human names, bounded results and pagination. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
-    inputSchema: z.object({ kind: z.enum(['maps', 'search', 'state']), target: targetSchema.optional(), context_id: contextSchema.optional(), query: z.string().min(1).max(200).optional(), ...paging, link_offset: z.number().int().nonnegative().optional(), payload_offset: z.number().int().nonnegative().optional().describe('Independent scope payload offset; use next_payload_offset to continue notes, annotations, scope and surface records.'), minSeq: z.number().int().nonnegative().optional().describe('Wait until this seq is applied by the journal and the storage engine. The wait is bounded and then fails with ENGINE_BEHIND.') }).strict(),
+    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. State returns MF-T by default; specify format json for structured node, edge and scope data. depth limits parent edges; scope_depth limits nested scopes and defaults to 0. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
+    inputSchema: z.object({ kind: z.enum(['maps', 'search', 'state']), target: targetSchema.optional(), context_id: contextSchema.optional(), query: z.string().min(1).max(200).optional(), ...paging, ...depthOptions, link_offset: z.number().int().nonnegative().optional(), payload_offset: z.number().int().nonnegative().optional().describe('Independent scope payload offset; use next_payload_offset to continue notes, annotations, scope and surface records.'), minSeq: z.number().int().nonnegative().optional().describe('Wait until this seq is applied by the journal and the storage engine. The wait is bounded and then fails with ENGINE_BEHIND.') }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, args => invoke('m3e_get', args));
+  server.registerTool('m3e_cypher', {
+    title: 'Read the M3E graph with Cypher',
+    description: 'Run a supported read-only MATCH query on the active M3E workspace. Use query parameters for values. Returns MF-T by default or structured rows with format json. See m3e://docs/mindmap-format for output and m3e://docs/operations for query constraints.',
+    inputSchema: z.object({
+      query: z.string().min(1).max(8192),
+      params: z.record(z.string(), z.json()).optional(),
+      minSeq: z.number().int().nonnegative().optional(),
+      format: z.enum(['MF-T', 'json']).optional(),
+    }).strict(),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, args => invoke('m3e_cypher', args));
   server.registerTool('m3e_create', {
     title: 'Create M3E content',
     description: 'Create beneath target (destination parent; defaults to retained focus). kind node uses text; kind copy uses source and copies the complete source subtree while preserving content, structure and metadata; kind import_mfh uses mfh to create an entire hierarchy atomically. kind import_structure takes structure {roots,nodes:[{id,title,parent,children,attributes?}]} and import_key, atomically appends one explicitly requested scope and deduplicates retries. MF-H is Markdown heading tree text: # Root, ## Child, ### Grandchild; start with #, never skip levels, and use details: lines for heading details. Every heading creates an ordinary node, never a scope. Example mfh: "# Animals\n## Mammals\n### Whale". kind link creates a relation edge (non-tree relation) from source node to target node in the focused map, with optional label, relation_type and direction; it never changes tree ownership and returns the relation edge URI. IDs, placement and persistence are handled by existing Core. Preserve user Content/Topology/Layout/Style constraints; do not invent scope boundaries or recolor. Canon: m3e://docs/data-model and m3e://docs/map-manager.',
@@ -293,7 +327,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     { name: 'M3E node', template: 'm3e://maps/{map_id}/nodes/{node_id}' },
   ]) {
     server.registerResource(item.name, new ResourceTemplate(item.template, { list: undefined }), { title: item.name, description: 'Read a bounded state snapshot without entering or subscribing. Resolve canonical URIs with m3e_get or a map/scope mention.', mimeType: 'application/json' }, async uri => {
-      const result = await call('m3e_get', { kind: 'state', target: uri.href });
+      const result = await call('m3e_get', { kind: 'state', target: uri.href, format: 'json', scope_depth: 'all' });
       if (result.ok === false) throw new McpError(-32002, resultSummary('m3e_get', result));
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(result) }] };
     });

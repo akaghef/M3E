@@ -279,7 +279,7 @@ async function handleMcpApi(req: http.IncomingMessage, res: http.ServerResponse,
     }
     if (url.pathname === "/api/mcp/docs" && req.method === "GET") {
       const name = url.searchParams.get("name") ?? "";
-      const files: Record<string, string> = { glossary: "docs/00_Home/Glossary.md", "data-model": "docs/03_Spec/Data_Model.md", "map-manager": "docs/protocols/map-manager/README.md", operations: "docs/protocols/mcp-map-operations.md" };
+      const files: Record<string, string> = { glossary: "docs/00_Home/Glossary.md", "data-model": "docs/03_Spec/Data_Model.md", "map-manager": "docs/protocols/map-manager/README.md", operations: "docs/protocols/mcp-map-operations.md", "mindmap-format": "docs/03_Spec/Mindmap_Format.md" };
       if (!files[name]) { sendJson(res, 404, { ok: false, error: { code: "DOCUMENT_NOT_FOUND", message: "Choose a published M3E document." } }); return true; }
       const sources = name === "map-manager" ? [
         "docs/protocols/map-manager/README.md",

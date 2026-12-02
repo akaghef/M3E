@@ -20,8 +20,10 @@ import { accountForConnection } from "./sync/issuer";
 import { MIN_SEQ_TIMEOUT_CODE, minSeqTimeoutMs, waitForAppliedSeq } from "./sync/min_seq";
 import { isTailscaleHttpsOrigin } from "./remote_access";
 
-const TOOLS = ["m3e_context", "m3e_get", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
-const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations"].map((name) => `m3e://docs/${name}`);
+import { readMcpCypher } from "./mcp_cypher_read";
+
+const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
+const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindmap-format"].map((name) => `m3e://docs/${name}`);
 const MAX_CONTEXTS = 256;
 const MAX_EVENTS = 256;
 const MAX_BATCH = 1000;
@@ -404,6 +406,7 @@ export class M3eMcpService {
    * attached, the engine have applied it. `call` stays synchronous and does not wait.
    */
   async callAsync(tool: string, input: unknown): Promise<any> {
+    if (tool === "m3e_cypher") return readMcpCypher(input);
     const store = activeRecordStore();
     if (tool === "m3e_get" && input !== null && typeof input === "object") {
       const minSeq = (input as Args).minSeq;
@@ -463,6 +466,7 @@ export class M3eMcpService {
     try {
       const args = object(input);
       if (!TOOLS.includes(tool)) fail("UNKNOWN_TOOL", "This operation is not available.");
+      if (tool === "m3e_cypher") fail("ASYNC_REQUIRED", "Cypher requires the asynchronous Neo4j read path.");
       if (args.context_id !== undefined) context = this.context(args.context_id);
       if (tool === "m3e_context") return this.participate(args, context);
       if (tool === "m3e_get") return this.get(args, context);

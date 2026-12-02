@@ -9,6 +9,7 @@ import { ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { createM3eMcpServer, validateM3eApiUrl } from '../../src/node/mcp_server';
 import { startM3eMcpHttp } from '../../src/node/start_mcp';
 
+const { decode } = require('@toon-format/toon') as { decode: (text: string) => unknown };
 type RecordValue = Record<string, unknown>;
 const map = { uri: 'm3e://maps/map_fixture', name: 'Biology', kind: 'map', map_name: 'Biology' };
 const scope = { uri: 'm3e://maps/map_fixture/scopes/scope_fixture', name: 'Animals', kind: 'scope', map_name: 'Biology' };
@@ -53,13 +54,23 @@ async function backend() {
       // First page is only a node; autocomplete must continue and filter for maps/scopes.
       result = args.offset === 1 ? { ok: true, items: [map, scope], next_offset: null, total: 3 } : { ok: true, items: [node], next_offset: 1, total: 3 };
     } else if (call.name === 'm3e_get' && args.kind === 'maps') result = { ok: true, items: [map], total: 1, next_offset: null };
-    else if (call.name === 'm3e_get') result = { ok: true, target: scope, revision: 'private-revision', nodes: [node], next_offset: null,
+    else if (call.name === 'm3e_get' && args.format !== 'json') {
+      const { name, uri, kind } = node;
+      const fixtureNode = { uri, name, kind, node_type: 'text', text: '鯨, \"white\"\nOcean', parent_uri: scope.uri, edge_label: '哺乳類', order: 0, scope_uri: scope.uri };
+      result = { ok: true, target: scope, format: args.format === 'MF-M' ? 'MF-MM' : args.format, revision: 'private-revision', total: 2, next_offset: 1,
+        mindmap: { root: scope, nodes: [fixtureNode], references: [scope], relations: [] } };
+    } else if (call.name === 'm3e_get') result = { ok: true, target: scope, revision: 'private-revision', nodes: [node], next_offset: null,
       scope_payload: args.payload_offset === 1 ? [{ kind: 'surface', key: 'overview', value: { name: 'Overview' } }] : [{ kind: 'linear_note', key: 'notes', value: 'Scope notes' }],
       payload_total: 2, next_payload_offset: args.payload_offset === 1 ? null : 1,
     };
+    else if (call.name === 'm3e_cypher') {
+      result = args.query === 'unavailable'
+        ? { ok: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Neo4j is unavailable.' } }
+        : { ok: true, format: args.format ?? 'MF-T', columns: ['text'], rows: [['Whale']], truncated: false };
+    }
     else if (call.name === 'm3e_delete') result = { ok: false, error: { code: 'FOCUS_INVALIDATED', message: 'The focused scope disappeared. Choose a surviving scope before writing.' }, requires_refocus: true };
     else result = { ok: true, context_id: args.context_id, focus: scope, changed: { created: 1, updated: 0, deleted: 0 } };
-    if (result.ok === false) res.statusCode = 400;
+    if (result.ok === false) res.statusCode = (result.error as RecordValue)?.code === 'DATABASE_UNAVAILABLE' ? 503 : 400;
     res.end(JSON.stringify(result));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -89,14 +100,14 @@ async function connected(apiUrl: string, configure?: (transport: InMemoryTranspo
 afterEach(async () => { for (const dispose of disposers.splice(0)) await dispose(); });
 
 describe('M3E MCP SDK protocol adapter', () => {
-  it('declares six model tools and one app-only mention tool with self-contained discovery', async () => {
+  it('declares seven model tools and one app-only mention tool with self-contained discovery', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
     const capabilities = client.getServerCapabilities();
     expect(capabilities?.experimental?.['openai/mentions']).toEqual({ searchTool: 'mentions_search' });
     expect(capabilities?.resources?.subscribe).toBe(true);
     expect(client.getInstructions()).toContain('no local skill');
     const { tools } = await client.listTools();
-    expect(tools.map(tool => tool.name)).toEqual(['m3e_context', 'm3e_get', 'm3e_create', 'm3e_update', 'm3e_delete', 'm3e_feedback', 'mentions_search']);
+    expect(tools.map(tool => tool.name)).toEqual(['m3e_context', 'm3e_get', 'm3e_cypher', 'm3e_create', 'm3e_update', 'm3e_delete', 'm3e_feedback', 'mentions_search']);
     const mention = tools.find(tool => tool.name === 'mentions_search')!;
     expect(mention._meta).toEqual({ ui: { visibility: ['app'] } });
     expect(mention.annotations?.readOnlyHint).toBe(true);
@@ -106,12 +117,12 @@ describe('M3E MCP SDK protocol adapter', () => {
 
   it('publishes canonical docs, templates and prompt using the backend canon; reads do not enter', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
-    expect((await client.listResources()).resources.map(item => item.uri)).toEqual(['m3e://docs/glossary', 'm3e://docs/data-model', 'm3e://docs/map-manager', 'm3e://docs/operations']);
+    expect((await client.listResources()).resources.map(item => item.uri)).toEqual(['m3e://docs/glossary', 'm3e://docs/data-model', 'm3e://docs/map-manager', 'm3e://docs/operations', 'm3e://docs/mindmap-format']);
     expect((await client.listResourceTemplates()).resourceTemplates).toHaveLength(3);
     expect((await client.readResource({ uri: 'm3e://docs/glossary' })).contents[0]).toMatchObject({ text: 'Canonical fixture glossary' });
     const read = await client.readResource({ uri: scope.uri });
     expect(read.contents[0]).toMatchObject({ uri: scope.uri, mimeType: 'application/json' });
-    expect(fixture.calls).toEqual([{ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri } }]);
+    expect(fixture.calls).toEqual([{ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', scope_depth: 'all' } }]);
     expect((await client.listPrompts()).prompts.map(prompt => prompt.name)).toEqual(['m3e_structure']);
     const prompt = await client.getPrompt({ name: 'm3e_structure', arguments: { intent: 'Group the selected concepts' } });
     expect(prompt.messages[1]?.content).toMatchObject({ type: 'resource', resource: { uri: 'm3e://docs/map-manager', text: 'Canonical fixture map-manager' } });
@@ -133,12 +144,41 @@ describe('M3E MCP SDK protocol adapter', () => {
     expect(fixture.calls.slice(2).every(call => !('query' in call.arguments))).toBe(true);
   });
 
+  it('returns default TOON as content while keeping pagination metadata and accepts an explicit MF format', async () => {
+    const fixture = await backend();
+    const client = await connected(fixture.apiUrl);
+    const result = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, depth: 2, scope_depth: 1 } });
+    expect(result.isError).not.toBe(true);
+    const content = (result.content as Array<{ type: string; text: string }>)[0]!;
+    expect(content.type).toBe('text');
+    expect(JSON.stringify(decode(content.text))).toContain('鯨,');
+    expect(result.structuredContent).toMatchObject({ format: 'MF-T', revision: 'private-revision', next_offset: 1 });
+    expect(result.structuredContent).not.toHaveProperty('nodes');
+    expect(result.structuredContent).not.toHaveProperty('mindmap');
+    expect(fixture.calls[0]?.arguments).toEqual({ kind: 'state', target: scope.uri, depth: 2, scope_depth: 1, format: 'MF-T' });
+    const mermaid = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'MF-M' } });
+    expect(mermaid).toMatchObject({ content: [{ type: 'text', text: expect.stringMatching(/^mindmap/) }], structuredContent: { format: 'MF-MM' } });
+  });
+
+  it('returns Cypher rows in TOON or explicit JSON and preserves the database unavailable error', async () => {
+    const fixture = await backend();
+    const client = await connected(fixture.apiUrl);
+    const query = 'MATCH (n:M3eNode) RETURN n.f_text AS text';
+    const result = await client.callTool({ name: 'm3e_cypher', arguments: { query } });
+    expect(decode((result.content as Array<{ text: string }>)[0]!.text)).toEqual({ columns: ['text'], rows: [['Whale']] });
+    expect(result.structuredContent).not.toHaveProperty('rows');
+    const json = await client.callTool({ name: 'm3e_cypher', arguments: { query, format: 'json' } });
+    expect(json.structuredContent).toMatchObject({ columns: ['text'], rows: [['Whale']] });
+    const unavailable = await client.callTool({ name: 'm3e_cypher', arguments: { query: 'unavailable' } });
+    expect(unavailable).toMatchObject({ isError: true, structuredContent: { error: { code: 'DATABASE_UNAVAILABLE' } } });
+  });
+
   it('continues independently paginated scope content through the strict tool schema', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
-    const first = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri } });
+    const first = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json' } });
     const firstPage = first.structuredContent as RecordValue;
     expect(firstPage).toMatchObject({ scope_payload: [{ kind: 'linear_note', value: 'Scope notes' }], next_payload_offset: 1 });
-    const next = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, offset: 0, link_offset: 0, payload_offset: firstPage.next_payload_offset } });
+    const next = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'json', offset: 0, link_offset: 0, payload_offset: firstPage.next_payload_offset } });
     expect(next.isError).toBe(false);
     expect(next.structuredContent).toMatchObject({ scope_payload: [{ kind: 'surface', value: { name: 'Overview' } }], next_payload_offset: null });
     expect(fixture.calls.at(-1)?.arguments).toMatchObject({ offset: 0, link_offset: 0, payload_offset: 1 });
