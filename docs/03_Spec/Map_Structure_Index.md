@@ -23,6 +23,8 @@
   - `\` filesystem-only separator
   - ambiguity rules
 
+- Mindmap Format: [Mindmap_Format.md](./Mindmap_Format.md)
+
 - Layout modes: `map_layout_modes.md`
   - right-tree
   - down-tree
