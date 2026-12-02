@@ -4,6 +4,7 @@ import { createParser } from 'eventsource-parser';
 import { z } from 'zod';
 import { validateM3eApiUrl } from './remote_access';
 import { encodeToon, formatMindmap, MINDMAP_PROPERTIES, type MindmapPage } from './mindmap_output';
+import { MCP_SURFACE_VIEWS } from '../shared/surface_layout';
 
 export { validateM3eApiUrl } from './remote_access';
 
@@ -53,6 +54,8 @@ function resultSummary(name: string, value: RecordValue): string {
   if (name === 'm3e_context') return focus ? `Context ready at ${focus.name}. ${references(value.subscriptions).length} subscriptions.` : 'Context updated.';
   if (name === 'm3e_cypher') return `Cypher: ${Array.isArray(value.rows) ? value.rows.length : 0} rows returned${value.truncated ? '; result truncated' : ''}.`;
   if (name === 'm3e_get') {
+    if (value.resync_required === true) return 'The scope must be read again before following changes.';
+    if (Array.isArray(value.changes)) return `${value.changes.length} relevant commits; ${value.has_more ? 'more journal available' : 'caught up'}.`;
     const items = references(value.items);
     if (Array.isArray(value.items)) return `${items.length} results${typeof value.total === 'number' ? ` of ${value.total}` : ''}${items.length ? `: ${items.slice(0, 12).map(item => item.name).join(', ')}` : '.'}${items.length > 12 ? '…' : ''}`;
     return `${target?.name || 'Map content'}: ${Array.isArray(value.nodes) ? value.nodes.length : 0} nodes returned${value.next_offset !== null && value.next_offset !== undefined ? '; more results available' : ''}.`;
@@ -66,8 +69,22 @@ const contextSchema = z.string().min(1).max(100).describe('Opaque context_id ret
 const revisionSchema = z.string().min(1).max(256).optional().describe('Normally omit: Core uses the retained baseline and rejects stale writes. After reviewing a relevant changed_nodes event, pass its revision to acknowledge that delta without another GET. Invalidated focus still requires explicit refocus.');
 // A resend with the same command_id is applied once and answers with the first result.
 const commandIdSchema = z.string().min(1).max(200).optional();
+const journalPosition = z.object({
+  seq: z.number().int().nonnegative(), history: z.string().max(64), anchor: z.string().max(64), map: targetSchema,
+}).strict();
 const attributesSchema = z.record(z.string().min(1).max(100), z.union([z.string().max(10_000), z.null()])).optional().describe('Merge patch for explicitly requested node attributes (for example m3e:status): string sets a value; null deletes the named key. A new attribute name needs a prefix: m3e: for built-in names, misc: for a name made up on the spot. Preserve unrelated attributes and do not add style changes without instruction.');
-const stateFormat = z.enum(['MF-T', 'MF-L', 'MF-M', 'MF-MM', 'MF-ME', 'MF-MS', 'json']);
+const stateFormat = z.enum(['MF-T', 'MF-L', 'MF-M', 'MF-MM', 'MF-ME', 'MF-MS', 'MF-H', 'json']);
+const styleText = z.string().min(1).max(250).nullable().optional();
+const styleLevel = z.number().int().min(0).max(3).nullable().optional();
+const contentPatch = {
+  text: z.string().min(1).max(32_000).optional(),
+  attributes: attributesSchema,
+  certainty: z.number().int().min(-1).max(100).optional(),
+  edge_label: z.string().min(1).max(4000).nullable().optional(),
+  style: z.object({
+    fill: styleText, border: styleText, text: styleText, status: styleText, urgency: styleLevel, importance: styleLevel,
+  }).strict().optional().describe('Merge selected keys into the current Style. Null removes a key.'),
+};
 const outputFormat = z.enum(['MF-T', 'MF-L', 'MF-MM', 'MF-ME', 'MF-MS']);
 const stateOptions = {
   depth: z.number().int().nonnegative().optional().describe('Maximum parent edges from the target. Omit for unlimited depth.'),
@@ -217,6 +234,10 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
         const { columns, rows, ...metadata } = result;
         return { content: [{ type: 'text', text: encodeToon({ columns, rows }) }], structuredContent: metadata };
       }
+      if (result.ok && name === 'm3e_get' && args.kind === 'export') {
+        const file = record(result.file);
+        return { content: [{ type: 'resource_link', uri: String(file.uri), name: String(file.name), mimeType: String(file.mime_type), size: Number(file.bytes) }], structuredContent: result };
+      }
       return { content: [{ type: 'text', text: resultSummary(name, result) }], structuredContent: result, isError: result.ok === false };
     } catch (error) {
       const message = error instanceof Error && error.message.startsWith('The local M3E app') ? error.message : 'M3E could not be reached. Check that the local Beta app is running, then retry.';
@@ -227,13 +248,13 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   server.registerTool('m3e_context', {
     title: 'Join and focus M3E',
     description: 'Enter a map/scope target to get a retained context, focus, subscriptions and a compact snapshot. enter requires target; focus changes the one focus and requires context_id + target; subscribe/unsubscribe change additional target subscriptions; leave closes context_id. Keep context_id for later tools. Focus changes do not discard other subscriptions. Read resources without entering when only reference material is needed. After focus_invalidated or resync_required, review the returned focus/event and explicitly focus the intended surviving target before writing. Canon: m3e://docs/glossary and m3e://docs/map-manager.',
-    inputSchema: z.object({ action: z.enum(['enter', 'focus', 'subscribe', 'unsubscribe', 'leave']), target: targetSchema.optional(), context_id: contextSchema.optional() }).strict(),
+    inputSchema: z.object({ action: z.enum(['enter', 'focus', 'subscribe', 'unsubscribe', 'leave']), target: targetSchema.optional(), context_id: contextSchema.optional(), after: journalPosition.optional().describe('Confirmed journal position from a prior state or changes read. Use with enter.') }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, args => invoke('m3e_context', args));
   server.registerTool('m3e_get', {
     title: 'Read M3E maps',
-    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. State returns MF-T by default; specify format json and properties all for the detailed node, edge and scope data. depth limits parent edges; scope_depth limits nested scopes and defaults to 0. Set stop_at_collapsed to true to skip descendants of collapsed nodes. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
-    inputSchema: z.object({ kind: z.enum(['maps', 'search', 'state']), target: targetSchema.optional(), context_id: contextSchema.optional(), query: z.string().min(1).max(200).optional(), ...paging, ...stateOptions, link_offset: z.number().int().nonnegative().optional(), payload_offset: z.number().int().nonnegative().optional().describe('Independent scope payload offset; use next_payload_offset to continue notes, annotations, scope and surface records.'), minSeq: z.number().int().nonnegative().optional().describe('Wait until this seq is applied by the journal and the storage engine. The wait is bounded and then fails with ENGINE_BEHIND.') }).strict(),
+    description: 'Discover with kind maps; find human names with kind search + query; read a map/scope/node with kind state and target or retained context_id. State returns MF-T by default; specify format json and properties all for the detailed node, edge and scope data. depth limits parent edges; scope_depth limits nested scopes and defaults to 0. Set stop_at_collapsed to true to skip descendants of collapsed nodes. Use kind changes with a journal position from a state read with include_journal_position. Use kind export with MF-H or json for a single-revision file, or kind created with a creation receipt to page committed references. Read-only; no participation is started. Independently follow next_offset via offset for nodes/results, next_link_offset via link_offset for relation edges (each with its uri), and next_payload_offset via payload_offset for scope_payload (linear notes, annotations, scopes and surfaces). Large payload records may have value_preview and content_truncated instead of the full value; copies preserve the complete content. Normal consecutive edits use retained context and tool change results; no repeated whole-map GET is required.',
+    inputSchema: z.object({ kind: z.enum(['maps', 'search', 'state', 'created', 'export', 'changes']), target: targetSchema.optional(), context_id: contextSchema.optional(), command_id: commandIdSchema, after: journalPosition.optional(), include_journal_position: z.boolean().optional(), query: z.string().min(1).max(200).optional(), ...paging, ...stateOptions, link_offset: z.number().int().nonnegative().optional(), payload_offset: z.number().int().nonnegative().optional().describe('Independent scope payload offset; use next_payload_offset to continue linear-text (wire name linear_note), annotations, scope and surface records.'), minSeq: z.number().int().nonnegative().optional().describe('Wait until this seq is applied by the journal and the storage engine. The wait is bounded and then fails with ENGINE_BEHIND.') }).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, args => invoke('m3e_get', args));
   server.registerTool('m3e_cypher', {
@@ -249,24 +270,27 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   }, args => invoke('m3e_cypher', args));
   server.registerTool('m3e_create', {
     title: 'Create M3E content',
-    description: 'Create beneath target (destination parent; defaults to retained focus). kind node uses text; kind copy uses source and copies the complete source subtree while preserving content, structure and metadata; kind import_mfh uses mfh to create an entire hierarchy atomically. kind import_structure takes structure {roots,nodes:[{id,title,parent,children,attributes?}]} and import_key, atomically appends one explicitly requested scope and deduplicates retries. MF-H is Markdown heading tree text: # Root, ## Child, ### Grandchild; start with #, never skip levels, and use details: lines for heading details. Every heading creates an ordinary node, never a scope. Example mfh: "# Animals\n## Mammals\n### Whale". kind link creates a relation edge (non-tree relation) from source node to target node in the focused map, with optional label, relation_type and direction; it never changes tree ownership and returns the relation edge URI. IDs, placement and persistence are handled by existing Core. Preserve user Content/Topology/Layout/Style constraints; do not invent scope boundaries or recolor. Canon: m3e://docs/data-model and m3e://docs/map-manager.',
-    inputSchema: z.object({ kind: z.enum(['node', 'copy', 'import_mfh', 'import_structure', 'link']), context_id: contextSchema, target: targetSchema.optional(), text: z.string().min(1).max(32_000).optional(), attributes: attributesSchema, certainty: z.number().int().min(-1).max(100).optional().describe('Certainty of a non-alias node: 0 to 100 as a percentage, -1 unset. Omitted on create means -1.'), source: targetSchema.optional(), mfh: z.string().min(1).max(300_000).optional(), structure: z.object({ roots: z.array(z.string()), nodes: z.array(z.object({ id: z.string(), title: z.string(), parent: z.string().nullable(), children: z.array(z.string()), attributes: attributesSchema }).passthrough()) }).passthrough().optional(), import_key: z.string().min(1).max(200).optional(), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional().describe('Relation type name with a prefix, such as rdfs:subClassOf or m3e:consist-of; use misc: for a name made up on the spot.'), direction: z.enum(['none', 'forward', 'backward', 'both']).optional(), deep: z.union([z.literal('new'), z.object({ target: z.string().min(1).max(4096) }).strict()]).optional().describe('On a deep scope, kind node must say new (a new Deep entity) or {target} (an existing Deep entity). Omitted on a rapid scope.'), expected_revision: revisionSchema, command_id: commandIdSchema }).strict(),
+    description: 'Create beneath target (destination parent; defaults to retained focus). kind node uses text; kind copy uses source and copies the complete source subtree while preserving content, structure and metadata; kind import_mfh uses mfh to create an entire hierarchy atomically. kind import_structure takes structure {roots,nodes:[{id,title,parent,children,attributes?}], links?:[{source,target,label?,relation_type?,direction?}]} and import_key, atomically appends one explicitly requested scope and deduplicates retries. MF-H is Markdown heading tree text: # Root, ## Child, ### Grandchild; start with #, never skip levels, and use details: lines for heading details and attributes: lines containing a JSON object. Every heading creates an ordinary node, never a scope. Example mfh: "# Animals\n## Mammals\n### Whale". kind link creates a relation edge (non-tree relation) from source node to target node in the focused map, with optional label, relation_type and direction; it never changes tree ownership and returns the relation edge URI. IDs, placement and persistence are handled by existing Core. Preserve user Content/Topology/Layout/Style constraints; do not invent scope boundaries or recolor. Canon: m3e://docs/data-model and m3e://docs/map-manager.',
+    inputSchema: z.object({ kind: z.enum(['node', 'copy', 'import_mfh', 'import_structure', 'link']), context_id: contextSchema, target: targetSchema.optional(), text: z.string().min(1).max(32_000).optional(), attributes: attributesSchema, certainty: z.number().int().min(-1).max(100).optional().describe('Certainty of a non-alias node: 0 to 100 as a percentage, -1 unset. Omitted on create means -1.'), source: targetSchema.optional(), mfh: z.string().min(1).max(300_000).optional(), structure: z.object({ roots: z.array(z.string()), nodes: z.array(z.object({ id: z.string(), title: z.string(), parent: z.string().nullable(), children: z.array(z.string()), attributes: attributesSchema }).passthrough()), links: z.array(z.object({ source: z.string().min(1).max(200), target: z.string().min(1).max(200), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional(), direction: z.enum(['none', 'forward', 'backward', 'both']).optional() }).strict()).max(1000).optional() }).passthrough().optional(), import_key: z.string().min(1).max(200).optional(), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional().describe('Relation type name with a prefix, such as rdfs:subClassOf or m3e:consist-of; use misc: for a name made up on the spot.'), direction: z.enum(['none', 'forward', 'backward', 'both']).optional(), deep: z.union([z.literal('new'), z.object({ target: z.string().min(1).max(4096) }).strict()]).optional().describe('On a deep scope, kind node must say new (a new Deep entity) or {target} (an existing Deep entity). Omitted on a rapid scope.'), expected_revision: revisionSchema, command_id: commandIdSchema }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, args => invoke('m3e_create', args));
   server.registerTool('m3e_update', {
     title: 'Update M3E content or structure',
-    description: 'Change only the named target inside a retained context. kind content uses text; kind move changes tree ownership to parent; with outside_scope true and a scope node as parent, the moved node stays outside that scope, beside the scope entry on the scope the parent lies on (a scope is a plane: each parent edge lies on one scope), and moving with outside_scope false or omitted puts it inside; scopen creates an explicit scope boundary; unscopen removes that boundary while preserving its content. kind project builds an observe or work projection (mode, target as the start entity or entities, optional relation_type and depth). kind write-back applies a work plane back to its source and needs reason. kind link-entity turns target into an alias of entity. kind set-band sets rapid or retention_ms; deep is refused. kind promote makes a rapid scope deep and needs nodes, a choice per node. kind named-snapshot and delete-named-snapshot keep or drop a named portable snapshot; delete needs confirm and snapshot_id. Hierarchy/node count alone never implies a scope: establish its cognition/editing purpose first using m3e://docs/map-manager. A parent edge is ownership, relation edge is a non-tree relation, alias is a reference window. Never silently replace one with another. Retained consistency checks reject stale changes; reconsider a focus-invalidated context rather than retrying against its fallback focus.',
+    description: 'Change named targets inside a retained context. kind content patches text, attributes, Style or edge_label. kind batch_content applies updates in one commit with command_id. kind link patches the named relation edge. kind surface selects the saved Surface View of a scope. kind scope_constraint stores forbid_relation_types on an explicit parent node; kind move changes tree ownership to parent; with outside_scope true and a scope node as parent, the moved node stays outside that scope, beside the scope entry on the scope the parent lies on (a scope is a plane: each parent edge lies on one scope), and moving with outside_scope false or omitted puts it inside; scopen creates an explicit scope boundary; unscopen removes that boundary while preserving its content. kind project builds an observe or work projection (mode, target as the start entity or entities, optional relation_type and depth). kind write-back applies a work plane back to its source and needs reason. kind link-entity turns target into an alias of entity. kind set-band sets rapid or retention_ms; deep is refused. kind promote makes a rapid scope deep and needs nodes, a choice per node. kind named-snapshot and delete-named-snapshot keep or drop a named portable snapshot; delete needs confirm and snapshot_id. Hierarchy/node count alone never implies a scope: establish its cognition/editing purpose first using m3e://docs/map-manager. A parent edge is ownership, relation edge is a non-tree relation, alias is a reference window. Never silently replace one with another. Retained consistency checks reject stale changes; reconsider a focus-invalidated context rather than retrying against its fallback focus.',
     inputSchema: z.object({
-      kind: z.enum(['content', 'move', 'scopen', 'unscopen', 'project', 'write-back', 'link-entity', 'set-band', 'promote', 'named-snapshot', 'delete-named-snapshot']),
+      kind: z.enum(['content', 'batch_content', 'link', 'surface', 'scope_constraint', 'move', 'scopen', 'unscopen', 'project', 'write-back', 'link-entity', 'set-band', 'promote', 'named-snapshot', 'delete-named-snapshot']),
       context_id: contextSchema,
       target: targetSchema,
-      text: z.string().min(1).max(32_000).optional(),
-      attributes: attributesSchema,
-      certainty: z.number().int().min(-1).max(100).optional().describe('Certainty of a non-alias node: 0 to 100 as a percentage, -1 unset. Omitted on create means -1.'),
+      ...contentPatch,
+      updates: z.array(z.object({ target: targetSchema, ...contentPatch }).strict()).min(1).max(1000).optional(),
+      label: z.string().min(1).max(4000).nullable().optional(),
+      direction: z.enum(['none', 'forward', 'backward', 'both']).optional(),
+      surface_view: z.enum(MCP_SURFACE_VIEWS).optional(),
+      forbid_relation_types: z.array(z.string().min(1).max(200)).max(32).optional(),
       parent: targetSchema.optional(),
       outside_scope: z.boolean().optional(),
       mode: z.enum(['observe', 'work']).optional().describe('Projection mode. work stores aliases; observe stores only the scope.'),
-      relation_type: z.string().min(1).max(200).optional().describe('Project from this relation type instead of a plane. The tree is the relation edges in the type reads direction.'),
+      relation_type: z.string().min(1).max(200).nullable().optional().describe('Relation edge type for link, or the relation followed by project.'),
       depth: z.number().int().nonnegative().max(100).optional(),
       entities: z.array(z.string().min(1).max(500)).max(1000).optional().describe('Entity ids in the projection range. Omit to use target as the start entity plus depth.'),
       reason: z.string().min(1).max(4000).optional(),
@@ -323,6 +347,13 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   for (const item of M3E_DOC_RESOURCES) {
     server.registerResource(item.name, `m3e://docs/${item.key}`, { title: item.name, description: item.description, mimeType: 'text/markdown' }, async uri => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: await doc(item.key) }] }));
   }
+  server.registerResource('M3E scope export', new ResourceTemplate('m3e://exports/{id}', { list: undefined }), {
+    description: 'Read a previously prepared scope export file.',
+  }, async uri => {
+    const result = await call('m3e_get', { kind: 'export_file', target: uri.href });
+    if (result.ok === false) throw new McpError(-32002, resultSummary('m3e_get', result));
+    return { contents: [{ uri: uri.href, mimeType: String(record(result.file).mime_type), text: String(result.text) }] };
+  });
   for (const item of [
     { name: 'M3E map', template: 'm3e://maps/{map_id}' },
     { name: 'M3E scope', template: 'm3e://maps/{map_id}/scopes/{node_id}' },

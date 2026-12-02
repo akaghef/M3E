@@ -10,6 +10,28 @@ export class FlashProviderRejection extends Error {}
 export function flashPublicError(error: unknown): string {
   return error instanceof FlashRequestError ? error.message : "Flashの処理を完了できませんでした。接続を確認して再試行してください。";
 }
+const SOURCE_FAILURES: Readonly<Record<string, string>> = {
+  source_unavailable: "資料を取得できませんでした。共有設定を確認するか、元のファイルを添付してください。",
+  source_incomplete: "資料の本文をすべて抽出できませんでした。文字を抽出できるPDFやテキストを添付してください。",
+  source_verification_required: "資料の取得結果を検証できません。元の資料から新しいジョブを開始してください。",
+};
+function providerSourceFailure(input: RecordValue, status: RecordValue): string | undefined {
+  if (typeof status.failure_class === "string" && Object.prototype.hasOwnProperty.call(SOURCE_FAILURES, status.failure_class)) {
+    return status.failure_class;
+  }
+  if (status.state !== "succeeded") return undefined;
+  const requested = [input.source, ...(input.attachments ?? [])].filter(source =>
+    source.type === "url" || (source.type === "document" &&
+      (source.mime_type?.split(";")[0]?.toLowerCase() === "application/pdf" || /\.pdf$/i.test(source.filename ?? "") ||
+        Buffer.from((source.base64 ?? "").slice(0, 1368), "base64").includes("%PDF-")))
+  ).length;
+  const verification = status.input_verification;
+  return requested && (verification?.status !== "verified" || !Array.isArray(verification.sources) ||
+    verification.sources.length !== requested || verification.sources.some((source: RecordValue) =>
+      !source || !["pdf", "html", "text"].includes(source.kind) || !Number.isSafeInteger(source.characters) || source.characters <= 0 ||
+      (source.kind === "pdf" && (!Number.isSafeInteger(source.pages) || source.pages <= 0))))
+    ? "source_verification_required" : undefined;
+}
 function validateFile(source: RecordValue): void {
   if (!source || typeof source !== "object" || Array.isArray(source)
     || !["document", "image", "audio", "video"].includes(source.type)
@@ -67,7 +89,14 @@ export class FlashJobs {
     fs.writeFileSync(file + ".tmp", JSON.stringify(job), { mode: 0o600 });
     fs.renameSync(file + ".tmp", file);
   }
-  private view(j: Job): RecordValue { return { ok: true, job_id: j.id, state: j.state, created_at: j.created_at, target: j.target, ...(j.result ? { result: j.result } : {}), ...(j.error ? { error: j.state === "failed" ? "生成または保存を完了できませんでした。" : j.state === "indeterminate" ? "結果を確定できませんでした。同じ処理の状態を確認してください。" : "処理を継続しています。" } : {}) }; }
+  private view(j: Job): RecordValue {
+    const sourceError = j.error && Object.prototype.hasOwnProperty.call(SOURCE_FAILURES, j.error) ? SOURCE_FAILURES[j.error] : undefined;
+    return { ok: true, job_id: j.id, state: j.state, created_at: j.created_at, target: j.target, ...(j.result ? { result: j.result } : {}),
+      ...(sourceError ? { error: sourceError, error_code: j.error } : j.error ? {
+        error: j.state === "failed" ? "生成または保存を完了できませんでした。" : j.state === "indeterminate" ?
+          "結果を確定できませんでした。同じ処理の状態を確認してください。" : "処理を継続しています。",
+      } : {}) };
+  }
   get(id: string): RecordValue { return this.view(this.read(id)); }
   /** Retry only an already-generated result; never submit a second provider job. */
   async retryImport(id: string): Promise<RecordValue> {
@@ -76,6 +105,8 @@ export class FlashJobs {
     if (!job.provider_job_id) throw new FlashRequestError("No generated provider result");
     let status: RecordValue;
     try { status = await this.provider.call(`/v1/jobs/${encodeURIComponent(job.provider_job_id)}`); } catch { throw new Error("Flash unavailable"); }
+    const sourceFailure = providerSourceFailure(job.input, status);
+    if (sourceFailure) throw new FlashRequestError(SOURCE_FAILURES[sourceFailure]);
     if (status.state !== "succeeded") throw new FlashRequestError("Provider generation has not succeeded; import retry cannot regenerate");
     const target = this.mcp.call("m3e_get", { kind: "state", target: job.target, limit: 1 });
     if (!target.ok || target.nodes?.[0]?.node_type === "alias") throw new FlashRequestError("Destination no longer available");
@@ -135,6 +166,8 @@ export class FlashJobs {
           }
           const route = `/v1/jobs/${encodeURIComponent(job.provider_job_id)}`;
           const status = await this.provider.call(route);
+          const sourceFailure = providerSourceFailure(job.input, status);
+          if (sourceFailure) { job.state = "failed"; job.error = sourceFailure; this.save(job); return; }
           if (["failed", "indeterminate"].includes(status.state)) { job.state = status.state; job.error = "Flash generation did not succeed"; this.save(job); return; }
           if (status.state === "succeeded") {
             const graph = await this.provider.call(route + "/structure");

@@ -1053,6 +1053,10 @@ async function handleNodeAttributionApi(
   }
   try {
     const attribution = await nodeAttribution(store, route.mapId, route.nodeId);
+    if (activeRecordStore() !== store) {
+      sendJson(res, 409, { ok: false, error: "The active workspace changed." });
+      return;
+    }
     sendJson(res, 200, { ok: true, lastEdit: attribution.lastEdit, created: attribution.created });
   } catch {
     sendJson(res, 500, { ok: false, error: "Attribution is unavailable." });

@@ -781,7 +781,7 @@ function RightPanel({
           <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
           <span>{byId("scope-meta")?.textContent || "Scope"}</span>
         </div>
-        <NodeAttributionPanel mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
+        <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>
           <span>{snapshot.links} links</span>

@@ -38,6 +38,32 @@ test("provider failure leaves the map unchanged", async () => {
   const before = state(); provider.call = async route => route === "/v1/jobs" ? { job_id: "bad" } : { state: "failed" };
   expect((await completed(jobs.submit(request()).job_id)).state).toBe("failed"); expect(state()).toEqual(before);
 });
+test("URL jobs require body verification before reading structure or changing the map", async () => {
+  let structureReads = 0;
+  let status: Record<string, unknown> = { state: "succeeded" };
+  provider.call = async (route) => {
+    if (route === "/v1/jobs") return { job_id: "remote" };
+    if (route.endsWith("/structure")) { structureReads++; return graph; }
+    return status;
+  };
+  const source = { type: "url", url: "https://example.com/" };
+  const before = state();
+  const blocked = await completed(jobs.submit({ ...request(), source }).job_id);
+  expect(blocked).toMatchObject({ state: "failed", error: expect.stringContaining("検証できません") });
+  await expect(jobs.retryImport(blocked.job_id)).rejects.toThrow("検証できません");
+
+  status = { state: "failed", failure_class: "source_incomplete" };
+  const incomplete = await completed(jobs.submit({ ...request(), request_id: "incomplete", source }).job_id);
+  expect(incomplete).toMatchObject({ state: "failed", error: expect.stringContaining("すべて抽出できません") });
+  expect(structureReads).toBe(0);
+  expect(state()).toEqual(before);
+
+  status = { state: "succeeded", input_verification: { status: "verified", sources: [{ kind: "html", bytes: 50, characters: 25 }] } };
+  const complete = await completed(jobs.submit({ ...request(), request_id: "complete", source }).job_id);
+  expect(complete.state).toBe("succeeded");
+  expect(structureReads).toBe(1);
+  expect(state().nodes[parent].children).toHaveLength(1);
+});
 test("malformed generated tree is rejected atomically", async () => {
   const before = state(); provider.call = async route => route === "/v1/jobs" ? { job_id: "bad" } : route.endsWith("/structure") ? { ...graph, nodes: [...graph.nodes, { id: "lost", title: "orphan", parent: null, children: [] }] } : { state: "succeeded" };
   expect((await completed(jobs.submit(request()).job_id)).state).toBe("failed"); expect(state()).toEqual(before);

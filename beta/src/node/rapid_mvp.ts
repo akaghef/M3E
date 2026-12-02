@@ -10,6 +10,9 @@ import type { TreeNode, AppState, SavedMap, AliasAccess, GraphLink, LinkDirectio
 import type { ScopedReadResult, ScopedWriteResult } from "../shared/scope_types";
 import { isGraphLinkAttributes } from "../shared/graph_link_attributes";
 import { scopedLaneSettings } from "../shared/lane_view";
+import { diffState } from "../shared/map_changes";
+import { FORBIDDEN_RELATION_TYPES } from "../shared/scope_constraints";
+import { sqliteScopeConstraint } from "./sqlite_scope_constraints";
 import { activeRecordStore } from "./record_store/active";
 import {
   storeDeleteMap, storeDuplicateMap, storeListMaps, storeLoadSavedMap, storeLoadSavedMapFromDatabase, storeRenameMap, storeSaveMap,
@@ -1515,6 +1518,13 @@ class RapidMvpModel {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
   }
 
+  private assertSqliteReplacementConstraints(state: AppState, previous: () => AppState | undefined): void {
+    if (!Object.values(state.nodes).some((node) => node.attributes?.[FORBIDDEN_RELATION_TYPES] !== undefined)) return;
+    const before = previous() ?? { rootId: state.rootId, nodes: {} };
+    const violation = sqliteScopeConstraint(state, before, diffState(before, state));
+    if (violation) throw new Error(violation);
+  }
+
   saveToSqlite(dbPath: string, mapId = "default"): void {
     const store = activeRecordStore();
     if (store) return void storeSaveMap(store, mapId, this.toJSON());
@@ -1526,21 +1536,27 @@ class RapidMvpModel {
 
     const db = RapidMvpModel.openSqlite(dbPath);
     try {
-      db.prepare(
-        `
-          INSERT INTO maps (id, version, saved_at, state_json)
-          VALUES (@id, @version, @savedAt, @stateJson)
-          ON CONFLICT(id) DO UPDATE SET
-            version = excluded.version,
-            saved_at = excluded.saved_at,
-            state_json = excluded.state_json
-        `,
-      ).run({
-        id: mapId,
-        version: data.version,
-        savedAt: data.savedAt,
-        stateJson: JSON.stringify(data.state),
-      });
+      db.transaction(() => {
+        this.assertSqliteReplacementConstraints(data.state, () => {
+          const row = db.prepare("SELECT state_json AS stateJson FROM maps WHERE id = ?").get(mapId) as SqliteMapRow | undefined;
+          return row ? JSON.parse(row.stateJson) as AppState : undefined;
+        });
+        db.prepare(
+          `
+            INSERT INTO maps (id, version, saved_at, state_json)
+            VALUES (@id, @version, @savedAt, @stateJson)
+            ON CONFLICT(id) DO UPDATE SET
+              version = excluded.version,
+              saved_at = excluded.saved_at,
+              state_json = excluded.state_json
+          `,
+        ).run({
+          id: mapId,
+          version: data.version,
+          savedAt: data.savedAt,
+          stateJson: JSON.stringify(data.state),
+        });
+      }).immediate();
     } finally {
       db.close();
     }
@@ -1554,10 +1570,12 @@ class RapidMvpModel {
     try {
       return db.transaction(() => {
         const row = db.prepare("SELECT version, saved_at AS savedAt, state_json AS stateJson FROM maps WHERE id = ?").get(mapId) as SqliteMapRow | undefined;
-        if (!row || !row.savedAt || RapidMvpModel.savedRevision({ version: 1, savedAt: row.savedAt, state: JSON.parse(row.stateJson) }) !== expectedRevision) {
+        const before = row ? JSON.parse(row.stateJson) as AppState : undefined;
+        if (!before || !row?.savedAt || RapidMvpModel.savedRevision({ version: 1, savedAt: row.savedAt, state: before }) !== expectedRevision) {
           throw new Error("REVISION_CONFLICT");
         }
         const data: SavedMap = { version: 1, savedAt: new Date().toISOString(), state: this.toJSON() };
+        this.assertSqliteReplacementConstraints(data.state, () => before);
         db.prepare("UPDATE maps SET version = ?, saved_at = ?, state_json = ? WHERE id = ?").run(data.version, data.savedAt, JSON.stringify(data.state), mapId);
         return data;
       }).immediate();

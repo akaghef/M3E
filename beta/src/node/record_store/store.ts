@@ -262,7 +262,7 @@ function invariantFactsUnchanged(previous: ReadonlyMap<string, SnapshotRecord>, 
       case "nodeView":
         break; // only the key is read, and the key is the same
       case "connection":
-        if (a.type !== b.type || a.source !== b.source || a.target !== b.target) return false;
+        if (a.type !== b.type || a.source !== b.source || a.target !== b.target || a.scopeId !== b.scopeId || a.relationType !== b.relationType) return false;
         if (!sameJson(a.ord, b.ord) || !sameJson(a.extensions, b.extensions) || !sameJson(a.attributes, b.attributes)) return false;
         break;
       case "scope":
@@ -766,12 +766,13 @@ export class RecordWorkspaceStore {
   }
 
   /** Journal lines after `seq` through the current commit: from Neo4j, or from the old files. Null when they no longer reach back that far. */
-  async readJournalAfter(seq: number): Promise<JournalLine[] | null> {
+  async readJournalAfter(seq: number, through = this.currentSeq): Promise<JournalLine[] | null> {
     this.assertOpen();
     if (!this.durability) throw new Error("The record store is closed.");
-    if (seq >= this.currentSeq) return [];
+    if (through > this.currentSeq) return null;
+    if (seq >= through) return [];
     try {
-      return await this.durability.readLines(seq, this.currentSeq) as JournalLine[];
+      return await this.durability.readLines(seq, through) as JournalLine[];
     } catch (error) {
       if ((error as { code?: string }).code === "JOURNAL_GAP") return null;
       throw error;
@@ -1867,6 +1868,8 @@ export class RecordWorkspaceStore {
     if (!invariantFactsUnchanged(result.replaced, ops)) {
       const graph = entry?.graph ?? NeighbourhoodIndex.fromRecords(result.records.values());
       if (entry?.graph) undoGraph = graph.apply(ops, (rk) => result.replaced.get(rk));
+      const constraint = graph.checkScopeConstraints((rk) => result.records.get(rk), ops, (rk) => result.replaced.get(rk));
+      if (constraint) return refuse(constraint);
       const outcome = graph.check((rk) => result.records.get(rk), ops, (rk) => result.replaced.get(rk), this.defsFor(ops));
       const fresh = outcome.problems.filter((problem) => !baseline.has(problemKey(problem)) && !this.satisfiedElsewhere(problem));
       if (fresh.length > 0) {

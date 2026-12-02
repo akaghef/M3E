@@ -244,6 +244,45 @@ describe.each(["sqlite", "record store"])("scope view over HTTP (%s)", (mode) =>
       const resource = await client.readResource({ uri: target });
       expect(resource.contents[0]).toMatchObject({ mimeType: "application/json" });
       expect(JSON.parse((resource.contents[0] as { text: string }).text)).toMatchObject({ total: 6 });
+      const exported = await read({ kind: "export", format: "json" });
+      expect(exported.structuredContent).toMatchObject({ ok: true, total: 4, file: { mime_type: "application/json" } });
+      expect(exported.content).toMatchObject([{ type: "resource_link" }]);
+      const exportedFile = await client.readResource({ uri: (exported.structuredContent!.file as { uri: string }).uri });
+      expect(JSON.parse((exportedFile.contents[0] as { text: string }).text)).toMatchObject({ rootId: "S", nodes: { a: { text: state.nodes.a.text } } });
+
+      const position = await read({ format: "json", include_journal_position: true });
+      if (mode === "record store") {
+        const after = position.structuredContent!.journal_position;
+        expect(after).toMatchObject({ seq: expect.any(Number), history: expect.any(String), anchor: expect.any(String) });
+        const opened = await client.callTool({ name: "m3e_context", arguments: { action: "enter", target } });
+        expect(opened.structuredContent).toMatchObject({ ok: true, expires_at: expect.any(String) });
+        const appended = await client.callTool({ name: "m3e_create", arguments: {
+          kind: "node", target, text: "Journal catch-up token", context_id: opened.structuredContent!.context_id,
+        } });
+        expect(appended.structuredContent).toMatchObject({ ok: true, changed: { created: 1 } });
+        const catchUp = await client.callTool({ name: "m3e_context", arguments: { action: "enter", target, after } });
+        expect(catchUp.structuredContent).toMatchObject({ ok: true, context_id: expect.any(String), catch_up: {
+          resync_required: false, has_more: false, changes: [expect.objectContaining({ seq: expect.any(Number) })],
+        } });
+        expect(JSON.stringify(catchUp.structuredContent!.catch_up)).toContain("Journal catch-up token");
+        const stale = await client.callTool({ name: "m3e_context", arguments: {
+          action: "enter", target, after: { ...(after as Record<string, unknown>), anchor: "invalid" },
+        } });
+        expect(stale.structuredContent).toMatchObject({ ok: true, requires_enter: true, catch_up: { resync_required: true } });
+        expect(stale.structuredContent).not.toHaveProperty("context_id");
+        const constrained = await client.callTool({ name: "m3e_update", arguments: {
+          kind: "scope_constraint", target, forbid_relation_types: ["misc:identity"],
+          context_id: catchUp.structuredContent!.context_id,
+        } });
+        expect(constrained.structuredContent).toMatchObject({ ok: true });
+        const denied = await client.callTool({ name: "m3e_create", arguments: {
+          kind: "link", source: `m3e://maps/${map}/nodes/a`, target: `m3e://maps/${map}/nodes/b`,
+          relation_type: "misc:identity", context_id: catchUp.structuredContent!.context_id,
+        } });
+        expect(denied.structuredContent).toMatchObject({ ok: false, error: { message: expect.stringContaining("Scope constraint") } });
+      } else {
+        expect(position.structuredContent).toMatchObject({ ok: false, error: { code: "DATABASE_UNAVAILABLE" } });
+      }
 
       const cypher = await client.callTool({ name: "m3e_cypher", arguments: {
         query: "MATCH (n:M3eNode) WHERE n.f_mapId = $map AND n.f_text = $text RETURN n.f_text AS text",

@@ -6,6 +6,7 @@ Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope 
 
 | 指定 | 出力 | 表すもの |
 | --- | --- | --- |
+| MF-H | Markdown 見出し | 兄弟順と見出し単位の本文・属性を入力または書き出す |
 | MF-T | TOON | node と edge の参照・属性を表として扱う |
 | MF-L | テキストの木 | `├─`、`└─`、`│` による親子構造と兄弟順 |
 | MF-M | Mermaid の形式群 | 文脈に合う形式を選択する。MCP の木では MF-MM |
@@ -82,3 +83,10 @@ revision、返却範囲の件数、継続位置は構造化応答で得る。後
 ```
 
 MCP Resources の map、scope、node は JSON で取得できる。MCP 操作の手順は [MCP による Map 操作](../protocols/mcp-map-operations.md) を参照。
+
+
+## MF-H と revision 固定の書き出し
+
+`m3e_create(kind="import_mfh")` は Markdown の見出しから親子関係を作る。見出しの直後の `attributes: {"項目":"値"}` で node の属性を指定し、本文と一緒に保存できる。作成結果に `created_receipt` が含まれる場合、`m3e_get(kind="created")` で同じ Command の結果をページごとに取得する。
+
+`m3e_get(kind="export", format="MF-H")` または `format="json"` は、指定 scope の同一 revision を一つの MCP Resource として出力する。応答に revision、件数、bytes、取得用 URI が含まれる。8 MiB を超える出力は必要なサイズを返して停止する。MF-H は見出しが6段に収まる木の読み書きに使う。全文・relation edge・Scope の付属データを保持する用途では JSON を指定する。

@@ -118,7 +118,9 @@ describe('M3E MCP SDK protocol adapter', () => {
   it('publishes canonical docs, templates and prompt using the backend canon; reads do not enter', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
     expect((await client.listResources()).resources.map(item => item.uri)).toEqual(['m3e://docs/glossary', 'm3e://docs/data-model', 'm3e://docs/map-manager', 'm3e://docs/operations', 'm3e://docs/mindmap-format']);
-    expect((await client.listResourceTemplates()).resourceTemplates).toHaveLength(3);
+    expect((await client.listResourceTemplates()).resourceTemplates.map(item => item.uriTemplate).sort()).toEqual([
+      'm3e://exports/{id}', 'm3e://maps/{map_id}', 'm3e://maps/{map_id}/nodes/{node_id}', 'm3e://maps/{map_id}/scopes/{node_id}',
+    ]);
     expect((await client.readResource({ uri: 'm3e://docs/glossary' })).contents[0]).toMatchObject({ text: 'Canonical fixture glossary' });
     const read = await client.readResource({ uri: scope.uri });
     expect(read.contents[0]).toMatchObject({ uri: scope.uri, mimeType: 'application/json' });

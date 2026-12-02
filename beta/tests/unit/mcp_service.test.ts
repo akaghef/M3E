@@ -137,6 +137,114 @@ describe("M3E MCP semantic service", () => {
     }
   });
 
+  test("the export file pins a revision and stays out of the initial response", () => {
+    const child = model.addNode(model.state.rootId, "Original");
+    model.state.nodes[child]!.attributes = { "misc:key": "original" };
+    model.saveToSqlite(dbPath, mapId);
+    const expected = RapidMvpModel.savedRevision(saved());
+    const exported = service.call("m3e_get", { kind: "export", target: mapUri(), format: "json" });
+    expect(exported).toMatchObject({ ok: true, revision: expected, total: 2, file: { mime_type: "application/json" } });
+    expect(exported).not.toHaveProperty("text");
+    externalEdit(other => other.editNode(child, "Later"));
+    const file = service.call("m3e_get", { kind: "export_file", target: exported.file.uri });
+    expect(JSON.parse(file.text)).toMatchObject({ revision: expected, nodes: { [child]: { text: "Original", attributes: { "misc:key": "original" } } } });
+    expect(Buffer.byteLength(file.text)).toBe(exported.file.bytes);
+    const headingExport = service.call("m3e_get", { kind: "export", target: mapUri(), format: "MF-H" });
+    const heading = service.call("m3e_get", { kind: "export_file", target: headingExport.file.uri });
+    expect(heading.text).toContain('## Later\nattributes: {"misc:key":"original"}');
+  });
+
+  test("a batch merges Style and node properties atomically, and a retry only commits once", () => {
+    const a = model.addNode(model.state.rootId, "A");
+    const b = model.addNode(model.state.rootId, "B");
+    model.state.nodes[a]!.attributes = { "m3e:style": '{"border":"#444","fill":"#000"}' };
+    model.saveToSqlite(dbPath, mapId);
+    const ctx = enter();
+    const args = { kind: "batch_content", context_id: ctx.context_id, target: mapUri(),
+      command_id: "batch-style-repeat", expected_revision: ctx.revision,
+      updates: [{ target: nodeUri(a), style: { fill: "#123" } }, { target: nodeUri(b), text: "Updated B", attributes: { "misc:phase": "done" } }],
+    };
+    const malformed = service.call("m3e_update", { ...args, command_id: "batch-invalid",
+      updates: [...args.updates, { target: nodeUri(b), text: "Duplicated" }],
+    });
+    expect(malformed).toMatchObject({ ok: false, error: { code: "INVALID_ARGUMENT" } });
+    expect(saved().state.nodes[b]!.text).toBe("B");
+    expect(service.call("m3e_update", args)).toMatchObject({ ok: true, changed: { updated: 2 } });
+    const state = saved().state;
+    expect(JSON.parse(state.nodes[a]!.attributes["m3e:style"]!)).toEqual({ border: "#444", fill: "#123" });
+    expect(state.nodes[b]).toMatchObject({ text: "Updated B", attributes: { "misc:phase": "done" } });
+    expect(service.call("m3e_update", args)).toMatchObject({ ok: true, replayed: true, changed: { updated: 2 } });
+    expect(saved().state).toEqual(state);
+  });
+
+  test("MF-H creation keeps attributes and exposes every reference through a stable creation receipt", () => {
+    const context = enter();
+    const mfh = Array.from({ length: 105 }, (_, i) => `# Heading ${i}\nattributes: {"misc:index":"${i}"}`).join("\n");
+    const created = service.call("m3e_create", { kind: "import_mfh", context_id: context.context_id, mfh });
+    expect(created).toMatchObject({ ok: true, created_truncated: true, created_receipt: { target: mapUri(), total: 105, offset: 0 } });
+    const { target, command_id } = created.created_receipt;
+    const first = service.call("m3e_get", { kind: "created", target, command_id, limit: 100 });
+    expect(first).toMatchObject({ ok: true, next_offset: 100 });
+    externalEdit(other => other.editNode(other.state.rootId, "Later revision"));
+    const next = service.call("m3e_get", { kind: "created", target, command_id, offset: first.next_offset, limit: 100 });
+    expect(next).toMatchObject({ ok: true, next_offset: null, commit_seq: first.commit_seq });
+    expect(new Set([...first.items, ...next.items].map(item => item.uri)).size).toBe(105);
+    expect(Object.values(saved().state.nodes).filter(node => node.attributes["misc:index"] !== undefined)).toHaveLength(105);
+  });
+
+  test("structured imports and edits preserve relation identity, and Surface View preserves topology", () => {
+    const context = enter();
+    const importGraph = {
+      roots: ["parent"], nodes: [
+        { id: "parent", title: "Scope", parent: null, children: ["left", "right"] },
+        { id: "left", title: "Left", parent: "parent", children: [] },
+        { id: "right", title: "Right", parent: "parent", children: [] },
+      ], links: [{ source: "left", target: "right", label: "Before", relation_type: "misc:dependency" }],
+    };
+    const created = service.call("m3e_create", { kind: "import_structure", context_id: context.context_id,
+      structure: importGraph, import_key: "scope-with-links",
+    });
+    expect(created).toMatchObject({ ok: true, changed: { created: 4 } });
+    const relation = created.created.find((item: { kind: string }) => item.kind === "link");
+    expect(service.call("m3e_update", { kind: "link", context_id: context.context_id, target: relation.uri, label: "Updated edge", direction: "backward" }))
+      .toMatchObject({ ok: true });
+    const before = saved().state;
+    expect(Object.values(before.links ?? {})).toMatchObject([{ id: relation.uri.split("/").at(-1), label: "Updated edge", direction: "backward" }]);
+    expect(service.call("m3e_update", { kind: "surface", context_id: context.context_id, target: created.created[0].uri, surface_view: "lane" })).toMatchObject({ ok: true });
+    const after = saved().state;
+    expect(after.nodes).toEqual(before.nodes);
+    expect(after.links).toEqual(before.links);
+    const scope = Object.values(after.scopes ?? {}).find(scope => scope.label === "Scope")!;
+    expect(after.surfaces?.[scope.primarySurfaceId!]).toMatchObject({ kind: "lane" });
+  });
+
+  test("a scope constraint rejects relation creation and moving a related node under the declaring parent", () => {
+    const root = model.state.rootId;
+    const box = model.addNode(root, "Value box");
+    const inside = model.addNode(box, "Value");
+    const outside = model.addNode(root, "Outside");
+    const referenced = model.addNode(root, "Other role");
+    model.addLink(outside, referenced, { relationType: "misc:identity" });
+    model.saveToSqlite(dbPath, mapId);
+    const context = enter();
+    expect(service.call("m3e_update", { kind: "scope_constraint", context_id: context.context_id,
+      target: nodeUri(box), forbid_relation_types: ["misc:identity"],
+    })).toMatchObject({ ok: true });
+    const stable = saved();
+    const refused = { ok: false, error: { code: "INVALID_STATE", message: expect.stringContaining("Value box") } };
+    expect(service.call("m3e_create", { kind: "link", context_id: context.context_id, source: nodeUri(inside),
+      target: nodeUri(referenced), relation_type: "misc:identity",
+    })).toMatchObject(refused);
+    expect(service.call("m3e_update", { kind: "move", context_id: context.context_id, target: nodeUri(outside),
+      parent: nodeUri(box),
+    })).toMatchObject(refused);
+    const overwrite = RapidMvpModel.fromJSON(stable.state);
+    overwrite.addLink(inside, referenced, { relationType: "misc:identity" });
+    expect(() => overwrite.saveToSqlite(dbPath, mapId)).toThrow("Value box");
+    expect(() => overwrite.saveToSqliteIfUnchanged(dbPath, mapId, RapidMvpModel.savedRevision(stable))).toThrow("Value box");
+    expect(saved()).toEqual(stable);
+  });
+
   test("the MCP endpoint accepts loopback requests with a local Host", () => {
     for (const [remoteAddress, host] of [["127.0.0.1", "localhost:4173"], ["::1", "[::1]:4173"]]) {
       const request = { socket: { remoteAddress }, headers: { host, origin: `http://${host}` } } as Parameters<typeof mcpRequestAllowed>[0];

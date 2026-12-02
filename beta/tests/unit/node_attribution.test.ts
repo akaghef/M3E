@@ -63,9 +63,10 @@ function counted(store: RecordWorkspaceStore): { reads: number[] } & Pick<Record
     shownRecords: store.shownRecords.bind(store),
     record: store.record.bind(store),
     seq: store.seq.bind(store),
-    readJournalAfter: (seq: number) => {
+    readJournalAfter: (seq: number, through?: number) => {
+      expect(through).toBe(seq + 1);
       reads.push(seq);
-      return store.readJournalAfter(seq);
+      return store.readJournalAfter(seq, through);
     },
   };
 }
@@ -138,15 +139,16 @@ describe("node attribution", () => {
     });
     const afterForeign = await nodeAttribution(view, "map_a", "n_made");
     expect(afterForeign.lastEdit).toEqual(edited.lastEdit);
-    expect(afterForeign.created).toBeNull();
-    expect(view.reads).toHaveLength(readsBeforeForeign);
+    expect(afterForeign.created).toEqual(made.created);
+    expect(view.reads.slice(readsBeforeForeign)).toEqual([madeSeq - 1]);
 
     const link = store.linkToEntity("map_a", "acct_grace", { nodeId: "n_child", targetId: "n_root" });
     if (!link.ok) throw new Error(`link failed: ${link.code} ${link.message ?? ""}`);
     const readsBeforeLink = view.reads.length;
     const linked = await nodeAttribution(view, "map_a", "n_child");
     expect(linked.lastEdit).toEqual({ displayName: "Grace Hopper", committedAt: committedAt(store, link.seq) });
-    expect(view.reads).toHaveLength(readsBeforeLink);
+    expect(view.reads.slice(readsBeforeLink).length).toBeLessThanOrEqual(2);
+    expect(linked.created).toBeNull();
 
     const targetSeq = commitEdit(store, "acct_ada", (state) => {
       (state.nodes as Record<string, Loose>).n_root.details = "root details edited";

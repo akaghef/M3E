@@ -12,7 +12,7 @@ M3E MCPは既存BetaサーバーとCoreへのアダプターである。Nodeの�
 
 `m3e_get` でMap一覧、検索、必要な状態を取得できる。対象が既知なら `m3e_context` の `enter` で参加し、初期状態・revision・Focus・通知開始位置を取得する。Focusは一つ、購読は複数。Resourceの読み取りやメンション選択だけでは参加しない。
 
-`m3e_create` はNode生成・部分木コピー・MF-H一括作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeの内容変更は未対応。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
+`m3e_create` はNode生成・部分木コピー・MF-H一括作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
 
 通常の連続操作では、取得済みのContextを利用する。Agentによる全状態のRead–Modify–Write、一時書込スクリプト、Node ID生成、成功後の機械的な再GETは要求しない。Coreの成功結果が、保存された操作の完了根拠となる。表示上の受入や元症状の確認が必要なタスクでは、別途実画面を検証する。
 
@@ -41,6 +41,10 @@ Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scop
 形式と探索の引数は [Mindmap Format](../03_Spec/Mindmap_Format.md) を参照。JSON の状態取得はNode、relation edge、Scope付属データごとにページを持つ。`next_offset`、`next_link_offset`、`next_payload_offset` を各offsetへ渡して続きを取得する。単独の長文・大きな付属値には明示的な切詰め表示があり、その値の全文分割取得は未対応。省略を完全取得と解釈しない。
 
 ## Cypher の読み取り
+
+`m3e_update(kind="batch_content")` は複数 node の本文・属性・Style・parent edge ラベルの変更を単一 Command で確定する。`command_id` を指定し、再送時は同じ識別子を使う。`kind="surface"` は Scope の優先 Surface View を保存する。`kind="scope_constraint"` は指定親の配下に対する relation edge 種別の制約を設定する。
+
+`m3e_context(action="enter")` で有効期限を、`m3e_get(kind="state", include_journal_position=true)` で確定済みのジャーナル位置を取得できる。`m3e_get(kind="changes", after=...)` または `enter` の `after` に最後に確認した位置を渡す。履歴が一致しない場合や差分が範囲内に収まらない場合は、応答の案内に従って継続または初期状態を取得する。Scope の付属データの `linear_note` は linear-text のワイヤー名。
 
 `m3e_cypher` は有効な Neo4j workspace に対する読み取り専用 Tool。引数は `query`、`params`、任意の `minSeq` と `format`。既定は TOON、`format: "json"` では列名と行を構造化して返す。結果には確定順序の `seq` と、サーバーの制限で切り詰めがあったかを含める。
 

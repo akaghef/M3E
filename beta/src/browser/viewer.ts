@@ -30,6 +30,7 @@ import { initializeViewerTheme } from "./viewer_theme";
 import { laneLinkGeometry } from "../shared/lane_layout";
 import { laneGrabMove, laneNavigationTarget, type LaneGrid } from "../shared/lane_navigation";
 import { LaneViewController } from "./lane_view_controller";
+import { surfaceLayoutForKind } from "../shared/surface_layout";
 import { laneFrames, laneLinkParts, laneNodeInput } from "./lane_scene";
 import { renderUpdateMetrics } from "../rendering/render_update_metrics";
 import { sanitizeGraphLinkAttributes } from "../shared/graph_link_attributes";
@@ -1041,15 +1042,6 @@ function surfaceLayoutDirectionLabel(direction: SurfaceLayoutDirection): string 
 
 function surfaceKindForViewMode(mode: SurfaceViewMode): SurfaceKind {
   return mode;
-}
-
-function surfaceLayoutForKind(kind: SurfaceKind): SurfaceLayout {
-  if (kind === "lane") return "lane";
-  if (kind === "system") return "flow-lr";
-  if (kind === "scatter") return "scatter";
-  if (kind === "logic-chart") return "logic-chart";
-  if (kind === "timeline") return "timeline";
-  return "tree";
 }
 
 function inferSurfaceViewModeForScope(scopeId: string): SurfaceViewMode {

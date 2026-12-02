@@ -3,15 +3,15 @@
 import { isCertainty } from "../shared/record_model/certainty";
 import fs from "fs";
 import path from "path";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import type http from "http";
-import type { AppState, SavedMap, TreeNode } from "../shared/types";
+import type { AppState, GraphLink, SavedMap, SurfaceKind, TreeNode } from "../shared/types";
 import { parseMapPath, resolveNodePath } from "../shared/path_resolve";
 import { parseIndentedTextToNodes } from "./indented_text_parser";
 import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand, readCommittedCommand, type StoredCommand } from "./map_commit";
 import { storedCommandFromLine } from "./record_store/legacy_api";
-import { diffState } from "../shared/map_changes";
+import { diffState, type RecordChange } from "../shared/map_changes";
 import { activeRecordStore } from "./record_store/active";
 import type { NodeChoice } from "./record_store/bands";
 import { applyDelete, type DeleteOperation } from "./record_store/operations";
@@ -23,6 +23,11 @@ import { readMcpCypher } from "./mcp_cypher_read";
 import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
 import { EDGE_LABEL_ATTRIBUTE } from "../shared/record_model/to_snapshot";
 import { MINDMAP_PROPERTIES, type MindmapProperty } from "./mindmap_output";
+import { selectLaneSurface } from "../shared/lane_view";
+import { MCP_SURFACE_VIEWS, surfaceLayoutForKind } from "../shared/surface_layout";
+import { MAX_EXPORT_BYTES, McpExports } from "./mcp_exports";
+import type { JournalLine, RecordWorkspaceStore } from "./record_store/store";
+import { FORBIDDEN_RELATION_TYPES } from "../shared/scope_constraints";
 
 const TOOLS = ["m3e_context", "m3e_get", "m3e_cypher", "m3e_create", "m3e_update", "m3e_delete", "m3e_feedback"];
 const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindmap-format"].map((name) => `m3e://docs/${name}`);
@@ -31,6 +36,8 @@ const MAX_EVENTS = 256;
 const MAX_BATCH = 1000;
 const MAX_TEXT = 32_000;
 const CONTEXT_TTL = 8 * 60 * 60 * 1000;
+const JOURNAL_PAGE_SIZE = 64;
+const JOURNAL_PAGE_BYTES = 120_000;
 /** Records a participation remembers having been shown, newest kept (provenance, Database_Spec 6). */
 const READ_SET_LIMIT = 10_000;
 type Args = Record<string, unknown>;
@@ -51,6 +58,7 @@ type Context = {
 const WRITE_TOOLS = new Set(["m3e_create", "m3e_update", "m3e_delete"]);
 /** Command lines read from Neo4j before a synchronous mutation, keyed by map id and command id. */
 type PrefetchedCommand = Map<string, StoredCommand | null>;
+type JournalPosition = { seq: number; history: string; anchor: string; map: string };
 
 export interface M3eMcpServiceOptions {
   dbPath: () => string;
@@ -103,6 +111,23 @@ function object(value: unknown): Args {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("INVALID_ARGUMENT", "Arguments must be an object.");
   return value as Args;
 }
+function recordKind(value: unknown, kind: string): boolean {
+  return value !== null && typeof value === "object" && (value as Args).kind === kind;
+}
+function journalHash(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+function journalAnchor(line: JournalLine): string {
+  return journalHash([line.seq, line.mapId, line.commandId, line.changesHash, line.committedAt, line.ops]);
+}
+function changedContentNodes(changes: readonly RecordChange[]): Set<string> {
+  const nodes = new Set<string>();
+  for (const change of changes) {
+    if (change.kind === "node" && change.op === "update") nodes.add(change.key[0]);
+    if (change.kind === "attribute" && change.key[0] === "node") nodes.add(change.key[1]);
+  }
+  return nodes;
+}
 function str(value: unknown, label: string, max = MAX_TEXT): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) fail("INVALID_ARGUMENT", `${label} must be nonempty text within ${max} characters.`);
   return value;
@@ -130,6 +155,7 @@ function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null 
   catch { return fail("INVALID_TARGET", "The resource URI has invalid escaping."); }
 }
 const LINK_DIRECTIONS = ["none", "forward", "backward", "both"];
+const CONTENT_FIELDS = ["text", "attributes", "certainty", "style", "edge_label"];
 function refFor(mapId: string, state: AppState, nodeId: string, kind?: Ref["kind"], withAncestors = true): Ref {
   const node = state.nodes[nodeId];
   if (!node) fail("TARGET_NOT_FOUND", "The requested node no longer exists.");
@@ -244,6 +270,7 @@ function scopePayload(state: AppState | undefined, selected: Set<string>): Scope
 /** Session-local participation around the existing Rapid Core and SQLite storage. */
 export class M3eMcpService {
   private readonly contexts = new Map<string, Context>();
+  private readonly exports = new McpExports();
   /** Set only for the synchronous `call` that follows a Neo4j prefetch. Absent means "not prefetched". */
   private prefetchedCommands: PrefetchedCommand | null = null;
   constructor(private readonly options: M3eMcpServiceOptions) {}
@@ -269,14 +296,14 @@ export class M3eMcpService {
     context.touched = Date.now();
     return context;
   }
-  private resolve(target: unknown): { ref: Ref; doc: SavedMap } {
+  private resolve(target: unknown, existing?: { mapId: string; doc: SavedMap }): { ref: Ref; doc: SavedMap } {
     const value = str(target, "target", 4096).trim();
     const uri = /^m3e:\/\/maps\/([^/?#]+)(?:\/(scopes|nodes)\/([^/?#]+))?$/.exec(value);
     if (uri) {
       let mapId: string; let nodeId: string | undefined;
       try { mapId = decodeURIComponent(uri[1]!); nodeId = uri[3] ? decodeURIComponent(uri[3]) : undefined; }
       catch { return fail("INVALID_TARGET", "The resource URI has invalid escaping."); }
-      const doc = saved(this.options.dbPath(), mapId);
+      const doc = existing?.mapId === mapId ? existing.doc : saved(this.options.dbPath(), mapId);
       const id = nodeId ?? doc.state.rootId;
       const ref = refFor(mapId, doc.state, id);
       if (uri[2] === "scopes" && id !== doc.state.rootId && doc.state.nodes[id]!.nodeType !== "folder") fail("SCOPE_NOT_FOUND", "The requested scope boundary no longer exists.");
@@ -286,7 +313,7 @@ export class M3eMcpService {
     if (!match) fail("INVALID_TARGET", "Use an M3E resource URI or a canonical M:(map name)> path.");
     const maps = RapidMvpModel.listMaps(this.options.dbPath(), { includeArchived: true }).filter((map) => map.label === match[1]);
     if (maps.length !== 1) fail(maps.length ? "PATH_AMBIGUOUS" : "MAP_NOT_FOUND", maps.length ? "More than one map has that name. Select its resource URI." : "No map has that name.");
-    const doc = saved(this.options.dbPath(), maps[0]!.id);
+    const doc = existing?.mapId === maps[0]!.id ? existing.doc : saved(this.options.dbPath(), maps[0]!.id);
     if (!match[2]?.trim()) return { ref: refFor(maps[0]!.id, doc.state, doc.state.rootId), doc };
     const parsed = parseMapPath(value);
     if (!parsed) fail("INVALID_TARGET", "The node path is empty.");
@@ -385,7 +412,7 @@ export class M3eMcpService {
       const context = this.context(contextId);
       if (!Number.isSafeInteger(after) || after < 0 || after > context.cursor) fail("INVALID_CURSOR", "The event cursor is invalid.");
       const overflow = after < (context.events[0]?.cursor ?? 1) - 1;
-      return { ok: true, events: context.events.filter((event) => event.cursor > after), event_cursor: context.cursor, resync_required: overflow, requires_refocus: context.invalidated, focus: publicRef(context.focus) };
+      return { ok: true, events: context.events.filter((event) => event.cursor > after), event_cursor: context.cursor, expires_at: this.expires(context), resync_required: overflow, requires_refocus: context.invalidated, focus: publicRef(context.focus) };
     } catch (err) { return this.error(err); }
   }
   listen(contextId: string, listener: (event: Event) => void): () => void {
@@ -439,11 +466,12 @@ export class M3eMcpService {
     const node = focus && doc?.state.nodes[focus.nodeId];
     return {
       context_id: context.id, revision: doc ? revision(doc) : null, focus: publicRef(focus),
-      subscriptions: [...context.subscriptions.values()].map(publicRef), event_cursor: context.cursor,
+      subscriptions: [...context.subscriptions.values()].map(publicRef), event_cursor: context.cursor, expires_at: this.expires(context),
       requires_refocus: context.invalidated, operations: TOOLS, documents: DOCUMENTS,
       snapshot: node && doc && focus ? { node_count: descendants(doc.state, node.id).length, child_count: node.children.length, children: node.children.slice(0, 40).map((id) => publicRef(refFor(focus.mapId, doc.state, id))), children_truncated: node.children.length > 40 } : null,
     };
   }
+  private expires(context: Context): string { return new Date(context.touched + CONTEXT_TTL).toISOString(); }
   private error(err: unknown): Args {
     if (err instanceof McpError) return { ok: false, error: { code: err.code, message: err.message } };
     if ((err as Error)?.message === "REVISION_CONFLICT") return { ok: false, error: { code: "REVISION_CONFLICT", message: "The saved map changed before commit. Refresh the context before retrying." } };
@@ -456,6 +484,16 @@ export class M3eMcpService {
   async callAsync(tool: string, input: unknown): Promise<any> {
     if (tool === "m3e_cypher") return readMcpCypher(input);
     const store = activeRecordStore();
+    if (tool === "m3e_get" && store && recordKind(input, "created")) {
+      try {
+        const args = object(input);
+        if (args.context_id !== undefined) this.context(args.context_id);
+        const { mapId, commandId } = this.createdQuery(args);
+        const line = await store.readCommittedCommand(mapId, commandId);
+        if (activeRecordStore() !== store) fail("STALE_WORKSPACE", "The active workspace changed. Retry the request.");
+        return this.createdResult(mapId, line ? storedCommandFromLine(mapId, line) : null, args);
+      } catch (error) { return this.error(error); }
+    }
     if (tool === "m3e_get" && input !== null && typeof input === "object") {
       const minSeq = (input as Args).minSeq;
       if (minSeq !== undefined) {
@@ -474,6 +512,38 @@ export class M3eMcpService {
           }
         }
       }
+    }
+    if (tool === "m3e_get" && recordKind(input, "changes")) {
+      try { return await this.readChanges(object(input), store); }
+      catch (error) { return this.error(error); }
+    }
+    if (tool === "m3e_context" && input !== null && typeof input === "object" && (input as Args).after !== undefined) {
+      try {
+        const args = object(input);
+        fields(args, ["action", "target", "after"]);
+        if (args.action !== "enter") fail("INVALID_ARGUMENT", "after applies when entering a new participation.");
+        const target = this.resolve(args.target);
+        const changes = await this.readChanges({ kind: "changes", target: target.ref.uri, after: args.after }, store);
+        if (changes.ok !== true) return changes;
+        if (changes.resync_required || changes.has_more || (changes.journal_position as JournalPosition).seq !== store?.seq()) {
+          return { ok: true, catch_up: changes, requires_enter: true };
+        }
+        const entered = this.call(tool, { action: "enter", target: target.ref.uri });
+        return entered.ok ? { ...entered, catch_up: changes } : entered;
+      } catch (error) { return this.error(error); }
+    }
+    if (tool === "m3e_get" && recordKind(input, "state") && (input as Args).include_journal_position === true) {
+      try {
+        if (!store) fail("DATABASE_UNAVAILABLE", "Journal resumption requires the Neo4j record store.");
+        const held = await awaitDurableCommit(store);
+        if (!held.ok) fail(held.code, held.error);
+        const seq = store.seq();
+        const result = this.call(tool, input);
+        if (!result.ok) return result;
+        const map = String(result.target.uri).split("/").slice(0, 4).join("/");
+        const position = await this.journalPosition(store, map, seq);
+        return { ...result, journal_position: position };
+      } catch (error) { return this.error(error); }
     }
     const writes = WRITE_TOOLS.has(tool);
     this.prefetchedCommands = null;
@@ -508,6 +578,50 @@ export class M3eMcpService {
       if (!held.ok) return { ok: false, error: { code: held.code, message: held.error } };
     }
     return result;
+  }
+  private async journalPosition(store: RecordWorkspaceStore, map: string, seq: number): Promise<JournalPosition | null> {
+    const line = seq ? (await store.readJournalAfter(seq - 1, seq))?.[0] : undefined;
+    if (activeRecordStore() !== store) fail("STALE_WORKSPACE", "The active workspace changed. Retry the request.");
+    if (seq && !line) return null;
+    return { seq, history: journalHash(store.syncIdentity()), anchor: line ? journalAnchor(line) : "", map };
+  }
+  private async readChanges(args: Args, store: RecordWorkspaceStore | null): Promise<Args> {
+    fields(args, ["kind", "target", "context_id", "after"]);
+    const context = args.context_id === undefined ? undefined : this.context(args.context_id);
+    const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
+    const after = object(args.after);
+    fields(after, ["seq", "history", "anchor", "map"]);
+    if (after.seq === undefined) fail("INVALID_ARGUMENT", "after must be a journal position returned by state or changes.");
+    const seq = page(after, "seq"), map = mapUri(ref.mapId);
+    const resync = (reason: string) => ({ ok: true, resync_required: true, reason, target: publicRef(ref), revision: revision(doc) });
+    if (!store) return resync("Journal resumption requires the Neo4j record store.");
+    if (after.history !== journalHash(store.syncIdentity()) || after.map !== map || seq > store.seq()) {
+      return resync("The supplied position belongs to another map or journal history.");
+    }
+    const previous = await this.journalPosition(store, map, seq);
+    if (!previous || after.anchor !== previous.anchor) return resync("The supplied position is unavailable in the retained journal.");
+    const latest = store.seq();
+    const lines = await store.readJournalAfter(seq, Math.min(seq + JOURNAL_PAGE_SIZE, latest));
+    if (activeRecordStore() !== store) fail("STALE_WORKSPACE", "The active workspace changed. Retry the request.");
+    if (lines === null) return resync("The journal cannot supply a continuous range from the supplied position.");
+    let position = previous, bytes = 0;
+    const commits: Args[] = [];
+    const publicKinds = new Set(["node", "attribute", "edge", "graph-link", "scope-setting", "linear-text", "surface", "surface-node-view", "annotation"]);
+    for (const line of lines) {
+      if (line.mapId === ref.mapId || line.newMapId === ref.mapId) {
+        const changes = (line.changes ?? []).filter(change => publicKinds.has(change.kind));
+        const commit = { seq: line.seq, committed_at: line.committedAt, ...(line.mapOp ? { map_operation: line.mapOp } : {}), changes,
+          requires_read: !!line.mapOp || !line.changes?.length || changes.length < line.changes.length };
+        const size = Buffer.byteLength(JSON.stringify(commit));
+        if (size > JOURNAL_PAGE_BYTES && position.seq === seq) return resync("A single commit exceeds the MCP change response limit.");
+        if (size + bytes > JOURNAL_PAGE_BYTES) break;
+        bytes += size;
+        commits.push(commit);
+      }
+      position = { ...previous, seq: line.seq, anchor: journalAnchor(line) };
+    }
+    return { ok: true, resync_required: false, target: publicRef(ref), changes: commits,
+      journal_position: position, has_more: position.seq < latest };
   }
   call(tool: string, input: unknown): any {
     let context: Context | undefined;
@@ -562,12 +676,23 @@ export class M3eMcpService {
     return { ok: true, ...this.summary(context) };
   }
   private get(args: Args, context?: Context): Args {
-    fields(args, ["kind", "target", "context_id", "query", "offset", "limit", "link_offset", "payload_offset", "minSeq", ...STATE_OPTIONS]);
+    if (args.kind === "export") return this.exportScope(args, context);
+    if (args.kind === "export_file") {
+      fields(args, ["kind", "target"]);
+      const exported = this.exports.read(this.exportWorkspace(), str(args.target, "target", 100));
+      if (!exported) fail("TARGET_NOT_FOUND", "The export expired or is unavailable in this workspace.");
+      return { ok: true, ...exported };
+    }
+    if (args.kind === "created") {
+      const { mapId, commandId } = this.createdQuery(args);
+      return this.createdResult(mapId, readCommittedCommand(this.options.dbPath(), mapId, commandId), args);
+    }
+    fields(args, ["kind", "target", "context_id", "query", "offset", "limit", "link_offset", "payload_offset", "minSeq", "include_journal_position", ...STATE_OPTIONS]);
     const kind = str(args.kind, "kind", 20);
     const offset = page(args), limit = page(args, "limit", 50, 100);
     if (!limit) fail("INVALID_ARGUMENT", "limit must be positive.");
     if (kind === "maps" || kind === "search") {
-      if (STATE_OPTIONS.some((key) => args[key] !== undefined)) fail("INVALID_ARGUMENT", "Traversal and format options are supported only when reading state.");
+      if (args.include_journal_position !== undefined || STATE_OPTIONS.some((key) => args[key] !== undefined)) fail("INVALID_ARGUMENT", "Traversal and format options are supported only when reading state.");
       const query = args.query === undefined ? "" : str(args.query, "query", 200).toLocaleLowerCase();
       const items: Args[] = [];
       const scope = kind === "search" && (args.target || context?.focus) ? this.resolve(args.target ?? context!.focus!.uri) : null;
@@ -585,6 +710,9 @@ export class M3eMcpService {
       return { ok: true, items: result.items, total: items.length, offset, limit, next_offset: result.next };
     }
     if (kind !== "state") fail("INVALID_ARGUMENT", "Unknown read kind.");
+    if (args.include_journal_position !== undefined && typeof args.include_journal_position !== "boolean") {
+      fail("INVALID_ARGUMENT", "include_journal_position must be a boolean.");
+    }
     if (args.stop_at_collapsed !== undefined && typeof args.stop_at_collapsed !== "boolean") {
       fail("INVALID_ARGUMENT", "stop_at_collapsed must be a boolean.");
     }
@@ -701,7 +829,7 @@ export class M3eMcpService {
     const metadata = {
       ok: true, target: withName(publicRef(ref)), revision: revision(doc), total: walk.length, link_total: links.length,
       offset, limit, next_offset: nodes.next, next_link_offset: linkPage.next,
-      ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor } : {}),
+      ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor, expires_at: this.expires(context) } : {}),
     };
     if (formatted) {
       const nodeUris = new Set(nodes.items.map((node) => node.uri));
@@ -715,8 +843,51 @@ export class M3eMcpService {
     if (!detailed) return { ...metadata, nodes: nodes.items, links: linkPage.items };
     return { ...metadata, nodes: nodes.items, links: linkPage.items, scope_payload: payloadPage.items, payload_total: payload.length, next_payload_offset: payloadPage.next };
   }
+  private exportScope(args: Args, context?: Context): Args {
+    fields(args, ["kind", "target", "context_id", "format", "scope_depth", "minSeq"]);
+    const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
+    if (ref.kind === "node") fail("INVALID_TARGET", "Select a scope or map to export.");
+    if (args.format !== "json" && args.format !== "MF-H") fail("INVALID_ARGUMENT", "Choose json or MF-H for a scope export.");
+    const state = doc.state;
+    const scopeDepth = args.scope_depth === "all" ? Number.MAX_SAFE_INTEGER : page(args, "scope_depth");
+    const walk = walkState(state, ref, Number.MAX_SAFE_INTEGER, scopeDepth, false);
+    const selected = new Set(walk.map(entry => entry.id));
+    const links = Object.values(state.links ?? {}).filter(link => selected.has(link.sourceNodeId) && selected.has(link.targetNodeId));
+    const exportedRevision = revision(doc);
+    let text: string;
+    if (args.format === "json") {
+      const nodes = Object.fromEntries(walk.map(({ id }) => {
+        const node = state.nodes[id]!;
+        return [id, { ...node, parentId: id === ref.nodeId ? null : node.parentId, children: node.children.filter(child => selected.has(child)) }];
+      }));
+      text = JSON.stringify({ format: "m3e.scope-export.v1", revision: exportedRevision, savedAt: doc.savedAt,
+        rootId: ref.nodeId, nodes, links, scope_payload: scopePayload(state, selected) });
+    } else {
+      const lines: string[] = [];
+      for (const { id, depth } of walk) {
+        if (depth >= 6) fail("FORMAT_DEPTH_UNSUPPORTED", "MF-H supports six heading levels. Select JSON for this scope.");
+        const node = state.nodes[id]!;
+        const heading = node.text.replace(/[\r\n\u2028\u2029]+/g, " ").trim() || "Untitled";
+        lines.push(`${"#".repeat(depth + 1)} ${heading}`);
+        if (node.details) for (const detail of node.details.split(/\r?\n/)) lines.push(`details: ${detail}`);
+        if (Object.keys(node.attributes ?? {}).length) lines.push(`attributes: ${JSON.stringify(node.attributes)}`);
+      }
+      text = lines.join("\n") + "\n";
+    }
+    const size = Buffer.byteLength(text);
+    if (size > MAX_EXPORT_BYTES) {
+      return { ok: false, error: { code: "RESPONSE_TOO_LARGE", message: "The scope export exceeds the file limit." }, bytes: size, max_bytes: MAX_EXPORT_BYTES, total: walk.length };
+    }
+    const extension = args.format === "json" ? "json" : "md";
+    const filename = ref.name.replace(/[\\/\x00-\x1f\x7f]/g, "_").slice(0, 100) || "scope";
+    const file = this.exports.write(this.exportWorkspace(), `${filename}.${extension}`, args.format === "json" ? "application/json" : "text/markdown", text);
+    return { ok: true, target: publicRef(ref), revision: exportedRevision, total: walk.length, link_total: links.length, file };
+  }
+  private exportWorkspace(): string {
+    return JSON.stringify([this.options.dbPath(), activeRecordStore()?.syncIdentity()]);
+  }
   private mutate(tool: string, args: Args, context: Context): Args {
-    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "parent", "expected_revision", "command_id", "mode", "relation_type", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
+    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
     fields(args, allowed);
     if (context.invalidated || !context.focus) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const mapId = context.focus.mapId;
@@ -735,6 +906,9 @@ export class M3eMcpService {
     if (expected !== revision(current)) fail("REVISION_CONFLICT", "The map changed since the retained context. Read the relevant state or explicitly refocus before retrying.");
     const blocked = this.options.canWrite?.(mapId);
     if (blocked) fail("WRITE_UNAVAILABLE", blocked);
+    if (tool === "m3e_update" && args.kind === "batch_content") {
+      return this.updateBatch(args, context, mapId, current, expected, commandId);
+    }
     const model = rawModel(current.state);
     const created: string[] = [];
     const createdLinks: string[] = [];
@@ -744,9 +918,11 @@ export class M3eMcpService {
     let updated = 0;
     let intent = commandIntent(tool, args);
     const deletedLink = tool === "m3e_delete" ? parseLinkUri(args.target) : null;
+    const updatedLink = tool === "m3e_update" && args.kind === "link" ? parseLinkUri(args.target) : null;
+    if (tool === "m3e_update" && args.kind === "link" && !updatedLink) fail("INVALID_TARGET", "Select a relation edge by its URI.");
     if (tool === "m3e_create" && args.kind === "link" && args.target === undefined) fail("INVALID_ARGUMENT", "A relation edge needs both source and target nodes.");
-    const resolved = deletedLink ? null : this.resolve(args.target ?? context.focus!.uri);
-    if ((deletedLink?.mapId ?? resolved!.ref.mapId) !== mapId) fail("FOCUS_MAP_MISMATCH", "Focus the destination map before editing it.");
+    const resolved = deletedLink || updatedLink ? null : this.resolve(args.target ?? context.focus!.uri, { mapId, doc: current });
+    if ((deletedLink?.mapId ?? updatedLink?.mapId ?? resolved!.ref.mapId) !== mapId) fail("FOCUS_MAP_MISMATCH", "Focus the destination map before editing it.");
     const target = resolved?.ref.nodeId ?? "";
     if (deletedLink) {
       if (args.operation !== undefined || args.parent !== undefined || args.at !== undefined) {
@@ -754,6 +930,15 @@ export class M3eMcpService {
       }
       if (!model.state.links?.[deletedLink.linkId]) fail("TARGET_NOT_FOUND", "The requested relation edge no longer exists.");
       model.removeLink(deletedLink.linkId); deletedLinks = 1;
+    } else if (updatedLink) {
+      fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", "label", "relation_type", "direction"]);
+      const link = model.state.links?.[updatedLink.linkId];
+      if (!link) fail("TARGET_NOT_FOUND", "The requested relation edge no longer exists.");
+      if (args.label === undefined && args.relation_type === undefined && args.direction === undefined) {
+        fail("INVALID_ARGUMENT", "Supply a relation edge label, relation type or direction.");
+      }
+      this.patchLink(link, args);
+      updated = 1;
     } else if (tool === "m3e_create") {
       const kind = str(args.kind, "kind", 30);
       const common = ["kind", "context_id", "target", "expected_revision", "command_id"];
@@ -763,13 +948,10 @@ export class M3eMcpService {
         // A GraphLink is a non-tree relation from source to target; it never changes ownership.
         const source = this.resolve(args.source);
         if (source.ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "Both relation edge endpoints must be in the focused map.");
-        const direction = args.direction === undefined ? undefined : str(args.direction, "direction", 20);
-        if (direction !== undefined && !LINK_DIRECTIONS.includes(direction)) fail("INVALID_ARGUMENT", "direction must be none, forward, backward or both.");
-        const label = args.label === undefined ? undefined : str(args.label, "label", 4000);
-        const relationType = args.relation_type === undefined ? undefined : str(args.relation_type, "relation_type", 200);
-        if (relationType !== undefined && !hasNamePrefix(relationType)) fail("INVALID_ARGUMENT", `relation_type needs a prefix, such as misc:${relationType} for a name made up on the spot or m3e: for a built-in one.`);
+        const options: Pick<GraphLink, "label" | "relationType" | "direction"> = {};
+        this.patchLink(options, args);
         try {
-          createdLinks.push(model.addLink(source.ref.nodeId, target, { label, relationType, direction: direction as "none" | "forward" | "backward" | "both" | undefined }));
+          createdLinks.push(model.addLink(source.ref.nodeId, target, options));
         } catch (error) {
           fail("INVALID_OPERATION", (error as Error).message);
         }
@@ -819,11 +1001,13 @@ export class M3eMcpService {
           byId.set(id, n);
         }
         const visited = new Set<string>();
+        const imported = new Map<string, string>();
         const add = (id: string, parent: string, sourceParent: string | null): string => {
           const n = byId.get(id);
           if (!n || visited.has(id) || n.parent !== sourceParent) fail("INVALID_STRUCTURE", "The tree has missing, repeated or inconsistent ownership.");
           visited.add(id);
           const real = model.addNode(parent, n.title as string); created.push(real);
+          imported.set(id, real);
           // Reuse native attributes, including incoming tree-edge labels and provenance.
           if (n.attributes !== undefined) this.patchAttributes(model.state.nodes[real]!, n.attributes);
           for (const child of n.children as unknown[]) add(str(child, "child", 200), real, id);
@@ -831,21 +1015,49 @@ export class M3eMcpService {
         };
         const root = add(str(graph.roots[0], "root", 200), target, null);
         if (visited.size !== byId.size) fail("INVALID_STRUCTURE", "The tree contains unreachable nodes.");
+        if (graph.links !== undefined) {
+          if (!Array.isArray(graph.links) || graph.links.length > MAX_BATCH) fail("INVALID_STRUCTURE", "Supply up to 1000 relation edges.");
+          const seen = new Set<string>();
+          for (const item of graph.links) {
+            const input = object(item);
+            fields(input, ["source", "target", "label", "relation_type", "direction"]);
+            const source = imported.get(str(input.source, "source id", 200));
+            const target = imported.get(str(input.target, "target id", 200));
+            if (!source || !target || source === target) fail("INVALID_STRUCTURE", "A relation edge needs two distinct nodes in the import.");
+            const edge: Pick<GraphLink, "label" | "relationType" | "direction"> = {};
+            this.patchLink(edge, input);
+            const key = JSON.stringify([source, target, edge.relationType]);
+            if (seen.has(key)) fail("INVALID_STRUCTURE", "The import contains a duplicate relation edge.");
+            seen.add(key);
+            createdLinks.push(model.addLink(source, target, edge));
+          }
+        }
         model.setScopeBoundary(root, true);
         model.state.nodes[root]!.attributes = { ...model.state.nodes[root]!.attributes, "m3e:flashImportKey": key, "m3e:band": "flash", "m3e:status": "unverified" };
       } else if (kind === "import_mfh") {
         const text = str(args.mfh, "mfh", 300_000);
         let depth = 0, count = 0;
+        const headings: string[] = [];
+        const attributesByHeading = new Map<number, Args>();
         for (const line of text.split(/\r?\n/)) {
           if (!line.trim()) continue;
-          if (/^details:\s*/i.test(line.trim()) && count) continue;
+          if (/^details:\s*/i.test(line.trim()) && count) { headings.push(line); continue; }
+          const attributes = /^attributes:\s*(.*)$/i.exec(line.trim());
+          if (attributes && count) {
+            if (attributesByHeading.has(count - 1)) fail("INVALID_MFH", "Use one attributes line per heading.");
+            try { attributesByHeading.set(count - 1, object(JSON.parse(attributes[1]!))); }
+            catch { fail("INVALID_MFH", "An attributes line must contain a JSON object."); }
+            continue;
+          }
           const heading = /^(#{1,6})\s+(.+)$/.exec(line);
-          if (!heading || heading[2]!.length > MAX_TEXT || heading[1]!.length > depth + 1) fail("INVALID_MFH", "MF-H requires headings starting at # without skipped levels; details: may follow a heading.");
+          if (!heading || heading[2]!.length > MAX_TEXT || heading[1]!.length > depth + 1) fail("INVALID_MFH", "MF-H requires headings starting at # without skipped levels. Use details or attributes lines beneath a heading.");
+          headings.push(line);
           depth = heading[1]!.length;
           if (++count > MAX_BATCH) fail("BATCH_LIMIT", "Use at most 1000 headings per atomic import.");
         }
         if (!count) fail("INVALID_MFH", "MF-H contains no headings.");
-        const parsed = parseIndentedTextToNodes(text, target, () => model._newId());
+        const parsed = parseIndentedTextToNodes(headings.join("\n"), target, () => model._newId());
+        for (const [index, attrs] of attributesByHeading) this.patchAttributes(parsed[index]!, attrs);
         model._pushHistory();
         for (const node of parsed) { model.state.nodes[node.id] = node; created.push(node.id); if (node.parentId === target) model.state.nodes[target]!.children.push(node.id); }
       } else fail("INVALID_ARGUMENT", "Unknown create kind.");
@@ -853,15 +1065,35 @@ export class M3eMcpService {
       const kind = str(args.kind, "kind", 40);
       const storeKinds = new Set(["project", "write-back", "link-entity", "set-band", "promote", "named-snapshot", "delete-named-snapshot"]);
       if (storeKinds.has(kind)) return this.storeUpdate(context, mapId, kind, args, target, commandId);
-      fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", ...(kind === "content" ? ["text", "attributes", "certainty"] : kind === "move" ? ["parent", "outside_scope"] : [])]);
+      fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", ...(kind === "content" ? CONTENT_FIELDS : kind === "move" ? ["parent", "outside_scope"] : kind === "surface" ? ["surface_view"] : kind === "scope_constraint" ? ["forbid_relation_types"] : [])]);
       if (kind === "content") {
-        if (args.text === undefined && args.attributes === undefined && args.certainty === undefined) fail("INVALID_ARGUMENT", "Content update needs text, attributes or certainty.");
-        if (args.text !== undefined) {
-          const text = str(args.text, "text");
-          if (model.state.nodes[target]!.nodeType === "alias") model.renameAlias(target, text); else model.editNode(target, text);
+        this.patchContent(model.state.nodes[target]!, args);
+      } else if (kind === "surface") {
+        const node = model.state.nodes[target]!;
+        if (!isScopeRootNode(model.state.rootId, node)) {
+          fail("SCOPE_NOT_FOUND", "Select an existing scope whose Surface View can be changed.");
         }
-        if (args.attributes !== undefined) this.patchAttributes(model.state.nodes[target]!, args.attributes);
-        if (args.certainty !== undefined) setCertainty(model.state.nodes[target]!, args.certainty);
+        const view = args.surface_view as SurfaceKind;
+        if (!(MCP_SURFACE_VIEWS as readonly SurfaceKind[]).includes(view)) fail("INVALID_ARGUMENT", "Choose a supported surface_view.");
+        const scopeId = `scope:${target}`;
+        model.state.scopes ??= {};
+        const scope = model.state.scopes[scopeId] ??= { id: scopeId, label: name(node), rootNodeIds: [target], relationIds: [] };
+        if (view === "lane") selectLaneSurface(model.state, target);
+        else {
+          const id = `surface:${target}:${view}`;
+          model.state.surfaces ??= {};
+          model.state.surfaces[id] ??= { id, scopeId, kind: view, layout: surfaceLayoutForKind(view), nodeViews: {} };
+          scope.primarySurfaceId = id;
+        }
+      } else if (kind === "scope_constraint") {
+        const types = args.forbid_relation_types;
+        if (!Array.isArray(types) || types.length > 32 || new Set(types).size !== types.length ||
+          types.some(type => typeof type !== "string" || type.length > 200 || !hasNamePrefix(type))) {
+          fail("INVALID_ARGUMENT", "Supply up to 32 distinct prefix-qualified relation types.");
+        }
+        this.patchAttributes(model.state.nodes[target]!, {
+          [FORBIDDEN_RELATION_TYPES]: types.length ? JSON.stringify(types) : null,
+        });
       } else if (kind === "move") {
         const parent = this.resolve(args.parent);
         if (parent.ref.mapId !== mapId) fail("CROSS_MAP_MOVE", "Cross-map moves are not supported. Copy into the other map explicitly.");
@@ -899,6 +1131,41 @@ export class M3eMcpService {
     });
     if (errors.length) fail("INVALID_STATE", "The requested operation violates the Core invariants.");
     const changes = diffState(current.state, model.state);
+    return this.commitMutation({ context, mapId, changes, expected, commandId, intent, declared,
+      created, createdLinks, updated, deleted: Math.max(0, before - Object.keys(model.state.nodes).length) + deletedLinks });
+  }
+  private updateBatch(args: Args, context: Context, mapId: string, current: SavedMap, expected: string, commandId: string | undefined): Args {
+    fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", "updates"]);
+    if (!commandId) fail("INVALID_ARGUMENT", "An atomic batch needs a command_id for safe retry.");
+    if (args.target !== undefined && this.resolve(args.target, { mapId, doc: current }).ref.mapId !== mapId) {
+      fail("FOCUS_MAP_MISMATCH", "Focus the destination map before editing it.");
+    }
+    if (!Array.isArray(args.updates) || !args.updates.length || args.updates.length > MAX_BATCH) {
+      fail("BATCH_LIMIT", "Supply between 1 and 1000 node updates.");
+    }
+    const previous = new Map<string, TreeNode>(), revised = new Map<string, TreeNode>();
+    for (const raw of args.updates) {
+      const patch = object(raw);
+      fields(patch, ["target", ...CONTENT_FIELDS]);
+      const ref = this.resolve(patch.target, { mapId, doc: current }).ref;
+      if (ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "Every batch target must be in the focused map.");
+      if (previous.has(ref.nodeId)) fail("INVALID_ARGUMENT", "The batch contains the same node more than once.");
+      const before = current.state.nodes[ref.nodeId]!;
+      const after = { ...before };
+      this.patchContent(after, patch);
+      previous.set(ref.nodeId, before);
+      revised.set(ref.nodeId, after);
+    }
+    const changes = diffState({ nodes: Object.fromEntries(previous) }, { nodes: Object.fromEntries(revised) },
+      new Map([["nodes", new Set(previous.keys())]]));
+    const updated = changedContentNodes(changes).size;
+    return this.commitMutation({ context, mapId, changes, expected, commandId, intent: "set-attribute", updated, deleted: 0 });
+  }
+  private commitMutation(input: {
+    context: Context; mapId: string; changes: RecordChange[]; expected: string; commandId?: string; intent: string;
+    declared?: Array<{ rk: string; rev: number }>; created?: string[]; createdLinks?: string[]; updated: number; deleted: number;
+  }): Args {
+    const { context, mapId, changes, expected, commandId, intent, declared = [], created = [], createdLinks = [], updated, deleted } = input;
     if (changes.length === 0) return { ok: true, ...this.summary(context), changed: { created: 0, updated: 0, deleted: 0 }, created: [], created_truncated: false };
     const sentCommandId = commandId ?? randomUUID();
     const committed = commitMapCommand(this.options.dbPath(), mapId, {
@@ -921,18 +1188,19 @@ export class M3eMcpService {
     if (context.ownSeqs.size > READ_SET_LIMIT) context.ownSeqs.delete(context.ownSeqs.values().next().value!);
     const result = saved(this.options.dbPath(), mapId);
     context.baseline.set(mapId, result);
-    const changed = { created: created.length + createdLinks.length, updated, deleted: Math.max(0, before - Object.keys(result.state.nodes).length) + deletedLinks };
+    const changed = { created: created.length + createdLinks.length, updated, deleted };
     const createdRefs = [...created.slice(0, 100).map((id) => publicRef(refFor(mapId, result.state, id))), ...createdLinks.map((id) => this.linkRef(mapId, result.state, id))].slice(0, 100);
     const createdTruncated = created.length + createdLinks.length > 100;
+    const receipt = changed.created ? { target: mapUri(mapId), command_id: sentCommandId, offset: 0, total: changed.created } : undefined;
     try {
       this.reconcile(context, mapId, result, true);
       // The shared server broadcast reaches other participants; this path also supports embedded consumers.
       this.notifyMapChanged(mapId);
       this.options.onSaved?.(mapId, result.savedAt);
-      return { ok: true, ...this.summary(context), changed, created: createdRefs, created_truncated: createdTruncated };
+      return { ok: true, ...this.summary(context), changed, created: createdRefs, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
     } catch {
       // Commit succeeded; downstream delivery must never invite a duplicate mutation retry.
-      return { ok: true, committed: true, context_id: context.id, revision: revision(result), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created: createdRefs, created_truncated: createdTruncated, warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
+      return { ok: true, committed: true, context_id: context.id, revision: revision(result), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created: createdRefs, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}), warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
     }
   }
   private storeUpdate(context: Context, mapId: string, kind: string, args: Args, target: string, commandId: string | undefined): Args {
@@ -1037,23 +1305,95 @@ export class M3eMcpService {
     }
     const changed = {
       created: prior.changes.filter((change) => change.op === "create" && (change.kind === "node" || change.kind === "graph-link")).length,
-      updated: prior.changes.some((change) => change.op === "update") ? 1 : 0,
+      updated: (prior.intent === "set-attribute" ? changedContentNodes(prior.changes).size : 0) ||
+        (prior.changes.some(change => change.op === "update") ? 1 : 0),
       deleted: prior.changes.filter((change) => change.op === "delete" && (change.kind === "node" || change.kind === "graph-link")).length,
     };
     const created = refs.slice(0, 100);
     const createdTruncated = refs.length > 100;
+    const receipt = changed.created ? { target: mapUri(mapId), command_id: prior.commandId, offset: 0, total: changed.created } : undefined;
     try {
       this.reconcile(context, mapId, doc, true);
       this.notifyMapChanged(mapId);
       this.options.onSaved?.(mapId, prior.savedAt);
-      return { ok: true, replayed: true, ...this.summary(context), changed, created, created_truncated: createdTruncated };
+      return { ok: true, replayed: true, ...this.summary(context), changed, created, created_truncated: createdTruncated, ...(receipt ? { created_receipt: receipt } : {}) };
     } catch {
       return { ok: true, replayed: true, committed: true, context_id: context.id, revision: revision(doc), focus: publicRef(context.focus), requires_refocus: context.invalidated, event_cursor: context.cursor, changed, created, created_truncated: createdTruncated, warning: "The map was committed, but downstream notification failed. Read current state if a listener missed it." };
     }
   }
+  private createdQuery(args: Args): { mapId: string; commandId: string } {
+    fields(args, ["kind", "target", "command_id", "offset", "limit", "context_id", "minSeq"]);
+    const commandId = str(args.command_id, "command_id", 200);
+    const ref = this.resolve(args.target).ref;
+    return { mapId: ref.mapId, commandId };
+  }
+  private createdResult(mapId: string, command: StoredCommand | null, args: Args): Args {
+    if (!command) fail("TARGET_NOT_FOUND", "The creation receipt is unavailable.");
+    const offset = page(args), limit = page(args, "limit", 50, 100);
+    if (!limit) fail("INVALID_ARGUMENT", "limit must be positive.");
+    const all = command.changes.filter(change => change.op === "create" && (change.kind === "node" || change.kind === "graph-link"));
+    const result = readPage(all, offset, limit, change => {
+      const id = encodeURIComponent(change.key[0]!);
+      const kind = change.kind === "graph-link" ? "link" : change.after?.nodeType === "folder" ? "scope" : "node";
+      const uri = `${mapUri(mapId)}/${kind}s/${id}`;
+      const label = change.kind === "graph-link" ? change.after?.label : change.after?.text;
+      return { uri, kind, name: typeof label === "string" ? label.slice(0, 240) : kind };
+    });
+    return { ok: true, items: result.items, total: all.length, offset, next_offset: result.next, command_id: command.commandId, commit_seq: command.seq };
+  }
   private linkRef(mapId: string, state: AppState, linkId: string): { uri: string; name: string; kind: string } {
     const link = state.links![linkId]!;
     return { uri: linkUri(mapId, linkId), name: (link.label || `${name(state.nodes[link.sourceNodeId]!)} → ${name(state.nodes[link.targetNodeId]!)}`).slice(0, 240), kind: "link" };
+  }
+  private patchLink(link: Pick<GraphLink, "label" | "relationType" | "direction">, input: Args): void {
+    if (input.label === null) delete link.label;
+    else if (input.label !== undefined) link.label = str(input.label, "label", 4000);
+    if (input.relation_type === null) delete link.relationType;
+    else if (input.relation_type !== undefined) {
+      const type = str(input.relation_type, "relation_type", 200);
+      if (!hasNamePrefix(type)) fail("INVALID_ARGUMENT", `relation_type needs a prefix, such as misc:${type} or m3e: for a built-in one.`);
+      link.relationType = type;
+    }
+    if (input.direction !== undefined) {
+      const direction = str(input.direction, "direction", 20);
+      if (!LINK_DIRECTIONS.includes(direction)) fail("INVALID_ARGUMENT", "direction must be none, forward, backward or both.");
+      link.direction = direction as GraphLink["direction"];
+    }
+  }
+  private patchContent(node: TreeNode, input: Args): void {
+    if (!CONTENT_FIELDS.some(field => input[field] !== undefined)) fail("INVALID_ARGUMENT", "Supply at least one content, Style or parent edge property.");
+    if (input.text !== undefined) {
+      const text = str(input.text, "text");
+      if (node.nodeType === "alias") {
+        node.aliasLabel = text.trim();
+        if (!node.isBroken) node.text = node.aliasLabel;
+      } else node.text = text;
+    }
+    if (input.attributes !== undefined) this.patchAttributes(node, input.attributes);
+    if (input.certainty !== undefined) setCertainty(node, input.certainty);
+    if (input.edge_label !== undefined) {
+      if (!node.parentId) fail("INVALID_TARGET", "The root node has no parent edge.");
+      const label = input.edge_label === null ? null : str(input.edge_label, "edge_label", 4000);
+      this.patchAttributes(node, { [EDGE_LABEL_ATTRIBUTE]: label });
+    }
+    if (input.style === undefined) return;
+    if (input.attributes && Object.prototype.hasOwnProperty.call(input.attributes, "m3e:style")) fail("INVALID_ARGUMENT", "Supply the Style patch once.");
+    const patch = object(input.style);
+    const existing = node.attributes?.["m3e:style"];
+    let style: Args = {};
+    if (existing !== undefined) {
+      try { style = object(JSON.parse(existing)); }
+      catch { fail("INVALID_STATE", "The existing node Style is invalid."); }
+    }
+    fields(patch, ["fill", "border", "text", "urgency", "importance", "status"]);
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete style[key];
+      else if (key === "urgency" || key === "importance") {
+        if (!Number.isInteger(value) || Number(value) < 0 || Number(value) > 3) fail("INVALID_ARGUMENT", `${key} must be an integer from 0 to 3.`);
+        style[key] = value;
+      } else style[key] = str(value, key, 250);
+    }
+    this.patchAttributes(node, { "m3e:style": Object.keys(style).length ? JSON.stringify(style) : null });
   }
   private patchAttributes(node: TreeNode, input: unknown): void {
     const patch = object(input);

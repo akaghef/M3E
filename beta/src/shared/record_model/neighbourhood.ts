@@ -16,6 +16,7 @@ import type {
   SnapshotRecord,
 } from "./types";
 import { recordKeyParts } from "./types";
+import { FORBIDDEN_RELATION_TYPES, scopeConstraintError, type ConstraintRelation } from "../scope_constraints";
 
 export interface NeighbourOp {
   op: "put" | "delete";
@@ -111,6 +112,64 @@ export class NeighbourhoodIndex {
     return () => {
       for (let i = undos.length - 1; i >= 0; i -= 1) undos[i]();
     };
+  }
+
+  checkScopeConstraints(lookup: Lookup, ops: readonly NeighbourOp[], before: Lookup): string | undefined {
+    const declarations = new Set<string>();
+    const moved = new Set<string>();
+    const relations: ConstraintRelation[] = [];
+    for (const op of ops) {
+      if (op.op !== "put" || !op.record) continue;
+      const next = op.record, prior = before(op.rk);
+      if (next.kind === "node" && next.attributes?.[FORBIDDEN_RELATION_TYPES] !==
+        (prior?.kind === "node" ? prior.attributes?.[FORBIDDEN_RELATION_TYPES] : undefined)) declarations.add(next.id);
+      if (isEdge(next) && (!isEdge(prior) || next.source !== prior.source || next.scopeId !== prior.scopeId || next.target !== prior.target)) {
+        moved.add(next.target);
+      } else if (next.kind === "connection" && next.type === "graphlink" &&
+        (prior?.kind !== "connection" || prior.type !== "graphlink" || next.relationType !== prior.relationType ||
+          next.source !== prior.source || next.target !== prior.target)) {
+        relations.push({ source: next.source, target: next.target, type: next.relationType });
+      }
+    }
+    if (!declarations.size && !moved.size && !relations.length) return undefined;
+    return scopeConstraintError({
+      node(id) {
+        const record = lookup(`node|${id}`);
+        return record?.kind === "node" ? { text: record.text, rule: record.attributes?.[FORBIDDEN_RELATION_TYPES] } : undefined;
+      },
+      incoming: id => {
+        for (const rk of this.incoming.get(id) ?? []) {
+          const record = lookup(rk);
+          if (isEdge(record) && record.scopeId) return { parent: record.source, scope: record.scopeId };
+        }
+        return undefined;
+      },
+      scopeRoot: id => {
+        for (const rk of this.scopesByRoot.get(id) ?? []) {
+          const record = lookup(rk);
+          if (record?.kind === "scope") return record.id;
+        }
+        return undefined;
+      },
+      children: id => {
+        const children: string[] = [];
+        for (const rk of this.outgoing.get(id) ?? []) {
+          const record = lookup(rk);
+          if (isEdge(record)) children.push(record.target);
+        }
+        return children;
+      },
+      relations: id => {
+        const incident: ConstraintRelation[] = [];
+        for (const rk of this.byEndpoint.get(id) ?? []) {
+          const record = lookup(rk);
+          if (record?.kind === "connection" && record.type === "graphlink") {
+            incident.push({ source: record.source, target: record.target, type: record.relationType });
+          }
+        }
+        return incident;
+      },
+    }, { declarations, moved, relations });
   }
 
   /**

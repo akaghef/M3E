@@ -28,6 +28,9 @@ sourceは既存Flash契約の `topic/text` + `text`、`url/audio/video` + `url`�
 `succeeded` は生成完了だけでなく、M3Eへの保存完了を意味する。
 `result.scope` は作成したscopeのURI/name、`node_count` は生成木のノード数。
 
+主素材の URL と、主素材・追加添付の PDF は、Flash gateway が取得・抽出した本文を生成へ渡す。URL は公開 HTTP(S) に限定し、完全な HTTP 応答から解釈可能な本文を抽出する。PDF は全ページから文字を抽出する。画像だけの PDF ページは OCR 済みの PDF またはテキストで再提出できる。Drive の共有・ログイン画面から本文を取得できない場合は、アクセスできる直接ダウンロード先または元ファイルを使う。
+取得できない資料は `source_unavailable`、本文を読み取れない資料や上限超過は `source_incomplete` として生成前に停止する。Beta は成功応答の `input_verification` も確かめる。検証の欠落・不整合は `source_verification_required` とし、構造取得・scope 作成・取り込み再開を拒否する。
+
 ## 再試行と復旧
 
 同じ `request_id` と同じ入力・targetは同じジョブを返す。異なる内容へのキー再利用は拒否する。
@@ -50,7 +53,7 @@ Map Managerの `m3e_create(kind=import_structure)` は明示的なscope取り込
 parent edgeのラベルは子ノードの `attributes["m3e:edge-label"]`、出典は既存の属性として渡す。
 ラベルをrelation edgeへ変換せず、本文・兄弟順序・scope境界も保持する。
 不正な属性が一つでもあれば部分保存しない。rootの重複防止マーカーは入力属性では上書きできない。
-生成内容の数学的正しさや参照の完全性は、このAPIの成功条件には含まれない。
+資料の取得・抽出と保存結果の一致が検証対象。生成内容の数学的正しさや参照の意味上の網羅性は評価対象外。
 
 単体試験は診断用providerと実Core・一時SQLiteで失敗時保持、指定親、scope化、再送、commit後再開を検査する。
 実gateway→通常Beta→指定親の受け入れ結果は、個別の運用監査記録に残す。

@@ -12,9 +12,9 @@ for (const key of ["M3E_SYNC_REMOTE", "M3E_NEO4J_BOLT", "M3E_NEO4J_USER", "M3E_N
 }
 process.env.M3E_FORBID_LIVE_DATA = "1";
 
-test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+test.use({ viewport: { width: 1920, height: 1000 }, launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
-async function exercise(page, baseUrl) {
+async function exercise(page, baseUrl, hasAttribution = false) {
   const Model = require("../../dist/node/rapid_mvp.js").RapidMvpModel;
   const fixture = structuredClone(require("../fixtures/shortcut_test.json"));
   fixture.state.nodes["child-a"].nodeType = "folder";
@@ -45,6 +45,16 @@ async function exercise(page, baseUrl) {
   });
   await expect(page.locator("text").filter({ hasText: "Imported heading" }).first()).toBeVisible();
   await expect(page.locator("text").filter({ hasText: "Imported child" }).first()).toBeVisible();
+  if (hasAttribution) {
+    await page.keyboard.press("-");
+    await page.keyboard.press("-");
+    const id = await page.locator("text").filter({ hasText: "Imported heading" }).first().getAttribute("data-node-id");
+    await page.locator(`rect.node-hit[data-node-id="${id}"]`).click({ timeout: 4000 });
+    const attribution = page.getByTestId("node-attribution");
+    await expect(attribution.getByText(/AI agent ·/)).toHaveCount(2);
+    await expect(attribution).not.toContainText(/acct_|n_[0-9]/);
+    await page.locator('rect.root-box[data-node-id="child-a"]').click({ timeout: 4000 });
+  }
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   expect(new URL(page.url()).searchParams.get("partial")).toBe("1");
   expect(await page.evaluate(() => window.__iaStay === true)).toBe(true);
@@ -56,7 +66,6 @@ async function exercise(page, baseUrl) {
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   await expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id", "child-a");
   expect(await page.evaluate(() => window.__iaStay === true)).toBe(true);
-  await call("m3e_context", { action: "leave", context_id: context.context_id });
 
   await surfaceAction(page, "view", "lane-surface", "lane-direction", "lane-direction-right");
   await ready(page);
@@ -65,6 +74,15 @@ async function exercise(page, baseUrl) {
   await expect(page.locator(".lane-title").filter({ hasText: "Grandchild A2" })).toBeVisible();
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   expect(await page.evaluate(() => window.__iaStay === true)).toBe(true);
+
+  const scope = `m3e://maps/${mapId}/scopes/child-a`;
+  await call("m3e_update", { kind: "surface", context_id: context.context_id, target: scope, surface_view: "tree" });
+  await call("m3e_update", { kind: "surface", context_id: context.context_id, target: scope, surface_view: "lane" });
+  await page.reload();
+  await ready(page);
+  await expect(page.locator("html")).toHaveAttribute("data-surface-view-mode", "lane");
+  await expect(page.locator(".lane-title").filter({ hasText: "Grandchild A1" })).toBeVisible();
+  await call("m3e_context", { action: "leave", context_id: context.context_id });
 }
 
 test.describe("sqlite", () => {
@@ -146,6 +164,6 @@ test.describe("record store", () => {
     if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
   });
   test("open scope view follows MCP import and subtree delete, then Surface PN reaches Lane", async ({ page }) => {
-    await exercise(page, baseUrl);
+    await exercise(page, baseUrl, true);
   });
 });

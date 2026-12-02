@@ -8,6 +8,7 @@ import os from "os";
 import path from "path";
 import Database from "better-sqlite3";
 import type { AppState, SavedMap } from "../shared/types";
+import { sqliteScopeConstraint } from "./sqlite_scope_constraints";
 import { applyChanges, type FieldConflict, type MapCommand, type RecordChange } from "../shared/map_changes";
 import { RapidMvpModel } from "./rapid_mvp";
 import { activeRecordStore } from "./record_store/active";
@@ -29,6 +30,7 @@ export interface CommitFailure {
   code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "ENGINE_BEHIND";
   conflicts: FieldConflict[];
   current: { savedAt: string; state: object } | null;
+  message?: string;
 }
 
 export type CommitResult = CommitSuccess | CommitFailure;
@@ -156,7 +158,7 @@ function commitWithIssuer(store: RecordWorkspaceStore, mapId: string, command: M
     : result.code === "CONFLICT" ? "CONFLICT"
     : result.code === "INVALID_STATE" ? "INVALID_STATE"
     : "INVALID_COMMAND";
-  return { ok: false, code, conflicts: result.conflicts, current: result.current };
+  return { ok: false, code, conflicts: result.conflicts, current: result.current, message: result.message };
 }
 
 function commandShape(command: MapCommand): string | null {
@@ -213,6 +215,8 @@ export function commitMapCommand(dbPath: string, mapId: string, command: MapComm
       try { applied = applyChanges(currentState, command.changes); }
       catch { return invalid("INVALID_COMMAND", current); }
       if (!applied.ok) return invalid("CONFLICT", current, applied.conflicts);
+      const constraint = sqliteScopeConstraint(applied.state as AppState, currentState as AppState, command.changes);
+      if (constraint) return { ...invalid("INVALID_STATE", current), message: constraint };
 
       try {
         const model = RapidMvpModel.fromJSON(applied.state as AppState);
