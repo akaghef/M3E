@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## 4. Context projection
 
-ここでいう **context projection** は task 固有の一時表現であり、Glossary の無修飾な `射影（Deep → Rapid）` とは別概念である。
+ここでいう **context projection** は task 固有の一時表現であり、Glossary の無修飾な `射影（Deep → Rapid）` とは別概念である。MCP で木を読むときの既定形式と形式指定は [Mindmap Format](../03_Spec/Mindmap_Format.md) に従う。本節の Mermaid と TOON の組み合わせは task 固有の context bundle の構成を定める。
 
 ### 4.1 Mermaid
 

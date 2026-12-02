@@ -38,12 +38,12 @@ Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scop
 
 稼働中のObsidian連携が保存を所有するMapへのMCP書込は `WRITE_UNAVAILABLE` で停止する。SQLiteとVaultをまたぐ原子的保存は未対応であり、既存ViewerのVault保存経路は変更しない。
 
-状態取得はNode、relation edge、Scope付属データごとにページを持つ。`next_offset`、`next_link_offset`、`next_payload_offset` を各offsetへ渡して続きを取得する。単独の長文・大きな付属値には明示的な切詰め表示があり、その値の全文分割取得は未対応。省略を完全取得と解釈しない。
+形式と探索の引数は [Mindmap Format](../03_Spec/Mindmap_Format.md) を参照。JSON の状態取得はNode、relation edge、Scope付属データごとにページを持つ。`next_offset`、`next_link_offset`、`next_payload_offset` を各offsetへ渡して続きを取得する。単独の長文・大きな付属値には明示的な切詰め表示があり、その値の全文分割取得は未対応。省略を完全取得と解釈しない。
 
 ## クライアント別の確認
 
 CodexではSkillとM3E専用AGENTS.mdがない新規SessionでTool発見、操作、通知、書込拒否を確認する。ChatGPT DesktopではMap / Scopeのメンション検索・選択・Resource参照から実書込まで確認する。どちらかの診断試験をもう一方の実機受入として扱わない。
 
-メンション検索はアプリ専用Toolであり、六つのモデル向けToolと区別する。[OpenAI MCP拡張](https://developers.openai.com/plugins/build/extensions)および[Composer Mentions仕様](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#composer-at-mentions)を利用する。MCPのプロトコル世代によって購読方式が異なるため、導入済みクライアントと互換性のあるSDK・Capabilityを選ぶ。
+メンション検索はアプリ専用Toolであり、モデルから直接使うToolと区別する。[OpenAI MCP拡張](https://developers.openai.com/plugins/build/extensions)および[Composer Mentions仕様](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#composer-at-mentions)を利用する。MCPのプロトコル世代によって購読方式が異なるため、導入済みクライアントと互換性のあるSDK・Capabilityを選ぶ。
 
 完了条件と実際の確認結果は[α1タスク](../tasks/mcp-alpha1.md)に記録する。

@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 641
+- Indexed files: 642
 
 ## Reading Routes
 
@@ -58,7 +58,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/data_import_export.md](<./03_Spec/data_import_export.md>) | Markdown | Data & Import/Export 設計ドキュメント | 最終更新: 2026-04-09 |
 | [03_Spec/Data_Model.md](<./03_Spec/Data_Model.md>) | Markdown | Data Model | この文書は、M3E の実体モデルに関する不変条件を定義する。 |
 | [03_Spec/Data_Runtime_Layout.md](<./03_Spec/Data_Runtime_Layout.md>) | Markdown | Data Runtime Layout | 永続データ実体。`data.sqlite` だけでなく backup, audit, cloud-sync, conflict-backups を含むフォルダ単位 |
-| [03_Spec/Database_Spec.md](<./03_Spec/Database_Spec.md>) | Markdown | DB 仕様書 | 最終更新: 2026-11-18 |
+| [03_Spec/Database_Spec.md](<./03_Spec/Database_Spec.md>) | Markdown | DB 仕様書 | 最終更新: 2026-11-27（Neo4j の永続・確定・問い合わせと、journal・snapshot の役割） |
 | [03_Spec/Federated_Semantic_Source.md](<./03_Spec/Federated_Semantic_Source.md>) | Markdown | Federated Semantic Source | 最終更新: 2026-07-19 |
 | [03_Spec/Flash_Generation_API.md](<./03_Spec/Flash_Generation_API.md>) | Markdown | Flash 生成とスコープ追加 API | 外部エージェントは、通常 Beta のローカル API に生成入力と配置先を渡す。 |
 | [03_Spec/home_scope_navigator.md](<./03_Spec/home_scope_navigator.md>) | Markdown | Home Screen / Scope Navigator -- Design Document | Date: 2025-04-09 |
@@ -70,6 +70,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/local_file_integration.md](<./03_Spec/local_file_integration.md>) | Markdown | ローカルファイル連携設計 | 最終更新: 2026-04-15 |
 | [03_Spec/map_layout_modes.md](<./03_Spec/map_layout_modes.md>) | Markdown | Map Layout Modes 設計ドキュメント | > **Status**: Draft (Surface View 正本更新済み、コード移行は別タスク) |
 | [03_Spec/Map_Structure_Index.md](<./03_Spec/Map_Structure_Index.md>) | Markdown | Map Structure Index | このファイルは索引のみ。canonical rule の本文を重複させない。 |
+| [03_Spec/Mindmap_Format.md](<./03_Spec/Mindmap_Format.md>) | Markdown | Mindmap Format | Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope を目的に合った形式で出力する仕様である。M3E の読み取り結果を LLM に渡す既定の形式は MF-T（TOON）。成果物... |
 | [03_Spec/Model_State_And_Schema_V2.md](<./03_Spec/Model_State_And_Schema_V2.md>) | Markdown | Model State 分離と Schema v2 仕様 | 本仕様は以下を明確化する。 |
 | [03_Spec/Node_Path_Notation.md](<./03_Spec/Node_Path_Notation.md>) | Markdown | Node Path Notation | M3E マップ上のノードを、会話・ログ・スキル指示・Map Manager 指示で指し示すための公式表記法。 |
 | [03_Spec/Obsidian_Vault_Integration.md](<./03_Spec/Obsidian_Vault_Integration.md>) | Markdown | Obsidian Vault 連携仕様（Import / Export / Live Mode） | 最終更新: 2026-04-15 |
@@ -158,7 +159,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md](<./09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md>) | Markdown | ADR_011: Agent Orrery を M3E の map として実装する | ADR_009 は凝集先（M3E）・Disperse 解釈・out-of-process plugin・projection を決めたが、 |
 | [09_Decisions/ADR_012_Radial_Surface_View_Restoration.md](<./09_Decisions/ADR_012_Radial_Surface_View_Restoration.md>) | Markdown | ADR_012: Radial Surface View を復活させ、Disperse と力学配置を共有する | ADR_010 は、当時の実装が canon の角度系（`clockwise / counterclockwise / balanced`）を |
 | [09_Decisions/ADR_013_Lane_Surface_View.md](<./09_Decisions/ADR_013_Lane_Surface_View.md>) | Markdown | ADR_013: Lane Surface View を追加し System と区別する | 層状の図式は、root node の直下の子 node を並列に見せ、その下の孫 node 間の関係を読む。root node は必ずしも scope ではない。この投影はレーンに整列できないフローチャート様の構造を扱う System... |
-| [09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md](<./09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md>) | Markdown | ADR 014: Neo4j による永続と journal による端末間の交換 | Proposed |
+| [09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md](<./09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md>) | Markdown | ADR 014: Neo4j による永続と journal による端末間の交換 | Accepted（2026-11-19 改訂: freeze v1） |
 | [09_Decisions/README.md](<./09_Decisions/README.md>) | Markdown | 09_Decisions/ | **役割**: Architecture Decision Record (ADR)。**なぜそう決めたか**の歴史記録。 |
 
 ### _generated - generated projections
