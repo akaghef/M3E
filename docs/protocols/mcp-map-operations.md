@@ -44,6 +44,8 @@ Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scop
 
 `m3e_update(kind="batch_content")` は複数 node の本文・属性・Style・parent edge ラベルの変更を単一 Command で確定する。`command_id` を指定し、再送時は同じ識別子を使う。`kind="surface"` は Scope の優先 Surface View を保存する。`kind="scope_constraint"` は指定親の配下に対する relation edge 種別の制約を設定する。
 
+`m3e_update(kind="batch_move")` は、`targets` に指定した同一 Map の既存 node（1〜1,000件）を、`target` で指定した共通の親の末尾へ入力順で移す。移動先ごとに一度呼び出し、各呼び出しを単一の reparent Command として確定する。いずれかの対象が無効なら全件を拒否する。`outside_scope` は全対象に適用される。操作ごとに新しい `command_id` を指定し、同じ操作の再送では同じ識別子を使う。
+
 `m3e_context(action="enter")` で有効期限を、`m3e_get(kind="state", include_journal_position=true)` で確定済みのジャーナル位置を取得できる。`m3e_get(kind="changes", after=...)` または `enter` の `after` に最後に確認した位置を渡す。履歴が一致しない場合や差分が範囲内に収まらない場合は、応答の案内に従って継続または初期状態を取得する。Scope の付属データの `linear_note` は linear-text のワイヤー名。
 
 `m3e_cypher` は有効な Neo4j workspace に対する読み取り専用 Tool。引数は `query`、`params`、任意の `minSeq` と `format`。既定は TOON、`format: "json"` では列名と行を構造化して返す。結果には確定順序の `seq` と、サーバーの制限で切り詰めがあったかを含める。

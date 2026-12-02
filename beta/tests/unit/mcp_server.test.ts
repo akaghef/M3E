@@ -132,6 +132,21 @@ describe('M3E MCP SDK protocol adapter', () => {
     expect(fixture.calls).toHaveLength(1);
   });
 
+  it('exposes and forwards one batch_move call with a shared parent', async () => {
+    const fixture = await backend();
+    const client = await connected(fixture.apiUrl);
+    const { tools } = await client.listTools();
+    expect(tools.find(tool => tool.name === 'm3e_update')?.description).toContain('batch_move');
+    const entered = await client.callTool({ name: 'm3e_context', arguments: { action: 'enter', target: scope.uri } });
+    const args = {
+      kind: 'batch_move', context_id: entered.structuredContent?.context_id, target: scope.uri,
+      targets: [node.uri, `${map.uri}/nodes/dolphin`], command_id: 'move-one-group',
+    };
+    const result = await client.callTool({ name: 'm3e_update', arguments: args });
+    expect(result.isError).not.toBe(true);
+    expect(fixture.calls.filter(call => call.name === 'm3e_update')).toEqual([{ name: 'm3e_update', arguments: args }]);
+  });
+
   it('returns only human-labeled map/scope links for mention search with machine URIs', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
     const result = await client.callTool({ name: 'mentions_search', arguments: { query: 'biology' } });

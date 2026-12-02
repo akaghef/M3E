@@ -12,6 +12,7 @@ import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand, readCommittedCommand, type StoredCommand } from "./map_commit";
 import { storedCommandFromLine } from "./record_store/legacy_api";
 import { diffState, type RecordChange } from "../shared/map_changes";
+import { assignOrderKeys, isOrderKey, keysBetween } from "../shared/record_model/order_key";
 import { activeRecordStore } from "./record_store/active";
 import type { NodeChoice } from "./record_store/bands";
 import { applyDelete, type DeleteOperation } from "./record_store/operations";
@@ -127,6 +128,10 @@ function changedContentNodes(changes: readonly RecordChange[]): Set<string> {
     if (change.kind === "attribute" && change.key[0] === "node") nodes.add(change.key[1]);
   }
   return nodes;
+}
+function reparentedNodes(changes: readonly RecordChange[]): Set<string> {
+  return new Set(changes.filter(change => change.kind === "edge" ||
+    (change.kind === "node" && change.op === "update")).map(change => change.key[0]));
 }
 function str(value: unknown, label: string, max = MAX_TEXT): string {
   if (typeof value !== "string" || !value.trim() || value.length > max) fail("INVALID_ARGUMENT", `${label} must be nonempty text within ${max} characters.`);
@@ -887,7 +892,7 @@ export class M3eMcpService {
     return JSON.stringify([this.options.dbPath(), activeRecordStore()?.syncIdentity()]);
   }
   private mutate(tool: string, args: Args, context: Context): Args {
-    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
+    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
     fields(args, allowed);
     if (context.invalidated || !context.focus) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const mapId = context.focus.mapId;
@@ -908,6 +913,9 @@ export class M3eMcpService {
     if (blocked) fail("WRITE_UNAVAILABLE", blocked);
     if (tool === "m3e_update" && args.kind === "batch_content") {
       return this.updateBatch(args, context, mapId, current, expected, commandId);
+    }
+    if (tool === "m3e_update" && args.kind === "batch_move") {
+      return this.moveBatch(args, context, mapId, current, expected, commandId);
     }
     const model = rawModel(current.state);
     const created: string[] = [];
@@ -1161,6 +1169,66 @@ export class M3eMcpService {
     const updated = changedContentNodes(changes).size;
     return this.commitMutation({ context, mapId, changes, expected, commandId, intent: "set-attribute", updated, deleted: 0 });
   }
+  private moveBatch(args: Args, context: Context, mapId: string, current: SavedMap, expected: string, commandId: string | undefined): Args {
+    fields(args, ["kind", "context_id", "target", "targets", "outside_scope", "expected_revision", "command_id"]);
+    if (!commandId) fail("INVALID_ARGUMENT", "An atomic batch needs a command_id for safe retry.");
+    if (!Array.isArray(args.targets) || !args.targets.length || args.targets.length > MAX_BATCH) {
+      fail("BATCH_LIMIT", "Supply between 1 and 1000 nodes to move.");
+    }
+    if (args.outside_scope !== undefined && typeof args.outside_scope !== "boolean") {
+      fail("INVALID_ARGUMENT", "outside_scope must be true or false.");
+    }
+    const { nodes, rootId } = current.state;
+    const existing = { mapId, doc: current };
+    const destination = this.resolve(args.target, existing).ref;
+    if (destination.mapId !== mapId) fail("CROSS_MAP_MOVE", "Cross-map moves are not supported.");
+    const parent = nodes[destination.nodeId]!;
+    if (parent.nodeType === "alias") fail("INVALID_OPERATION", "Alias nodes cannot own children.");
+    if (args.outside_scope === true && (parent.id === rootId || parent.nodeType !== "folder")) {
+      fail("INVALID_OPERATION", "Only a child of a scope below the map root can stay outside that scope.");
+    }
+    const forbidden = new Set([parent.id, ...destination.ancestors]);
+    const selected = new Set<string>();
+    for (const target of args.targets) {
+      const ref = this.resolve(target, existing).ref;
+      if (ref.mapId !== mapId) fail("CROSS_MAP_MOVE", "Cross-map moves are not supported.");
+      if (ref.nodeId === rootId || forbidden.has(ref.nodeId)) {
+        fail("INVALID_OPERATION", "The root cannot be moved, and a node cannot be moved under itself or its descendant.");
+      }
+      if (selected.has(ref.nodeId)) fail("INVALID_ARGUMENT", "The batch contains the same node more than once.");
+      selected.add(ref.nodeId);
+    }
+
+    // Legacy snapshots may omit order keys. Recover those only for the siblings that need them.
+    const legacyOrders = new Map<string, string>();
+    const orderOf = (id: string): string => {
+      const node = nodes[id]!;
+      if (isOrderKey(node.edgeOrder)) return node.edgeOrder;
+      if (!legacyOrders.has(id)) {
+        const siblings = nodes[node.parentId!]!.children;
+        const keys = assignOrderKeys(siblings.map(sibling => nodes[sibling]!.edgeOrder));
+        siblings.forEach((sibling, i) => legacyOrders.set(sibling, keys[i]!));
+      }
+      return legacyOrders.get(id)!;
+    };
+    let end = parent.children.length;
+    while (end > 0 && selected.has(parent.children[end - 1]!)) end--;
+    const keys = keysBetween(end > 0 ? orderOf(parent.children[end - 1]!) : undefined, undefined, selected.size);
+    const previous = new Map<string, TreeNode>(), revised = new Map<string, TreeNode>();
+    let i = 0;
+    for (const id of selected) {
+      const before = { ...nodes[id]!, edgeOrder: orderOf(id) };
+      const after = { ...before, parentId: parent.id, edgeOrder: keys[i++]! };
+      if (args.outside_scope === true) after.edgeOutsideScope = true;
+      else delete after.edgeOutsideScope;
+      previous.set(id, before);
+      revised.set(id, after);
+    }
+    const changes = diffState({ nodes: Object.fromEntries(previous) }, { nodes: Object.fromEntries(revised) },
+      new Map([["$edges", selected]]));
+    return this.commitMutation({ context, mapId, changes, expected, commandId, intent: "reparent",
+      updated: reparentedNodes(changes).size, deleted: 0 });
+  }
   private commitMutation(input: {
     context: Context; mapId: string; changes: RecordChange[]; expected: string; commandId?: string; intent: string;
     declared?: Array<{ rk: string; rev: number }>; created?: string[]; createdLinks?: string[]; updated: number; deleted: number;
@@ -1305,7 +1373,8 @@ export class M3eMcpService {
     }
     const changed = {
       created: prior.changes.filter((change) => change.op === "create" && (change.kind === "node" || change.kind === "graph-link")).length,
-      updated: (prior.intent === "set-attribute" ? changedContentNodes(prior.changes).size : 0) ||
+      updated: (prior.intent === "reparent" ? reparentedNodes(prior.changes).size :
+        prior.intent === "set-attribute" ? changedContentNodes(prior.changes).size : 0) ||
         (prior.changes.some(change => change.op === "update") ? 1 : 0),
       deleted: prior.changes.filter((change) => change.op === "delete" && (change.kind === "node" || change.kind === "graph-link")).length,
     };

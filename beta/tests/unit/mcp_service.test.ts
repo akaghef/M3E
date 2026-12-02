@@ -177,6 +177,41 @@ describe("M3E MCP semantic service", () => {
     expect(saved().state).toEqual(state);
   });
 
+  test("47 existing nodes are moved to eight parents with eight atomic Commands", () => {
+    const root = model.state.rootId;
+    const groups = [1, 6, 7, 9, 7, 5, 4, 8].map((size, index) => ({
+      parent: model.addNode(root, `Region ${index}`),
+      targets: Array.from({ length: size }, (_, i) => model.addNode(root, `Prefecture ${index}-${i}`)),
+    }));
+    const { parent, targets } = groups[1]!;
+    const child = model.addNode(targets[0]!, "Existing child");
+    const existing = model.addNode(parent, "Existing destination child");
+    model.state.nodes[targets[0]!]!.attributes = { "misc:verified": "yes" };
+    model.saveToSqlite(dbPath, mapId);
+    const ctx = enter();
+    const move = (target: string, sources: string[], command_id: string) => service.call("m3e_update", {
+      kind: "batch_move", context_id: ctx.context_id, target: nodeUri(target), targets: sources.map(nodeUri), command_id,
+    });
+    for (const [destination, sources] of [[child, [targets[1]!, targets[0]!]], [parent, [targets[0]!, targets[0]!]]] as const) {
+      expect(move(destination, sources, "rejected-move").ok).toBe(false);
+      expect(saved().state.nodes[targets[1]!]!.parentId).toBe(root);
+    }
+    expect(onSaved).not.toHaveBeenCalled();
+    groups.forEach(({ parent, targets }, i) => {
+      expect(move(parent, targets, `region-${i}`)).toMatchObject({ ok: true, changed: { created: 0, updated: targets.length, deleted: 0 } });
+    });
+    expect(onSaved).toHaveBeenCalledTimes(8);
+    const result = saved().state;
+    expect(result.nodes[root]!.children).toEqual(groups.map(group => group.parent));
+    for (const group of groups) {
+      expect(result.nodes[group.parent]!.children).toEqual(group.parent === parent ? [existing, ...group.targets] : group.targets);
+      expect(group.targets.map(id => result.nodes[id]!.parentId)).toEqual(group.targets.map(() => group.parent));
+    }
+    expect(result.nodes[targets[0]!]).toMatchObject({ children: [child], attributes: { "misc:verified": "yes" } });
+    expect(move(parent, targets, "region-1")).toMatchObject({ ok: true, replayed: true, changed: { updated: targets.length } });
+    expect(saved().state).toEqual(result);
+  });
+
   test("MF-H creation keeps attributes and exposes every reference through a stable creation receipt", () => {
     const context = enter();
     const mfh = Array.from({ length: 105 }, (_, i) => `# Heading ${i}\nattributes: {"misc:index":"${i}"}`).join("\n");
