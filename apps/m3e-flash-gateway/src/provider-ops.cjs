@@ -63,6 +63,10 @@ module.exports = async function operation(ses, action, body) {
     }
     return { upstream_status: 200, data: { success: true, data: { fileId: d.fileId || fileId, hasCache: !!d.hasCache } } };
   }
+  if (action === 'delete') {
+    if (!validId(body.fileId)) throw new Error('invalid_delete');
+    return request('/api/v1/user-files', { method: 'DELETE', data: { fileIds: [body.fileId] } });
+  }
   if (action === 'save') {
     if (!validId(body.fileId) || !Array.isArray(body.content) || !body.metadata) throw new Error('invalid_save');
     const form = new FormData();

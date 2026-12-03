@@ -28,10 +28,11 @@ export function validateInput(input) {
   if(total>MAX_BYTES) throw new Error('file_size_limit');
   if((input.attachments||[]).some(f=>['audio','video'].includes(f.type))) throw new Error('media_must_be_primary_source');
   if(['audio','video'].includes(s.type) && input.attachments?.length) throw new Error('media_does_not_accept_attachments');
-  return {source:s,...input.attachments?.length?{attachments:input.attachments}:{},language:input.language||'ja',model:input.model==='powerful'?'powerful':'instant',instruction:typeof input.instruction==='string'?input.instruction:'', title:typeof input.title==='string'?input.title:''};
+  if(input.provider_copy!==undefined&&!['keep','delete'].includes(input.provider_copy)) throw new Error('invalid_provider_copy');
+  return {source:s,...input.attachments?.length?{attachments:input.attachments}:{},language:input.language||'ja',model:input.model==='powerful'?'powerful':'instant',instruction:typeof input.instruction==='string'?input.instruction:'', title:typeof input.title==='string'?input.title:'',...input.provider_copy==='delete'?{provider_copy:'delete'}:{}};
 }
 export function publicJob(j) {
-  return {job_id:j.id,state:terminal.has(j.phase)?j.phase:'processing',stage:j.phase,created_at:new Date(j.created_at).toISOString(),deadline_at:new Date(j.deadline).toISOString(),failure_class:j.failure_class||null,...j.input_verification?{input_verification:j.input_verification}:{},...j.diagnostic?{diagnostic:j.diagnostic}:{},...j.phase==='succeeded'?{title:j.result_title,node_count:j.node_count,map_url:`https://mapify.so/ja/app/${j.saved_file_id}`}:{}};
+  return {job_id:j.id,state:terminal.has(j.phase)?j.phase:'processing',stage:j.phase,created_at:new Date(j.created_at).toISOString(),deadline_at:new Date(j.deadline).toISOString(),failure_class:j.failure_class||null,...j.input_verification?{input_verification:j.input_verification}:{},...j.diagnostic?{diagnostic:j.diagnostic}:{},...j.phase==='succeeded'?{title:j.result_title,node_count:j.node_count,...j.provider_copy==='deleted'?{}:{map_url:`https://mapify.so/ja/app/${j.saved_file_id}`},...j.provider_copy?{provider_copy:j.provider_copy}:{}}:{}};
 }
 const needsTextVerification = source => source.type === 'url' || (source.type === 'document' && Boolean(source.url)) || isPdfInput(source);
 const needsVerification = input => [input.source, ...(input.attachments ?? [])].some(needsTextVerification);
@@ -113,7 +114,8 @@ export class Engine {
         else {const meta=await this.call('download',{fileId:j.saved_file_id,subFilename:'metadata.json'});if(meta?.generateInfo?.filename!==j.id+'__'+(j.input.source.filename||j.input.source.type))throw new Error('artifact_identity_mismatch');this.artifact(j,'metadata.json',meta);}
       }
       if(action==='fetch') {const content=await this.call('download',{fileId:j.saved_file_id,subFilename:'content.json'});normalize(content);this.artifact(j,'content.json',content);}
-      if(action==='verify') {
+      // A repeated verify after the provider copy was deleted has nothing left to download; the verified result stands.
+      if(action==='verify'&&!(j.verified&&j.provider_copy)) {
         const chatlog=await this.call('download',{fileId:j.saved_file_id,subFilename:'chatlog.json'});this.artifact(j,'chatlog.json',chatlog);
         const checks={identity_match:chatlog?.id===j.saved_file_id,ready:chatlog?.isMindMapReady===true,expected_hash:j.expected_hash};
         try{checks.chatlog_hash=hash(normalize(chatlog?.relatedFile?.content));}catch{checks.chatlog_hash=null;}
@@ -123,6 +125,13 @@ export class Engine {
         const task=this.read(j,'task.json');if(hash(task.textContent)!==j.generated_hash)throw new Error('generation_verification_failed');
         j.node_count=graph.nodes.length;this.artifact(j,'structure.json',graph);j.verified=true;
         this.artifact(j,'provenance.json',{job_id:j.id,task_id:j.task_id,saved_file_id:j.saved_file_id,input_hash:j.input_hash,generated_hash:j.generated_hash,structure_hash:j.expected_hash,verified_at:new Date().toISOString(),mapping:'client_assigned_saved_id_and_roundtrip_content_verification',provider:'Mapify',note:j.media?'Mapify generated each source interval; Flash preserved each hierarchy under one root and verified the saved map.':'Mapify generated markdown; Flash serialized it to a Mapify map and downloaded content.json for verification.',...(j.media?{server_processing:{policy:j.media.policy,max_seconds:j.media.max_seconds,reencoded:false,coverage_verified:j.media.coverage_verified,packet_count:j.media.packet_count,parts:j.media.parts.map(p=>({index:p.index,task_id:p.task_id,duration_seconds:p.duration_seconds,source_sha256:p.sha256,generated_hash:p.generated_hash,structure_hash:p.structure_hash}))}}:{})});
+        if(j.input.provider_copy==='delete') {
+          // Mapify keeps at most 1,000 saved maps per account. The verified structure is already stored here, so a
+          // failed delete leaves the job succeeded and is reported, not retried.
+          this.store.save(j);
+          try{await this.call('delete',{fileId:j.saved_file_id});j.provider_copy='deleted';}
+          catch(e){j.provider_copy='delete_failed';this.artifact(j,'delete-error.json',{kind:e.message,...e.detail});}
+        }
       }
     }catch(e){
       reason=e.message;j.diagnostic={stage:action,kind:reason,...e.detail,safe_to_resubmit:false};if(e.detail)this.artifact(j,action+'-error.json',j.diagnostic);
