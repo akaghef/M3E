@@ -1,7 +1,7 @@
 # DAG 専用の View
 
 最終更新: 2026-10-26  
-status: idea（akaghef の構想。今後の参考として残す。採否と着手時期は未定）
+status: 仕様化済み（[dag-view](../../.kiro/specs/dag-view/requirements.md)。Disperse の force の Rank-flow option として作る）
 
 ## 契機
 

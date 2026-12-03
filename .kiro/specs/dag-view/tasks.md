@@ -1,0 +1,29 @@
+# Implementation Tasks
+
+- [ ] 1. 段の計算（要件 1, 7.1）
+  - [ ] 1.1 `beta/src/shared/dag_rank.ts` に `computeDagRank` を実装する（制約辺の抽出、Tarjan、縮約グラフの longest path layering、役割、推移的な後続数）。
+  - [ ] 1.2 unit test: 直列、分岐と合流、`backward`、`none` / `both` の除外、閉路、表示範囲外の端点、空入力。
+- [ ] 2. force への段の入力（要件 2）
+  - [ ] 2.1 `force_seam_interface.ts` に `ForceNode.rankX` と `ForceParameters.rank` を足す（既定 0、範囲 [0, .2]）。
+  - [ ] 2.2 `ot_force.ts` の step に段への引き寄せを足し、super-node の目標 x を属する node の段の範囲の中央にする。
+  - [ ] 2.3 unit test: `rank = 0` で現行と同じ、`rank > 0` で段の順に並ぶ、super-node の目標 x、collapse 切替で段が不変。
+- [ ] 3. viewer の接続（要件 2, 3, 7.2, 7.3）
+  - [ ] 3.1 `viewer.ts` の Disperse 分岐で、段の入力の signature を作り、変わったときだけ `computeDagRank` を呼ぶ。
+  - [ ] 3.2 `rankX` を space と辺の長さから算出して `ForceGraph` に載せ、Strategy に応じて `rank` を渡す。
+  - [ ] 3.3 集約した relation edge に矢印が付くことを確認する（付かなければ描画側を直す）。
+  - [ ] 3.4 unit test: 文言編集・collapse・Strategy 切替で段を計算し直さない。
+- [ ] 4. 見た目（要件 4）
+  - [ ] 4.1 Rank-flow のとき、円の大きさに推移的な後続数の補正を入れる。
+  - [ ] 4.2 役割による既定色（ユーザーの色を優先）と、閉路の辺の表示・「閉路あり」の表示。
+  - [ ] 4.3 Box の描画と当たり判定（既存の選択・ドラッグ・port に乗せる）。
+  - [ ] 4.4 畳んだ super-node を破線の枠と件数で示す（円・箱とも）。
+- [ ] 5. Surface PN（要件 5）
+  - [ ] 5.1 `workbench-ui.tsx` の `Disperse` 配下に `Strategy` と `Node Style` を足し、`viewState` に保つ。Disperse 以外では出さない。
+- [ ] 6. ずれの測定（要件 6）
+  - [ ] 6.1 `disperse_force_controller.ts` で切替前の座標を控え、落ち着いた時点で最大値と node を求める。
+  - [ ] 6.2 Disperse の表示面に値と node 名を出す（識別子は出さない）。
+  - [ ] 6.3 unit test。
+- [ ] 7. 結合確認と受入（要件 8）
+  - [ ] 7.1 `tests/disperse/` に Playwright を足す（Strategy と Node Style の切替、collapse と矢印付き集約、Force に戻したときの配置）。
+  - [ ] 7.2 dev-beta に統合し、CI 成功を確認する。
+  - [ ] 7.3 通常 Beta で Lean 形式化の scope を開き、要件 8.2 を確認する。Force と Rank-flow のずれの値を akaghef に報告し、上限の決定を求める（未決 3）。

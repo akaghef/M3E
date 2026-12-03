@@ -154,6 +154,8 @@ Radial と Disperse は同一の力学による配置の計算を共有し、**�
 
 `cluster` という subtype は無い。tree の group（親子の入れ子投影）は Disperse の **既定の親子表現**であり、切替可能な subtype ではない。
 
+Disperse の force には配置戦略の option として **Force**（既定）と **Rank-flow** がある。Rank-flow は、relation edge の向きから計算した段（畳む前の DAG で求め、保存しない）に対応する x へ各 node を引き寄せる力を足す。座標は引き続き力の釣り合いで決まるので force の内側の option であり、subtype ではない。詳細は [dag-view](../../.kiro/specs/dag-view/requirements.md)。
+
 #### pipeline / system graph の参照 UI
 
 2026-06-06 に取り込んだ [Pipeline UI Reference](../04_Architecture/Pipeline_UI_Reference.md)
