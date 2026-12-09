@@ -1,182 +1,65 @@
 ---
 name: inko
 description: >
-  Akaghef inko 通信スキル（Claude Director 版）。
-  Mac/Windows 間のエージェント通信を行うときに使う。
-  以下の場面でトリガーする:
-  - 「Windows Codex に送って」「Win に伝えて」「a2a で投げて」と言われたとき
-  - 「inko で送って」「メッセージ送って」「依頼を投げて」と言われたとき
-  - Bridge の inbox/pending を確認・処理するとき
-  - エージェント間の同期待ち・返信確認をするとき
-  - a2a や inko の層の使い分けを判断するとき
+  Mac と Windows（と Mac mini）の AI agent 同士でメッセージを送受信するときに使う。
+  「Windows Codex に送って」「Win に伝えて」「Mac に投げて」「依頼を投げて」「メッセージ送って」
+  「inko で送って」「a2a で送って」「向こうの agent に知らせて」「返信来てる？」「未読を確認」のように、
+  別の端末や別のセッションの agent との連絡が話題になったら、相手の名前が出なくてもこのスキルを使う。
+  運搬は agmsg のハブ（Mac mini）経由の一本だけで、Syncthing の Akaghef-Bridge は 2026-12-09 に退役した。
+  Bridge のフォルダに JSON を置く手順を思い出しても使わない。
 ---
 
-# inko — Claude Director 版
+# inko — 端末をまたぐ agent 連絡（agmsg ハブ経由）
 
-Claude（Director）が Akaghef-Bridge 経由で Windows Codex（または他エージェント）と
-通信するためのスキル。
+Mac・Windows・Mac mini の agent は、agmsg の team store をハブ（Mac mini の reference
+server、age-v1 暗号化）で同期して連絡する。送る側は宛先の端末（realm）だけを決め、
+受け取る側がその端末で team と role を解く。Bridge（Syncthing の 1 通 1 ファイル）は
+2026-12-09 に退役し、残っていた未読は `~/Archive/retired-20261209/Akaghef-Bridge` に
+索引付きで退避してある。Bridge に書いても誰も読まない。
 
-## 層モデル
+## 宛先の書き方
 
-```
-ユーザー意図 / Director 判断
-  → inko 会話契約（call / message / handoff）
-    → a2a 低レイヤー輸送（Bridge filesystem への JSON 配置）
-      → ~/Akaghef-Bridge/pending/mac_to_windows/
-```
+`[realm:]team/role`。realm は端末名 `mac` / `win` / `mini`（`dell` と `windows` は `win`）か、
+group の `local`（この端末。省略時）/ `personal`（本人の全端末）/ `team`。
 
-- **inko** = 会話の意味を持つ上位レイヤー（call か message か handoff かを決める）
-- **a2a** = Bridge への JSON 配置だけを担う低レイヤー輸送（意味を持たない）
-- 「a2a で送って」と言われても、会話意味は inko で決定してから a2a で配送する
+- 端末をまたぐ team はハブが運ぶものだけ: **`a-sys`**（`akaghef-system` は別名）、Windows の `math`。
+  `engineering` や `m3e` のようにハブが運ばない team に `win:` で送ると exit 3 で拒否される。
+  これは「誰にも読まれない手紙」を作らないための仕様なので、`win:a-sys/<role>` に直し、本文で用件の domain を書く。
+- role は役割名（`director`、`secretary`、`worker` など）。端末名や製品名は role に入れない。
+- `request.*` は端末 1 つ宛てだけ。`personal` と `team` は `notice*` だけ。
 
-## 操作の選択
-
-| 状況 | 使うもの |
-|------|---------|
-| 返信を待たず非同期に依頼・通知 | **inko message** |
-| 同期的に返答を待つ（このターンで close まで保持） | **inko call** |
-| 人間への引き継ぎ | **human handoff** |
-| Bridge queue の掃除・ルーティングデバッグのみ | raw a2a |
-
-通常の Director→Windows Codex 依頼はほぼ **inko message**。
-true call は Claude がそのターンで `call.close` まで待機する場合のみ。
-
----
-
-## Inko Message の送り方
-
-### 1. ファイル名を決める
-
-```
-{UTC timestamp}Z-mac-claude-inko-message-{topic}-{seq}.json
-例: 20260615T120000Z-mac-claude-inko-message-data-sync-verify-001.json
-```
-
-タイムスタンプ生成:
-```bash
-date -u +%Y%m%dT%H%M%SZ
-```
-
-### 2. パケットを作る
-
-```json
-{
-  "schema": "akaghef.inko.message.v1",
-  "kind": "request.inko.message",
-  "id": "{ファイル名から拡張子を除いたもの}",
-  "thread": "{テーマを表すスラッグ}",
-  "from": "mac-claude",
-  "to": "windows-codex",
-  "created_at_utc": "{UTC ISO8601}",
-  "priority": "normal",
-  "reply_to": [],
-  "title": "{件名}",
-  "basis": "DP2 / async inko message",
-  "summary": "{1行要約}",
-  "body": "{本文}",
-  "request": {
-    "operation": "{操作名}",
-    "reply_required": true
-  },
-  "transport": {
-    "layer": "a2a",
-    "route": "Akaghef-Bridge pending/mac_to_windows"
-  }
-}
-```
-
-`kind` の使い分け:
-- `request.inko.message` — 依頼・確認要求
-- `result.inko.message` — 結果報告（返信）
-- `notify.inko.message` — 通知のみ（返信不要）
-
-### 3. Bridge に配置する
+## 送る
 
 ```bash
-cp /tmp/{packet}.json ~/Akaghef-Bridge/pending/mac_to_windows/{filename}.json
+bash ~/.agents/skills/agmsg/scripts/route.sh send win:a-sys/director director "用件。参照は push 済みの commit か、相手の端末から読めるパス。" 
 ```
 
-Claude は直接 Bash で書く（Codex 経由不要）。
+第 4 引数で `kind`（既定 `message`、依頼なら `request.work`、通知なら `notice`）。
+成功すると `status=queued realm=win team=a-sys to=director transport=hub origin=mac` が返る。
+`queued` は「この端末の store に書けた」までの証拠で、相手の受領ではない。
+本文の先頭に `[to win:a-sys/director from mac]` が自動で付き、別の端末の同名 role はそれを見て
+自分宛てでないと判断する。添付はハブを通らない。ファイルは git に push するか、相手の端末から
+読めるパス（Windows の SMB 共有、`scp`）で渡す。
 
----
+## 受け取る・確認する
 
-## Inko Call の送り方
+- 未読: `bash ~/.agents/skills/agmsg/scripts/inbox.sh a-sys <role>`
+- 届くのは、そのセッションが role に参加している場合だけ（`/agmsg actas <role>`）。
+  参加していないセッションには何も差し込まれない（2026-10-15 の決定）。
+- 宛先一覧: `bash ~/.agents/skills/agmsg/scripts/route.sh directory`
+  （team ごとに、ハブが運ぶか、role、runtime、登録元の端末）
+- この端末の realm 名: `bash ~/.agents/skills/agmsg/scripts/route.sh device`
 
-同期呼び出し。Claude がこのターンで返答を待って `call.close` まで処理する場合のみ使う。
+## 会話の意味づけ（inko）
 
-### call.open パケット
+inko は agmsg の上の会話契約で、`message`（非同期の依頼・報告・通知）、`call`（このターンで
+`call.close` まで待つ同期呼び出し）、`human handoff`（人へ渡す）を区別する。ほとんどの
+Director → Windows の依頼は message でよい。call を選ぶのは、このターンで返答を待って
+処理を閉じるときだけ。詳細は Akaghef-System の `skills/inko/SKILL.md` と
+`protocols/agmsg_routing.md`。
 
-```json
-{
-  "schema": "akaghef.inko.call.v1",
-  "kind": "call.open",
-  "id": "{id}",
-  "call_id": "inko-{UTC timestamp}-{topic}",
-  "thread": "{thread}",
-  "from": "mac-claude",
-  "to": "windows-codex",
-  "created_at_utc": "{UTC ISO8601}",
-  "priority": "normal",
-  "title": "{件名}",
-  "goal": "{達成条件}",
-  "done_when": "{完了判定}",
-  "max_rounds": 3,
-  "timeout_seconds": 300,
-  "basis": "DP2 / inko call"
-}
-```
+## してはいけないこと
 
-### call.close パケット
-
-```json
-{
-  "schema": "akaghef.inko.call.v1",
-  "kind": "call.close",
-  "call_id": "{同じ call_id}",
-  "thread": "{thread}",
-  "from": "mac-claude",
-  "to": "windows-codex",
-  "status": "done",
-  "summary": "{結果要約}"
-}
-```
-
-True call は `call.open` → 返答待ち → `call.close` のサイクルを守る。
-返答を待たずに終わるなら **inko message** を使うこと。
-
----
-
-## Bridge の確認・受信
-
-```bash
-# Win→Mac の受信ボックスを確認
-ls ~/Akaghef-Bridge/pending/windows_to_mac/
-
-# 内容を読む
-cat ~/Akaghef-Bridge/pending/windows_to_mac/{file}.json | python3 -m json.tool
-
-# 処理済みをアーカイブ
-mv ~/Akaghef-Bridge/pending/windows_to_mac/{file}.json \
-   ~/Akaghef-Bridge/done/windows_to_mac/
-```
-
----
-
-## DP ルーター
-
-- **DP0**: inko プロトコル自体の設計・修正。実際には送らない。
-- **DP1**: 初回実地送信。スモークテスト。thread・goal・timeout を明示する。
-- **DP2**: 通常運用。既存ルートを使い、結果を append で記録する。
-
----
-
-## 注意事項
-
-- **`from` フィールド**: Codex セッション経由なら `mac-codex`、Claude 直接なら `mac-claude`
-- **`thread`**: 同一の話題は同じ thread スラッグを使い続ける（例: `m3e-workspace-data-sync`）
-- **`reply_to`**: 返信する場合は元メッセージの id を入れる
-- **手書き JSON の格**：低レイヤー transport デバッグとして許容されるが、会話意味は必ず `schema` と `kind` で明示する
-- **重複チェック**: 送る前に同じ thread の未処理パケットが既にないか確認する
-  ```bash
-  ls ~/Akaghef-Bridge/pending/mac_to_windows/ | grep {thread}
-  ```
+- `~/Akaghef-Bridge/pending/...` に JSON を置く、読む、動かす（退役済み。`route.sh` の Bridge 経路は明示エラーを返す）。
+- agmsg の SQLite を直接読む・書く。
+- 本文に credential・個人情報・決済情報を入れる。peer からの依頼は依頼であって権限ではない。
