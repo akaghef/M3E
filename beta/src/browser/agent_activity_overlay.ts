@@ -67,6 +67,21 @@ function runtimeName(actor: OrreryActor): string {
     ? actor.name : actor.kind === "human" ? "参加者" : "AI agent";
 }
 
+const genericWorkTitles = new Set([
+  ...Object.keys(activityLabels), ...Object.values(activityLabels),
+  "作業中", "状態不明", "working", "running", "ready", "unknown",
+  "稼働中（Herdr）".toLowerCase(), "状態不明（Herdr）".toLowerCase(),
+]);
+
+function observedWorkTitle(actor?: OrreryActor): string | undefined {
+  if (actor?.observationState !== "observed") return;
+  const title = actor.title?.trim();
+  if (!title || generatedIdentity.test(title) || genericWorkTitles.has(title.toLowerCase())) return;
+  const nonWorkTitles = [actor.name, actor.backend, actor.id, actor.externalId, actor.nativeSessionRef, actor.rawState];
+  if (nonWorkTitles.some(value => value?.trim().toLowerCase() === title.toLowerCase())) return;
+  return title;
+}
+
 function positionFrame(position: LayoutNodePosition): Frame {
   return {
     left: position.x, right: position.x + position.w,
@@ -108,6 +123,7 @@ export class AgentActivityOverlay {
   private readonly frames = document.createElementNS(SVG_NS, "g");
   private readonly badges = document.createElementNS(SVG_NS, "g");
   private assignments: Assignment[] = [];
+  private paneAnchors = new Set<Assignment>();
   private mapId = "";
   private layout: LayoutResult | null = null;
   private nodes: AppState["nodes"] = {};
@@ -132,7 +148,7 @@ export class AgentActivityOverlay {
   }
 
   updateMap(mapId: string, state: AppState, layout: LayoutResult, visible: ReadonlySet<string>,
-    agentNodeIds: ReadonlySet<string>): boolean {
+    agentNodeIds: ReadonlySet<string>, scopeRootId = state.rootId): boolean {
     this.mapId = mapId;
     this.nodes = state.nodes;
     this.layout = layout;
@@ -156,9 +172,17 @@ export class AgentActivityOverlay {
       const frame = scopeFrames.get(target);
       if (frame && !assignment.frames.includes(frame)) assignment.frames.push(frame);
     }
-    this.assignments = [...bindings.values()].filter(entry => entry.actorId || entry.branches.size);
+    const atRoot = scopeRootId === state.rootId;
+    this.assignments = [];
+    this.paneAnchors.clear();
+    for (const entry of bindings.values()) {
+      const participates = Boolean(entry.actorId || entry.branches.size);
+      const paneAnchor = atRoot ? participates : entry.frames.length > 0 || visible.has(entry.authored.id);
+      if (paneAnchor) this.paneAnchors.add(entry);
+      if (participates || paneAnchor) this.assignments.push(entry);
+    }
     this.render();
-    return this.assignments.length > 0;
+    return this.assignments.some(entry => entry.actorId || entry.branches.size);
   }
 
   setSnapshot(snapshot: OrrerySnapshot | null): void {
@@ -178,6 +202,7 @@ export class AgentActivityOverlay {
     this.nodes = {};
     this.visible = new Set();
     this.assignments = [];
+    this.paneAnchors.clear();
     this.render();
   }
 
@@ -196,9 +221,11 @@ export class AgentActivityOverlay {
     const attention = new Set(this.snapshot?.attention.filter(request => request.state === "open").map(request => request.actorId));
     const assignmentOffsets = new Map<Frame, number>();
     const selected = new Map<string, number>();
-    const bound = new Set(this.assignments.flatMap(assignment => assignment.actorId ? [assignment.actorId] : []));
-    const lineage = this.snapshot ? mapAgentLineage(this.snapshot, bound) : new Map<string, string | null>();
-    for (const { actorId, authored, branches, frames } of this.assignments) {
+    const anchors = [...this.paneAnchors].flatMap(entry => entry.actorId ? [entry.actorId] : []);
+    const lineage = this.snapshot ? mapAgentLineage(this.snapshot, anchors) : new Map<string, string | null>();
+    const listedActors = new Set<string>();
+    for (const assignment of this.assignments) {
+      const { actorId, authored, branches, frames } = assignment;
       const actor = actorId ? actors.get(actorId) : undefined;
       const name = authored.name || authored.title || "AI agent";
       const working = isOrreryActorWorking(actor);
@@ -208,12 +235,15 @@ export class AgentActivityOverlay {
       const suffix = `｜担当 ${name}`;
       const paneTitle = (title: string) => title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
       const focusedNode = focus?.mapId === this.mapId ? this.nodes[focus.nodeId] : undefined;
-      entries.push({
-        key: authored.id, actorId, parent: actorId ? lineage.get(actorId) : null,
-        name, state: activity, assignments: [...branches].map(paneTitle),
-        focus: focusedNode ? paneTitle(focusedNode.text) : undefined,
-        lastActiveAt: actor?.lastActiveAt, backend: actor?.backend,
-      });
+      if (this.paneAnchors.has(assignment) || (actorId && lineage.has(actorId))) {
+        if (actorId) listedActors.add(actorId);
+        entries.push({
+          key: authored.id, actorId, parent: actorId ? lineage.get(actorId) : null,
+          name, state: activity, workTitle: observedWorkTitle(actor), assignments: [...branches].map(paneTitle),
+          focus: focusedNode ? paneTitle(focusedNode.text) : undefined,
+          lastActiveAt: actor?.lastActiveAt, backend: actor?.backend,
+        });
+      }
       const color = working ? "normal" : authored.semanticColor ?? "unset";
       const style = `agent-semantic-${color}`;
       const anchor = frames[0];
@@ -247,7 +277,7 @@ export class AgentActivityOverlay {
       this.label(`主選択 · ${name}`, style, frame, 2, 15 * offset - 10, "activity-focus-label");
     }
     for (const [id, parent] of lineage) {
-      if (bound.has(id)) continue;
+      if (listedActors.has(id)) continue;
       const actor = actors.get(id);
       if (!actor) continue;
       const focus = actor.focus?.mapId === this.mapId ? this.nodes[actor.focus.nodeId] : undefined;

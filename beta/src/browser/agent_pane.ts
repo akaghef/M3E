@@ -7,6 +7,7 @@ export interface AgentPaneEntry {
   parent?: string | null;
   runtimeOnly?: boolean;
   title?: string;
+  workTitle?: string;
   name: string;
   state: string;
   assignments: readonly string[];
@@ -197,6 +198,7 @@ export class AgentPane {
     }
 
     const fields = document.createElement("dl");
+    if (entry.workTitle) this.addField(fields, "work", "作業", entry.workTitle);
     const assignment = document.createElement("ul");
     for (const title of entry.assignments) {
       const item = document.createElement("li");
