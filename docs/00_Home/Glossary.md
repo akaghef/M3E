@@ -3,7 +3,7 @@
 M3E プロジェクト固有の語、および揺れがちな語を正規化する辞書。
 **新しい語を skill / map / code に持ち込む前にここへ登録する**。揺れを見つけたら正規語を決めて記載する。
 
-最終更新: 2026-12-12
+最終更新: 2026-12-14
 
 ---
 
@@ -85,7 +85,7 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | 正規語 | 意味 | 関連語 | 備考 |
 |---|---|---|---|
 | **Engine** | 思考の構造を動かす仕組みとしての M3E。温度の差を保ったまま「加熱 → 膨張 → 冷却 → 圧縮」を循環させ、構造の変化を仕事として取り出す熱機関として見る | 温度, 体積, scope | 熱機関の含意を落とさない。単なる処理系（database engine など）の意味で M3E の Engine と書かない |
-| **温度** | 曖昧さ。どの選択肢に落ち着くかが定まっていない度合い。scope の面ごとに定まる観測量 | Engine, 活動, scope | 活動の多さの意味で使わない。LLM の温度（制御量）と同じ構造の量だが、map の温度は観測量。具体的な式は record schema で決める |
+| **温度** | 曖昧さ。どの選択肢に落ち着くかが定まっていない度合い。scope の面ごとに、構造から求める量 | Engine, 活動, scope | 活動の多さの意味で使わない。LLM の温度（制御量）と同じ構造の量だが、map の温度は構造から求める量。具体的な式は record schema で決める |
 | **体積** | Engine の自由度。scope の面に載る node の数 | Engine, 温度, scope | |
 | **活動** | node や scope がどれだけ頻繁に変更されているか。確定の履歴から求める | 温度, journal | 温度と呼ばない |
 
@@ -421,6 +421,8 @@ Map と外部サービスの間を取り持つ層。詳細仕様は [../03_Spec/
 |---|---|---|---|
 | **joint** | Map と外部サービスを取り持つ標準アダプタ層。`fetch` / `push` / `notify` / `webhook` の 4 契約で定義 | adapter, channel, reminder | 1 service = 1 adapter。registry に動的登録。実装命名は `joint` 統一。（別表記）integration / connector は非推奨 |
 | **adapter** | joint の具体実装。1 service につき 1 つ | joint | （別表記）connector / integration は非推奨 |
+| **観測** | 外部のデータベースなどに溜まっている情報を M3E に取り込む動作 | 観測先, joint, D0 | 人が map を見ることは観測と呼ばず、表示と書く。構造から求める量（温度など）を得ることも観測と呼ばない |
+| **観測先** | 観測の対象となる外部の情報源。例: AI agent のメールのデータベース、Orrery Telemetry の実行状態 | 観測, joint, adapter | 例示は閉じた列挙ではない |
 | **channel** | joint adapter のうち **notify 系**（出口）を指す呼称。例: OS / banner / Slack / Email / Discord / LINE / Telegram / mobile push の 8 種 | joint, adapter, notify channel | reminder 設定で `channel: ["os", "slack:#x"]` 形式に使う。**§7 のリリース channel (beta/final) とは別概念**、文脈で判別 |
 | **reminder** | node に紐付く trigger ベースの通知ルール。trigger kind は `absolute` / `relative` / `recurring` / `stale` / `event` / `manual` の 6 種 | nudge, channel, joint | node attribute `reminder.rules[]` に格納。1 ノードに複数 rule 可 |
 | **nudge** | 強制度の弱い reminder。停滞検知（`stale` trigger）や未完成原則の起動時 prompt が代表例 | reminder | 「OS 通知より静かなチャネル（banner）優先」が既定 |
