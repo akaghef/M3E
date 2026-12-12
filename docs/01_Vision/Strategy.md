@@ -125,6 +125,8 @@ Refs: `V1`, `V2`, `V3`, `V4`
 
 ### S16. 局所正本を連邦化し、Neo4j で大域 semantic graph を再構築する
 
+**M3E の database は Neo4j で確定している。** Rapid の永続・検査・query・map 表示は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) と [DB 仕様書](../03_Spec/Database_Spec.md) に従う。S16 の Demand Gate の対象は外部 source と横断する query 用の shadow materialization である。
+
 Refs: `V1`, `V2`, `V3`, `V4`, `V5`
 
 単一 SQLite に map・設計情報・共有状態を集約する構成から、**情報を所有者の近くに局所化し、その意味関係を大域 graph として統合する構成**へ移る。Git repository、Obsidian vault、M3E local data、外部 service は、それぞれが得意な正本を所有する。M3E はそれらの identity、scope、typed relation、authority、validation を接続し、Neo4j は concern ごとの ownership metadata を持つ大域 semantic graph を保持する。
@@ -150,7 +152,7 @@ S16 の最初の価値は、Neo4j server を起動することではない。**r
 | 単一 SQLite を恒久的な全情報正本として拡張する | 不採用 |
 | 各 repository に SQLite を複製する | 不採用 |
 | Neo4j binary store を repository に配置して Git 管理する | 不採用 |
-| Neo4j を全内容の唯一の正本にする | 不採用 |
+| 外部 source の正本を一律で Neo4j に移す | 不採用 |
 | 局所正本を所有単位ごとに置き、Neo4j を大域 materialized graph にする | 採用 |
 | M3E-owned accepted Deep graph の canonical runtime を Gate 後に Neo4j とする | 採用 |
 | M3E semantics を Cypher schema に直接定義させる | 不採用 |
@@ -452,15 +454,7 @@ Git 同期 bot、CI、AI agent、M3E UI は同じ authority resolution と Comma
 
 #### S16.11 SQLite の残る役割
 
-Neo4j 化は SQLite の即時廃止を意味しない。SQLite は段階移行中および局所 runtime で次の役割を持ちうる。
-
-- 現行 Rapid map の write authority
-- local source / cache
-- offline snapshot
-- migration comparison の旧系
-- Neo4j 不在時の限定 runtime
-
-ただし、SQLite に全 source の canonical content と cross-source relation を再集約してはならない。局所 cacheとして使う場合も、owner source・revision・rebuild contract を明示する。
+Rapid の database は Neo4j とし、SQLite は export format の一つとする。移行・稼働状況の確認先は [DB 仕様書](../03_Spec/Database_Spec.md) の「現在の運用状態」と実機である。外部 source の局所 cache は owner source・revision・rebuild contract を明示する。
 
 #### S16.12 移行段階
 
@@ -473,7 +467,7 @@ Neo4j 化は SQLite の即時廃止を意味しない。SQLite は段階移行�
 - scope と authority の分離を仕様化する。
 - semantic equivalence と rollback 条件を定義する。
 
-**Phase 1 — Storage port の分離**
+**Phase 1 — Storage port の分離（2026 年 7 月時点の移行計画）**
 
 ```text
 UI / bot / agent
@@ -483,7 +477,7 @@ UI / bot / agent
 → SQLite
 ```
 
-- 現行 SQLite を唯一の write authority のまま維持する。
+- 当時の計画では、この Phase の write authority を SQLite に置く。Rapid の現行方針は ADR 014 を参照。
 - UI、bot、sync が storage へ直接依存する経路を減らす。
 - Command と validation の同値性 test を作る。
 
@@ -609,7 +603,7 @@ Neo4j 導入を段階的に進めるため、次を gate とする。
 - Neo4j binary store を Git 管理しない。
 - ViewState、巨大 artifact、runtime trace、secret を global graphへ押し込まない。
 - migration 中に SQLite と Neo4j の双方向自由更新を作らない。
-- Neo4j の canonical 範囲を M3E-owned accepted Deep graph より広げない。
+- 外部 source が所有する record の canonical owner は、その source に置く。
 
 #### S16.18 完了の定義
 
@@ -628,13 +622,9 @@ S16 は Neo4j server が起動した時点では完了しない。次を満た�
 
 #### 既存正典との関係
 
-S16 は、Rapid standalone map に対する SQLite / JSON の現行正本性を直ちに廃止しない。一方、全 source を単一 database へ集約する将来像と、server database の第一候補を一律 PostgreSQL とする旧方針は supersede 対象とする。
+Rapid の永続・検査・query・map 表示は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) に従う。ADR 004 は Rapid MVP の判断記録である。JSON は push / pull / clone の wire format と export に用いる。
 
-- `Data_Model.md` と ADR 004 の SQLite 判断は **Rapid local persistence の範囲**で継続する。
-- `Import_Export.md` と `Model_State_And_Schema_V2.md` の JSON / PersistedDocument 正本は **M3E-native Rapid document の範囲**で継続する。
-- `Storage_And_Collab_Overview.md` の保存モード表は、source ごとの canonical owner と derived cache を示す形へ更新する。
-- PostgreSQL、Neo4j、embedded graph database は同じ役割の単純な代替候補ではない。storage port、collaboration state、global graph materialization の concern ごとに ADR で選定する。
-- 正式な正本再割当と Neo4j の採否・edition・deployment は新 ADR で記録し、ADR 004 は履歴として残す。
+外部 source の canonical owner、owner への write route、graph exposure は [ADR 008](../09_Decisions/ADR_008_Federated_Canonical_Sources.md) に従う。
 
 #### S16.19 現在の優先順位との関係
 
@@ -648,7 +638,7 @@ S16 は新しい Current Strategy だが、直ちに `Current_Status.md` の数�
 - `S13`: Neo4j や cloud provider へ閉じ込められない portable source と復元経路を維持する。
 - `S14`: Git、Obsidian、外部 service を単なる import/export 先ではなく、それぞれの正本所有者として統合する。
 
-直近は `S2` / `S3` を継続しながら Phase 0 の canon・authority・equivalence を固定する。Neo4j 実装を先行させない。
+現在の進行状況は [Current Status](../00_Home/Current_Status.md) の S3 と S16 を参照する。
 
 #### S16.20 未決事項
 

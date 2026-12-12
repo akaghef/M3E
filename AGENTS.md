@@ -35,6 +35,12 @@ This file is the single instruction source for every AI agent in this repository
 
 Reference IDs follow the global rule: `<domain><series><number>` with the domain letter chosen by content (a decision is `DA1`, an issue `IA1`, a question `QA1`), valid inside the conversation that minted them. Working documents written in that conversation may carry them; material made for other people does not. No consistency across conversations or documents is required: do not scan the repository for a maximum, and do not extend the continuous tracking series (the two-letter prefixes followed by a running number) that older documents carry. Leave those older numbers where they are.
 
+## Current Database Decision
+
+M3E の database は Neo4j で確定している。永続する現在状態、検査、query、map 表示の仕様は、現行 `dev-beta` の [DB 仕様書](docs/03_Spec/Database_Spec.md) と [ADR 014](docs/09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) を使う。S16 の Demand Gate の対象は cross-source query 用の shadow materialization である。
+
+データ基盤の調査・報告・handoff では、この確定判断を前提に、移行・稼働状況は実装と実機の証拠で確認する。公開 `main` や過去の S16 handoff のみを読める場合は、現行の出典へのアクセス状況を記し、Neo4j の採否を判断待ち・矛盾として起票しない。
+
 ## Spec-Driven Harness
 
 Non-trivial work follows Kiro-style Spec-Driven Development: discovery, steering, requirements / design / tasks, implementation, review, verification (`kiro-*` skills; specs under `.kiro/specs/`, steering under `.kiro/steering/`). New feature work starts with discovery to frame scope. Trivial or mechanical changes (a typo, a one-line fix, a doc tweak) need no spec. Akaghef-System's upper boundaries (TOB / DP / credential / M3E Map Manager / Large IO / send gate) take priority when they conflict with the harness.

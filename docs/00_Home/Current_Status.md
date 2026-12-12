@@ -46,7 +46,7 @@
 
 ### S3. 保存・同期・復元の信頼性を先に固める
 
-- 状態: 並走中
+- 状態: 並走中。M3E の database は Neo4j で確定
 - 現在地: Neo4j を永続する現在状態・map の表示・検査・query に使う実装を継続。journal は Neo4j の `Commit` node に置く端末と remote の交換記録で、snapshot は Neo4j の状態。端末は remote の clone、remote は定期 export で復旧する（[設計](../../.kiro/specs/rapid-persistence-redesign/neo4j-database-design.md)）。通常 Beta のファイル・メモリによる保存は、この実装の対象である。
 - 数日内の焦点: 仕様は 3 平面語彙（読み=openCypher/GQL、書き=Command intent、精錬=materialize/derive）で記述し、ad-hoc 用語を導入しない
 
@@ -54,7 +54,7 @@
 
 - 状態: **実装凍結・収穫モード**。Phase 0 正典化（ADR 008 / PR #75）と Phase 1 specimen（PR #77、検証合格・merge 済み）まで完了
 - 現在地: UC-A（agent/CI が repo-local semantic source を file read で消費）は製品レベルで実証済み
-- 数日内の焦点: Phase 2（indexer / policy gate / proposal journal）は Demand Gate（実需 cross-source query 3 件）が開くまで着手しない。S17 の Agent / Goal / Task / Resource 横断 query を実需候補として採取する
+- 数日内の焦点: cross-source query 用の Phase 2（indexer / policy gate / proposal journal）は Demand Gate（実需 cross-source query 3 件）が開くまで着手しない。S17 の Agent / Goal / Task / Resource 横断 query を実需候補として採取する
 
 ### S13. 外部インフラやプロバイダに依存しすぎない経路を維持する
 

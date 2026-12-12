@@ -6,6 +6,8 @@ Accepted
 
 > **Superseded in part (2026-07-18):** SQLite を Rapid local persistence に使う判断は継続する。将来 server 導入時の storage を一律 PostgreSQL とする含意だけを [ADR 008](./ADR_008_Federated_Canonical_Sources.md) が supersede する。
 
+> **Rapid の現行方針（2026-11-27 確定）:** [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md) が Rapid の database を Neo4j に更新した。
+
 ## Date
 
 2026-03-31

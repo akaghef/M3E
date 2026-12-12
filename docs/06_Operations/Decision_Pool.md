@@ -214,7 +214,7 @@
 
 - Date: 2026-07-18
 - Topic: S16 — federated canonical source と Neo4j role の concern 分離
-- Status: accepted-for-phase-0
+- Status: accepted-for-phase-0。Rapid の database は [2026-11-27-001](#2026-11-27-001) と [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) により Neo4j で確定。この項目の Demand Gate は cross-source query 用の shadow materialization に適用する。
 - Decision:
   - repository、Obsidian、M3E-local、external provider は durable concern ごとに局所 canonical source を持ち、同じ concern の canonical owner は一つにする。
   - 外部 source が所有する content / assertion を Neo4j に載せた record は materialization とする。

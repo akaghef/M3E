@@ -2,11 +2,11 @@
 
 ## Status
 
-Accepted（2026-11-19 改訂: freeze v1）
+Accepted（2026-11-27 の判断を反映）
 
-2026-11-19 に akaghef が freeze v1 の決定（on-disk format 2）を確定し、本 ADR の Decision 1・2・4・5 をそれに合わせて改めた。改訂の中身は [DB 仕様書](../03_Spec/Database_Spec.md) の 1・2・6 節にある。
+M3E の database は Neo4j で確定している。永続する現在状態、検査、query、map の表示を担う。[2026-11-27 の確定判断](../06_Operations/Decision_Pool.md#2026-11-27-001)と [DB 仕様書](../03_Spec/Database_Spec.md)を参照。
 
-2026-11-16 の akaghef の決定（[rapid-persistence-redesign の brief](../../.kiro/specs/rapid-persistence-redesign/brief.md) の「決定済み」と「物理配置の原則」）を ADR として定式化する。承認されたら、ADR 004 と ADR 008 の該当箇所に supersede の注記を入れる。
+2026-11-16 の採用決定、11-19 の freeze v1、11-27 の永続・確定・問い合わせの決定を本 ADR にまとめる。
 
 ## Date
 
@@ -78,7 +78,7 @@ Accepted（2026-11-19 改訂: freeze v1）
 ## Supersedes / Amends
 
 - ADR 004 の「論理正本は JSON document」「SQLite を local persistence とする」を supersede する（`.mm` などの互換 format の扱いは変えない）。
-- ADR 008 Decision 3（Neo4j の role を owner concern で分ける）と Decision 6（SQLite 判断の局所化）を、本 ADR の Decision 1・2 で更新する。federation の原則（canonical owner は concern ごとに一意、write は owner へ route、graph exposure の gate）は維持する。
+- ADR 008 Decision 3・6 の Rapid 永続化に関する記述を、本 ADR の Decision 1・2 で更新する。外部 source の canonical owner、write route、graph exposure は ADR 008 に従う。ADR 008 Decision 4 の Demand Gate は cross-source query 用の shadow materialization に適用する。
 - ADR 008 Constraints の「Scope を storage / Authority boundary と同一化しない」を「Scope は access control の判定単位とするが、storage と複製の boundary にはしない」に改める。
 
 ## References
