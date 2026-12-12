@@ -5060,8 +5060,8 @@ function activateWebGLProjection(): void {
           webglFallbackReason = reason;
           webglRendererActive = false;
           webglCanvas.hidden = true;
-          canvas.removeAttribute("hidden");retainedSvgScene.refreshViewport(currentSvgViewport());
-          canvas.style.transform = "";
+          canvas.removeAttribute("hidden");
+          applyCanvasViewportTransform();
           syncInlineEditorPosition();
           setStatus(`WebGL unavailable: ${reason} SVG fallback is active.`, true);
         },
