@@ -1231,6 +1231,7 @@ body.wb-object-size-off .object-size-label {
 .viewer-filter-controls { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .viewer-filter-axis { position: relative; display: flex; flex-direction: column; }
 .viewer-filter-bar button { display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 5px 8px; border: 1px solid #aaa6; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.viewer-filter-controls > .viewer-filter-axis > button, .viewer-filter-controls > button { padding-inline: 6px; }
 .viewer-filter-bar button > strong { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer-filter-bar button.is-active { border-color: #4262ff; background: #4262ff18; }
 .viewer-filter-bar button:disabled { cursor: default; opacity: .55; }
