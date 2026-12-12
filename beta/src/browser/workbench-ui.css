@@ -1221,6 +1221,13 @@ body.wb-object-size-off .object-size-label {
 }
 
 .viewer-filter-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: max-content; box-sizing: border-box; padding: 6px; background: var(--panel-bg, #fff); color: var(--text-color, #24242a); border: 1px solid #aaa6; border-radius: 8px; pointer-events: auto; }
+[data-script-fill] { fill: var(--m3e-script-fill) !important; }
+.script-menu .script-options { left: 0; max-width: min(90vw, 340px); max-height: 65vh; overflow: auto; z-index: 2; }
+.script-options fieldset { margin: 0 0 6px; padding: 4px 6px 8px; border: 0; border-bottom: 1px solid #aaa6; }
+.script-options legend { font-weight: 700; }
+.script-options .script-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.script-row label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.script-options .script-row button { width: auto; }
 .viewer-filter-controls { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .viewer-filter-axis { position: relative; display: flex; flex-direction: column; }
 .viewer-filter-bar button { display: flex; align-items: center; gap: 5px; min-height: 32px; padding: 5px 8px; border: 1px solid #aaa6; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }

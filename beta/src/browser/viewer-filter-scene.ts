@@ -1,5 +1,6 @@
 import { axisMatches, edgeMatches, type FilterInput, type FilterLink, type FilterNode, type FilterResult, type FilterSelection } from "../shared/view_filter";
 import { VIEW_FILTER_AXES } from "../shared/view_filter_axes";
+import type { ScriptPaint } from "./viewer-filter-script-paint";
 const primitives = "path,rect,circle,ellipse,line,polygon,polyline,text,image,foreignObject";
 /** Reads the authoritative rendered bodies and representative GraphLink endpoints. */
 export function filterSceneInput(root: SVGSVGElement, nodes: Record<string, FilterNode>, links: Record<string, FilterLink>): FilterInput {
@@ -14,13 +15,15 @@ export function filterSceneInput(root: SVGSVGElement, nodes: Record<string, Filt
 /** Retained elements keep their unfiltered inline opacity; replacements start fresh. */
 export class ViewerFilterScene {
   get active(): boolean { return this.dimmedNodes.size > 0; }
-  nodeOpacity(id: string): number { return this.dimmedNodes.has(id) ? 0.18 : 1; }
+  nodeOpacity(id: string): number { return this.dimmedNodes.has(id) || this.scripts?.node(id).visible === false ? 0.18 : 1; }
+  private scripts?: ScriptPaint;
   private dimmedNodes = new Set<string>();
   private originals = new WeakMap<SVGElement, { value: string; priority: string }>();
-  apply(root: SVGSVGElement, result: FilterResult, selection: FilterSelection, nodes: Record<string, FilterNode & { parentId?: string | null }>): void {
+  apply(root: SVGSVGElement, result: FilterResult, selection: FilterSelection, nodes: Record<string, FilterNode & { parentId?: string | null }>, scripts?: ScriptPaint): void {
+    this.scripts = scripts;
     this.dimmedNodes = new Set(result.active ? Object.keys(nodes).filter(id => !result.nodes.has(id)) : []);
     const elements = Array.from(root.querySelectorAll<SVGElement>(primitives)).filter(element =>
-      !element.closest("defs,marker,clipPath,mask,.link-port-controls") && !element.matches(".node-hit:not(.scatter-node-circle),.graph-link-hit"));
+      !element.closest("defs,marker,clipPath,mask,.link-port-controls") && !element.matches(".graph-link-hit") && (!element.matches(".node-hit:not(.scatter-node-circle)") || !!scripts?.active || element.hasAttribute("data-script-fill")));
     // Restore first: computed styles can depend on selection and inherited styles.
     for (const element of elements) {
       const original = this.originals.get(element);
@@ -50,7 +53,24 @@ export class ViewerFilterScene {
       else if (id && element.hasAttribute("data-lane-header")) matched = !!nodes[id] && VIEW_FILTER_AXES.every(axis =>
         !result.axes[axis.id].active || (axis.target === "node" && axisMatches(nodes[id], axis, selection[axis.id])));
       else if (id) matched = result.nodes.has(id);
-      return { element, dim: result.active && !matched, opacity: Number(getComputedStyle(element).opacity || 1) };
+      let scriptVisible = true;
+      if (scripts?.active) {
+        if (source && target) scriptVisible = scripts.edge(source, target, linkId);
+        else if (id) scriptVisible = scripts.node(id).visible;
+      }
+      if (id && (scripts?.active || element.hasAttribute("data-script-fill")) && element.matches(".node-hit,.node-visual-box,.folder-box,.root-box,.scatter-node-circle,[data-lane-header]")) {
+        // Preserve the underlying inline fill; removing the rule reveals even an edit made while active.
+        const color = scripts?.node(id).color;
+        const paintable = !element.closest("[data-agent-node-id]") && !element.matches(".meeting-card-hit");
+        if (color && paintable) {
+          element.setAttribute("data-script-fill", "");
+          element.style.setProperty("--m3e-script-fill", color);
+        } else if (element.hasAttribute("data-script-fill")) {
+          element.removeAttribute("data-script-fill");
+          element.style.removeProperty("--m3e-script-fill");
+        }
+      }
+      return { element, dim: (result.active && !matched) || !scriptVisible, opacity: Number(getComputedStyle(element).opacity || 1) };
     });
     for (const { element, dim, opacity } of paints) {
       if (!dim) continue;
