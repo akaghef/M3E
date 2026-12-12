@@ -124,7 +124,7 @@ interface GraphOperation {
 | `delete` | `m3e.del`, `operation: "remove"` / `"disconnect"` | node subtree、edge、attribute を削除する | `DELETE` / `DETACH DELETE` | root 削除不可。source-owned target は owner adapter へ route する |
 | `set-attribute` | `m3e.attr`, `m3e.set`, `operation: "set"` | `attributes` または許可 field を設定する | `SET n.key = ...` | field allowlist と classification を検証する |
 | `unset-attribute` | `m3e.attrDel`, `m3e.unset`, `operation: "remove"` with `key` | `attributes` または許可 field を削除する | `REMOVE n.key` | 削除対象 field を明示する |
-| `set-type` | `m3e.setType`, `m3e.active_node.setType` | `nodeType` を変更する | Label 変更 / `SET n.nodeType = ...` | `text` / `image` / `folder` / `alias` の意味は Data Model と Scope / Alias に従う |
+| `set-type` | `m3e.setType`, `m3e.active_node.setType` | `nodeType` を変更する | Label 変更 / `SET n.nodeType = ...` | `text` / `image` / `folder` / `alias` / `meeting-card` の意味は Data Model と Scope / Alias に従う |
 | `mark` | `m3e.mark`, `m3e.unmark`, `m3e.clearMarks` | 複数 node の UI 操作対象集合を変更する | なし | canonical graph write ではない |
 | `clone` | `m3e.clone` | node / subtree を別 identity として複製する | `CREATE` subgraph | `id` と `parentId` は新規。alias 解決は別 Command |
 | `replace` | `m3e.replaceAll` | text が一致する node 群へ `rename` を一括適用する | `MATCH` + `SET` | dry-run preview と対象件数確認を要求する |

@@ -7,7 +7,7 @@ declare const katex: {
 };
 declare const joint: any;
 
-type NodeType = "text" | "image" | "folder" | "alias";
+type NodeType = "text" | "image" | "folder" | "alias" | "meeting-card";
 type AliasAccess = "read" | "write";
 type ThinkingMode = "flash" | "rapid" | "deep";
 type SurfaceViewMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "lane" | "mindmap";

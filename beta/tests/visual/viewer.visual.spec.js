@@ -514,3 +514,25 @@ test("latex rendering visual baseline", async ({ page }) => {
 
   await expect(page.locator("#board")).toHaveScreenshot("latex-rendering.png");
 });
+
+test("meeting card renders escaped fields and retains ordinary child nodes", async ({ page }) => {
+  const node = (id, parentId, text, children) => ({ id, parentId, text, children, attributes: {} });
+  const card = node("agenda", "root", "次回の判断", ["option"]);
+  card.nodeType = "meeting-card";
+  card.attributes = { "m3e:meeting-kind": "判断", "m3e:meeting-status": "未決", "m3e:meeting-summary": "<em>比較中</em>" };
+  await loadJsonDoc(page, { version: 1, state: { rootId: "root", nodes: {
+    root: node("root", null, "会議", ["agenda"]), agenda: card, option: node("option", "agenda", "選択肢", []),
+  } } });
+  const face = page.locator('[data-component-kind="meeting-card"]');
+  await expect(face).toContainText("次回の判断");
+  await expect(face).toContainText("<em>比較中</em>");
+  await expect(face.locator("em")).toHaveCount(0);
+  await expect(page.locator("text.label-node", { hasText: "選択肢" })).toBeVisible();
+  await page.locator('.meeting-card-hit').click();
+  const toggle = page.getByTestId("workbench-right-panel").getByRole("button", { name: "会議カード" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(face).toHaveCount(0);
+  await toggle.click();
+  await expect(face).toContainText("未決");
+});

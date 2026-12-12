@@ -11,7 +11,7 @@
  */
 import type { AliasAccess, AppState, NodeType, TreeNode } from "../../shared/types";
 
-const ENTITY_NODE_TYPES = new Set<NodeType>(["text", "image", "folder"]);
+const ENTITY_NODE_TYPES = new Set<NodeType>(["text", "meeting-card", "image", "folder"]);
 
 export interface AliasRecord {
   readonly id: string;

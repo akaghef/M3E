@@ -1,6 +1,6 @@
 /** Pure copy/paste of a subtree: alias targets, closed relation edges, collapsed. */
 
-export type ClipboardNodeType = "text" | "image" | "folder" | "alias";
+export type ClipboardNodeType = "text" | "meeting-card" | "image" | "folder" | "alias";
 export type ClipboardAliasAccess = "read" | "write";
 export type ClipboardLinkDirection = "none" | "forward" | "backward" | "both";
 export type ClipboardLinkStyle = "default" | "dashed" | "soft" | "emphasis";
@@ -94,7 +94,7 @@ function copyStringRecord(value: Record<string, string> | undefined): Record<str
 }
 
 function nodeTypeOf(value: string | undefined): ClipboardNodeType {
-  return value === "image" || value === "folder" || value === "alias" ? value : "text";
+  return value === "meeting-card" || value === "image" || value === "folder" || value === "alias" ? value : "text";
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

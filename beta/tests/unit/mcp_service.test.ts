@@ -293,7 +293,7 @@ describe("M3E MCP semantic service", () => {
     const args = { kind: "import_structure", context_id: context.context_id, import_key: "labeled-source", structure: {
       roots: ["concept"], nodes: [
         { id: "concept", title: "群", parent: null, children: ["definition", "example"], attributes: { "misc:source": "source.mmd", "m3e:flashImportKey": "must-not-replace-key" } },
-        { id: "definition", title: "定義", parent: "concept", children: [], attributes: { "m3e:edge-label": "定義を述べる" } },
+        { id: "definition", title: "定義", parent: "concept", children: [], node_type: "meeting-card", collapsed: true, attributes: { "m3e:edge-label": "定義を述べる" } },
         { id: "example", title: "対称群", parent: "concept", children: [], attributes: { "m3e:edge-label": "例を挙げる" } },
       ],
     } };
@@ -305,6 +305,7 @@ describe("M3E MCP semantic service", () => {
     expect(root.nodeType).toBe("folder");
     expect(root.attributes).toMatchObject({ "misc:source": "source.mmd", "m3e:flashImportKey": "labeled-source" });
     expect(root.children.map(id => state.nodes[id].text)).toEqual(["定義", "対称群"]);
+    expect(state.nodes[root.children[0]!]).toMatchObject({ nodeType: "meeting-card", collapsed: true });
     expect(root.children.map(id => state.nodes[id].attributes["m3e:edge-label"])).toEqual(["定義を述べる", "例を挙げる"]);
     expect(state.links).toEqual(before.links);
     expect(loaded().validate()).toEqual([]);

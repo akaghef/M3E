@@ -24,7 +24,8 @@ const STATUS_COLORS: Record<NodeDrawStatus, string> = {
 
 export function renderNode(input: NodeDrawInput): NodeDrawOutput {
   if (input.content.kind === "agent") return renderAgentNode(input, input.content.agent);
-  const svg = input.surface.view === "Disperse" ? renderScatterNode(input) : renderStructuredNode(input);
+  const svg = input.content.kind === "meeting-card" ? renderMeetingCard(input, input.content)
+    : input.surface.view === "Disperse" ? renderScatterNode(input) : renderStructuredNode(input);
   return {
     svg,
     bounds: {
@@ -36,6 +37,16 @@ export function renderNode(input: NodeDrawInput): NodeDrawOutput {
       maxY: input.position.y + input.position.h + NODE_BOTTOM_PAD,
     },
   };
+}
+
+function renderMeetingCard(input: NodeDrawInput, card: Extract<NodeDrawInput["content"], { kind: "meeting-card" }>): string {
+  const { x, y, w, h } = input.position;
+  const id = escapeAttr(input.node.id);
+  const badge = (value: string) => value ? `<span class="meeting-pill" data-value="${escapeAttr(value)}">${escapeXml(value)}</span>` : "";
+  const frame = `x="${fmt(x)}" y="${fmt(y - h / 2)}" width="${fmt(w)}" height="${fmt(h)}"`;
+  const classes = nodeStateClasses(input, ["node-hit", "meeting-card-hit"]);
+  return `<foreignObject data-component-kind="meeting-card" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="meeting-card"><header>${badge(card.category)}${badge(card.status)}<small>${escapeXml(card.area)}</small><small>${escapeXml(card.priority)}</small></header><strong data-field="title">${escapeXml(input.node.label)}</strong><p>${escapeXml(card.summary)}</p><footer>${escapeXml(card.footer)}</footer></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="12" />`
+    + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
 }
 
 function renderStructuredNode(input: NodeDrawInput): string {

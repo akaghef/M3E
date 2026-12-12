@@ -12,7 +12,7 @@
  */
 import type { AliasAccess, AppState, NodeType, TreeNode } from "../../shared/types";
 
-const NODE_TYPES = new Set<NodeType>(["text", "image", "folder", "alias"]);
+const NODE_TYPES = new Set<NodeType>(["text", "meeting-card", "image", "folder", "alias"]);
 
 /** node の Content と nodeType。親子・兄弟順・attributes はここには載せず、別レコードから組む。 */
 export interface NodeContentRecord {

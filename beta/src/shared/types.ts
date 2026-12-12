@@ -1,4 +1,4 @@
-export type NodeType = "text" | "image" | "folder" | "alias";
+export type NodeType = "text" | "image" | "folder" | "alias" | "meeting-card";
 export type AliasAccess = "read" | "write";
 export type LinkDirection = "none" | "forward" | "backward" | "both";
 export type LinkStyle = "default" | "dashed" | "soft" | "emphasis";

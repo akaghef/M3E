@@ -1084,6 +1084,16 @@ export class M3eMcpService {
           visited.add(id);
           const real = model.addNode(parent, n.title as string); created.push(real);
           imported.set(id, real);
+          const node = model.state.nodes[real]!;
+          if (n.node_type !== undefined) {
+            if (n.node_type !== "meeting-card" && n.node_type !== "text") fail("INVALID_STRUCTURE", "Unsupported imported node type.");
+            if (sourceParent === null && n.node_type !== "text") fail("INVALID_STRUCTURE", "The import root becomes a scope.");
+            node.nodeType = n.node_type;
+          }
+          if (n.collapsed !== undefined) {
+            if (typeof n.collapsed !== "boolean") fail("INVALID_STRUCTURE", "collapsed must be a boolean.");
+            node.collapsed = n.collapsed;
+          }
           // Reuse native attributes, including incoming tree-edge labels and provenance.
           if (n.attributes !== undefined) this.patchAttributes(model.state.nodes[real]!, n.attributes);
           for (const child of n.children as unknown[]) add(str(child, "child", 200), real, id);

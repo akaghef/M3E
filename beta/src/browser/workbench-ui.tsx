@@ -178,6 +178,8 @@ type UiSnapshot = {
   cloud: string;
   collab: string;
   displayName: string;
+  meetingCardEnabled: boolean;
+  meetingCardActive: boolean;
   cameraFollow: boolean;
   joinTokenRequired: boolean;
   savedAt: string;
@@ -313,6 +315,8 @@ function readSnapshot(): UiSnapshot {
     cloud: byId("cloud-sync-badge")?.textContent || "Cloud: off",
     collab: byId("collab-sync-badge")?.textContent || "Collab: off",
     displayName,
+    meetingCardEnabled: byId<HTMLButtonElement>("component-meeting-card")?.disabled === false,
+    meetingCardActive: byId("component-meeting-card")?.getAttribute("aria-pressed") === "true",
     cameraFollow: byId("camera-follow-btn")?.getAttribute("aria-pressed") === "true",
     joinTokenRequired: !(byId<HTMLInputElement>("collab-join-token")?.hidden ?? true),
     savedAt: parseField(meta, "savedAt"),
@@ -781,6 +785,8 @@ function RightPanel({
           <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
           <span>{byId("scope-meta")?.textContent || "Scope"}</span>
         </div>
+        {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
+          onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
         <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>

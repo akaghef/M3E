@@ -3,7 +3,7 @@ import type { LayoutNodePosition } from "./layout_port";
 
 export type SurfaceViewName = "Tree" | "Axial" | "Disperse" | "System" | "Lane";
 export type NodeDrawKind = "root" | "plain" | "folder" | "latex" | "status";
-export type NodeDrawType = "text" | "image" | "folder" | "alias";
+export type NodeDrawType = "text" | "image" | "folder" | "alias" | "meeting-card";
 export type AliasDrawState = "none" | "read" | "write" | "broken";
 export type ScopeLockDrawState = "none" | "self" | "other";
 export type NodeDrawShape = "rect" | "rounded" | "pill" | "diamond";
@@ -64,6 +64,7 @@ export interface NodeDrawSurface {
 }
 
 export type NodeDrawContent =
+  | { kind: "meeting-card"; category: string; status: string; area: string; priority: string; summary: string; footer: string }
   | { kind: "agent"; agent: AgentCardRenderInput }
   | { kind: "plainLabel"; labelLines: string[]; fontSize?: number; textAnchor?: "start" | "middle" }
   | { kind: "latexHtml"; html: string; displayMode: boolean };

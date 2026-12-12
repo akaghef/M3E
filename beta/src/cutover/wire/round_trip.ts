@@ -49,7 +49,7 @@ export type RoundTripResult =
   | { readonly ok: false; readonly reason: "tree"; readonly issues: readonly TreeIssue[] }
   | { readonly ok: false; readonly reason: "rename"; readonly rejection: ApplyRejection };
 
-const NODE_TYPES = new Set<NodeType>(["text", "image", "folder", "alias"]);
+const NODE_TYPES = new Set<NodeType>(["text", "meeting-card", "image", "folder", "alias"]);
 const DICTIONARIES = new Set(["nodes", "links", "scopes", "surfaces", "annotations"]);
 const ENVELOPE = new Set(["version", "savedAt", "mapVersion", "tags", "archived", "pinned", "source"]);
 const EXACT = new Set([

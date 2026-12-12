@@ -267,7 +267,10 @@ interface TabularNodeComponent {
   source: "canonical" | "legacy";
 }
 
-type NodeComponent = TabularNodeComponent;
+type NodeComponent = TabularNodeComponent | { version: 1; kind: "meeting-card" };
+const meetingCardSpec = { version: 1, kind: "meeting-card" } as const;
+const meetingCardSize = { w: 356, h: 200 };
+const meetingCardButton = document.getElementById("component-meeting-card") as HTMLButtonElement | null;
 
 const DEFAULT_TABULAR_PROPS: TabularComponentProps = {
   density: "regular",
@@ -301,6 +304,7 @@ function parseNodeComponent(node: TreeNode): NodeComponent | null {
       if (!isRecord(parsed) || parsed["version"] !== 1) {
         return null;
       }
+      if (parsed["kind"] === "meeting-card" && !isAliasNode(node)) return meetingCardSpec;
       if (parsed["kind"] !== "tabular") {
         return null;
       }
@@ -315,6 +319,7 @@ function parseNodeComponent(node: TreeNode): NodeComponent | null {
     }
   }
 
+  if (node.nodeType === "meeting-card") return meetingCardSpec;
   if ((attrs[LEGACY_VIEW_TYPE_ATTR] || "").trim() === "table") {
     return {
       version: 1,
@@ -1136,10 +1141,17 @@ function syncNodeComponentUi(): void {
   const selected = map && viewState.selectedNodeId ? map.state.nodes[viewState.selectedNodeId] : null;
   const component = selected ? parseNodeComponent(selected) : null;
   const isTabular = component?.kind === "tabular";
+  if (meetingCardButton) {
+    const active = selected?.nodeType === "meeting-card";
+    meetingCardButton.classList.toggle("is-active", active);
+    meetingCardButton.setAttribute("aria-pressed", String(active));
+    meetingCardButton.disabled = !selected || isReadOnlyLink() || isFolderNode(selected) || isAliasNode(selected)
+      || Boolean(selected.nodeType && selected.nodeType !== "text" && !active) || isTabular;
+  }
   if (componentTabularToggleBtn) {
     componentTabularToggleBtn.classList.toggle("is-active", isTabular);
     componentTabularToggleBtn.setAttribute("aria-pressed", isTabular ? "true" : "false");
-    componentTabularToggleBtn.disabled = !selected || isAliasNode(selected);
+    componentTabularToggleBtn.disabled = !selected || isAliasNode(selected) || selected.nodeType === "meeting-card";
   }
 }
 
@@ -7585,6 +7597,7 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
     return { w: 120, h: VIEWER_TUNING.layout.leafHeight };
   }
   const agent = readAgentNode(node);
+  if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
   if (agent) return agentNodeMetric(agent);
   const isRoot = nodeId === displayRootId;
   if (!isLatexNode(node) && (config.mode === "tree" || explicitNodeLabelWidth(node) !== null)) {
@@ -7650,7 +7663,7 @@ function cachedLayoutNode(state: AppState, id: string, root: string, config: Str
   const node = state.nodes[id]!;
   const key = JSON.stringify([uiLabel(node), node.text, isLatexNode(node), id === root,
     visibleChildren(node).length === 0, explicitNodeLabelWidth(node), defaultWrapCharacters,
-    readAgentNode(node), config]);
+    readAgentNode(node), parseNodeComponent(node)?.kind, config]);
   return layoutMetricCache.get(id, key, () => measureLayoutNode(state, id, root, config));
 }
 
@@ -7709,8 +7722,9 @@ function buildLayout(state: AppState): LayoutResult {
       const radius = scatterRadiusFor(id, depthOf[id], ids.length), fontSize = scatterFontSizeFor(radius);
       const agent = readAgentNode(state.nodes[id]);
       const label = scatterDisplayLabel(state.nodes[id]);
-      const w = agent ? agentNodeMetric(agent).w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
-      return [id, { radius, fontSize, w, h: agent ? agentNodeMetric(agent).h : Math.max(radius * 2, fontSize * 1.4), agent }];
+      const cardSize = parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent);
+      const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
+      return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize }];
     }));
     const nodes = ids.map(id => {
       const m = metrics.get(id)!, saved = surface?.nodeViews?.[id], seed = seeds[id];
@@ -7734,7 +7748,7 @@ function buildLayout(state: AppState): LayoutResult {
     const pos: LayoutResult["pos"] = {};
     for (const n of snapshot.nodes) {
       const m = metrics.get(n.id)!;
-      pos[n.id] = { x: n.x - n.w / 2, y: n.y, w: m.agent ? m.w : m.radius * 2, h: m.agent ? m.h : m.radius * 2,
+      pos[n.id] = { x: n.x - n.w / 2, y: n.y, w: m.cardSize ? m.w : m.radius * 2, h: m.cardSize ? m.h : m.radius * 2,
         depth: depthOf[n.id], fontSize: m.fontSize, scatterCollapsedGroup: n.collapsed };
     }
     visibleNodeIds.clear(); snapshot.nodes.forEach(n => visibleNodeIds.add(n.id));
@@ -7757,8 +7771,9 @@ function buildLayout(state: AppState): LayoutResult {
       const nodeStyles = effectiveNodeStyleAttrs(node);
       const label = diagramLabel(node, nodeStyles);
       const previewLayout = buildFlowPreviewLayout(node);
-      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, previewLayout?.totalWidth, previewLayout?.totalHeight]);
+      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, previewLayout?.totalWidth, previewLayout?.totalHeight]);
       boxSizes[nodeId] = layoutMetricCache.get(nodeId, metricKey, () => {
+        if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
         const baseMetric = isLatexNode(node) ? measureLatex(node.text) : measureNodeLabel(label, VIEWER_TUNING.typography.nodeFont);
         return previewLayout ? {
           w: Math.max(baseMetric.w + 28, previewLayout.totalWidth),
@@ -8339,7 +8354,13 @@ function renderScene(incremental: boolean): void {
     const aliasState = nodeDrawAliasState(node);
     const fontSize = p.fontSize ?? (treatAsRoot ? VIEWER_TUNING.typography.rootFont : VIEWER_TUNING.typography.nodeFont);
     const agent = readAgentNode(node);
-    const content: NodeDrawInput["content"] = agent ? {
+    const attrs = node.attributes || {};
+    const content: NodeDrawInput["content"] = parseNodeComponent(node)?.kind === "meeting-card" ? {
+      kind: "meeting-card", category: attrs["m3e:meeting-kind"] || "", status: attrs["m3e:meeting-status"] || "",
+      area: attrs["m3e:meeting-area"] || "", priority: attrs["m3e:meeting-priority"] || "",
+      summary: attrs["m3e:meeting-summary"] || node.details || "",
+      footer: [attrs["m3e:meeting-owner"], attrs["m3e:meeting-due"], attrs["m3e:meeting-source"]].filter(Boolean).join(" · "),
+    } : agent ? {
       kind: "agent", agent: {
         card: agent, width: 320, lod: agentNodeLod(viewState.zoom), displayAt: Date.now(),
         sprite: petCatalog.some(pet => pet.id === agent.icon)
@@ -8485,7 +8506,8 @@ function renderScene(incremental: boolean): void {
 
     const children = scatterSurface ? [] : visibleChildren(node);
     stableScene.remember(nodeId, children, paintDependency(nodeId));
-    const nodeComponent = scatterSurface ? null : parseNodeComponent(node);
+    const component = scatterSurface ? null : parseNodeComponent(node);
+    const nodeComponent = component?.kind === "tabular" ? component : null;
     const nodeStyles = effectiveNodeStyleAttrs(node);
     if (!layout.lane && !nodeComponent) {
       const geometry = (position: LayoutResult["pos"][string] | undefined) => position && [position.x, position.y, position.w, position.h, position.depth, position.branchSide, position.branchPortSide];
@@ -14743,7 +14765,7 @@ function subtreeSnapshotFromClipboard(node: ClipboardSnapshotNode): SubtreeSnaps
 }
 
 function clipboardNodeFromSnapshot(snapshot: SubtreeSnapshot): ClipboardSnapshotNode {
-  const nodeType = snapshot.nodeType === "image" || snapshot.nodeType === "folder" || snapshot.nodeType === "alias"
+  const nodeType = snapshot.nodeType === "meeting-card" || snapshot.nodeType === "image" || snapshot.nodeType === "folder" || snapshot.nodeType === "alias"
     ? snapshot.nodeType
     : "text";
   return {
@@ -14893,7 +14915,7 @@ function sanitizeSubtreeSnapshot(raw: unknown): SubtreeSnapshot | null {
     return null;
   }
   const record = raw as Partial<SubtreeSnapshot>;
-  const nodeType = record.nodeType === "image" || record.nodeType === "folder" || record.nodeType === "alias"
+  const nodeType = record.nodeType === "meeting-card" || record.nodeType === "image" || record.nodeType === "folder" || record.nodeType === "alias"
     ? record.nodeType
     : "text";
   return {
@@ -15361,6 +15383,22 @@ viewSystemBtn?.addEventListener("click", () => {
 
 viewScatterBtn?.addEventListener("click", () => {
   setSurfaceViewMode("scatter");
+});
+
+meetingCardButton?.addEventListener("click", () => {
+  if (meetingCardButton.disabled || !map || !viewState.selectedNodeId || isReadOnlyLink()) return;
+  const node = getNode(viewState.selectedNodeId);
+  pushUndoSnapshot({ nodes: [node.id] }, ["nodeType", "attributes"]);
+  const attrs = ensureNodeAttributes(node);
+  if (node.nodeType === "meeting-card") {
+    node.nodeType = "text";
+    delete attrs[NODE_COMPONENT_ATTR];
+  } else {
+    node.nodeType = "meeting-card";
+    attrs[NODE_COMPONENT_ATTR] = JSON.stringify(meetingCardSpec);
+  }
+  touchDocument(false, { nodes: [node.id] });
+  focusBoard(board);
 });
 
 componentTabularToggleBtn?.addEventListener("click", () => {

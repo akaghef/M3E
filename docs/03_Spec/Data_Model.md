@@ -83,7 +83,7 @@ M3E のノードは **実体ノード** と **参照ノード** の 2 種に大�
 
 | 分類 | 定義 | 現在の nodeType |
 |------|------|----------------|
-| **実体ノード** | 固有の内容を持ち、ツリー上に正本が 1 箇所だけ存在するノード。子を持てる。scope に所属する | `text`, `image`, `folder` |
+| **実体ノード** | 固有の内容を持ち、ツリー上に正本が 1 箇所だけ存在するノード。子を持てる。scope に所属する | `text`, `image`, `folder`, `meeting-card` |
 | **参照ノード** | 他ノードへの参照であり、固有の内容を持たない。子を持てない（leaf 強制） | `alias` |
 
 #### 実体ノードの共通性質
@@ -110,6 +110,7 @@ M3E のノードは **実体ノード** と **参照ノード** の 2 種に大�
 | `image` | 実体 | 画像参照を持つノード | 可 | なし |
 | `folder` | 実体 | scope の根になるノード。子は folder scope に所属する | 可 | 子 scope を作る |
 | `alias` | 参照 | 実体ノードへの参照窓。read/write 権限を持つ | 不可 | なし |
+| `meeting-card` | 実体 | 会議の議題または作業。登録済みHTMLコンポーネント `meeting-card` で表す | 可 | なし |
 
 ### 新しい nodeType を追加するときの規則
 
@@ -141,6 +142,7 @@ HTML object は `nodeType` ではなく、実体ノードに付与される表�
 - viewer は登録済み `kind` だけを描画する。
 - raw HTML / raw CSS は node data に保存しない。
 - ユーザー由来の text / attributes は escape して表示し、HTML として実行しない。
+- `meeting-card` は件名を node の text から、分類・状態・領域・優先度・要旨・担当・期限・出典を順に `m3e:meeting-kind/status/area/priority/summary/owner/due/source`（各 key は `m3e:meeting-` で始まる）から表示する。同名の実体 node type の既定コンポーネントでもある。子 node への親子関係を表示する。
 - `tabular` は最初の registered component であり、子ノードを row、子ノード attributes を column として読む。
 - `m3e:view-type = "table"` は旧形式の読み取り互換として扱うが、新規保存は `m3e:component` を正とする。
 
