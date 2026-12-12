@@ -186,7 +186,7 @@ map を記述・設計する4区分。独立した保存層や固定の処理順
 | **Topology（構造）** | How is it structured? — 情報をどのような要素・接続・順序・境界で組織するか | Content, node, edge, parent edge, relation edge, alias, scope, spine, Layout | Content の解釈・構造化結果。接続だけでなく scope の認知・編集境界と `children[]` の兄弟順序を含む。座標は含まない |
 | **Layout（配置）** | Where is it placed? — 構造をどのように空間配置するか | Topology, Style, Surface View, depth 軸, breadth 軸 | 座標・間隔・方向・接続経路の幾何を扱う。既存 [Surface View 仕様](../03_Spec/map_layout_modes.md) を再利用する。View の切替だけでは Topology を変えない |
 | **Style（視覚表現）** | How does it appear? — 各表示要素をどのように視覚表現するか | Content, Layout, EdgeStyle, LinkStyle | 色・形状・線種・書体・文字サイズ・強調など。文字の内容は Content。既存 [視覚設計方針](../04_Architecture/Visual_Design_Guidelines.md) を再利用する。描画寸法を通じて Layout を制約する |
-| **パレット** | 各 node の表示色を決める、スクリプトで記述した規則 | node, Style | 例：担当する agent ごとに node を色分けする。 |
+| **パレット** | node ごとの表示色を制御する規則。agent がスクリプトで記述できる。 | node, Style, agent, フィルタ | 例：担当する agent ごとに色を変える。map ごとに付け外しでき、フィルタとは独立に GUI のチェックまたは選択で適用・解除する。[適用の要件](../../.kiro/specs/viewer-filter/requirements.md#マップごとの適用) |
 | **display intent（表示目的）** | 何を先に認識し、何を比較し、どの関係を主として読ませるかという目的・要求条件 | Topology, Layout, Style, Map Manager | 第5の区分ではない。Content の忠実性と明示的な構造制約を守った上で、Topology・Layout・Style の判断を方向付ける |
 | **collapse（折り畳み）** | 永続的な接続・順序・scope 境界を保ち、可視部分木を縮約する表示操作 | Topology, Layout, scope, Surface View | Topology の編集とは区別する。可視グラフ・配置入力・表示記号は変わる。collapse 状態の保存は永続 Topology の変更を意味しない。`scopen` とは別操作 |
 
@@ -285,7 +285,7 @@ map を記述・設計する4区分。独立した保存層や固定の処理順
 | **viewer** | map を描画するブラウザ UI | map, meta-panel | |
 | **Pane** | 画面のレイアウトを分割して確保した区画 | Panel, viewer | M3E リポジトリでの GUI 用語法。Inspector などの役割とは独立し、分割区画として配置する場合は `Inspector pane` と呼ぶ |
 | **Panel** | 他の領域の上に浮かせて表示する UI のまとまり | Pane, viewer | M3E リポジトリでの GUI 用語法。ドラッグで移動できることは必須としない。Inspector を浮かせて表示する場合は `Inspector panel` と呼ぶ |
-| **フィルタ** | 表示する対象を選ぶ選択 UI。外れたものは薄くし、Layout は動かさない。 | node, relation edge, Layout | |
+| **フィルタ** | node と edge の可視性を制御する規則。agent がスクリプトで記述できる。 | node, edge, Layout, agent, パレット | 例：条件に合わない対象を元の位置で薄く表示する。map ごとに付け外しでき、パレットとは独立に GUI のチェックまたは選択で適用・解除する。[適用の要件](../../.kiro/specs/viewer-filter/requirements.md#マップごとの適用) |
 | **実現段階** | relation edge が表す関係がどこまで実現しているかの段階（CURRENT＝動作を確認した関係、TO-BE＝採用した設計）。 | relation edge, attributes, フィルタ | 保存キーは attributes の `confidence`。 |
 | **Annotation Panel** | 注釈ツール（Pen / Highlighter / Date label / Eraser / Select）の切り替えと、色・太さ・透明度の設定をまとめた Panel | Panel, Inspector, viewer | Inspector は node 情報・Node actions・Collaboration などのメタ要素を置く場所で、注釈の色・太さ・透明度は Annotation Panel に分離した |
 | **viewport** | Viewer の描画面に表示される範囲。pan（表示範囲の位置）と zoom によって決まる | viewer, pan, zoom, ViewState, scope | ViewState のセッション状態として scope ごとに保持する。scope に入る時は fit-to-content にリセットし、戻る時は元の位置に復元する。map には保存せず、Cloud Sync 対象外 |
