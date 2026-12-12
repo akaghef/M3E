@@ -15,7 +15,7 @@ class DisplayScripts {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.state;
   private publish(error = "") {
-    const entries = [...this.entries.values()];
+    const entries = [...this.entries.values()].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     const active = entries.flatMap(entry => entry.enabled && this.compiled.has(ruleId(entry)) ? [this.compiled.get(ruleId(entry))!] : []);
     const same = active.length === this.state.active.length && active.every((rule, i) => rule === this.state.active[i]);
     this.state = { entries, error, active: same ? this.state.active : active };
@@ -70,7 +70,7 @@ class DisplayScripts {
     } catch (error) { this.report(error); }
   }
   sync = (event: StorageEvent) => {
-    if (!event.key?.startsWith(this.prefix) || event.storageArea !== localStorage) return;
+    if (!this.prefix || !event.key?.startsWith(this.prefix) || event.storageArea !== localStorage) return;
     if (event.newValue) void this.restore(event.key, event.newValue);
     else {
       const id = event.key.slice(this.prefix.length);

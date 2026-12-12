@@ -19,15 +19,16 @@ export class ViewerFilterScene {
   private scripts?: ScriptPaint;
   private dimmedNodes = new Set<string>();
   private originals = new WeakMap<SVGElement, { value: string; priority: string }>();
-  apply(root: SVGSVGElement, result: FilterResult, selection: FilterSelection, nodes: Record<string, FilterNode & { parentId?: string | null }>, scripts?: ScriptPaint): void {
+  apply(root: SVGElement, result: FilterResult, selection: FilterSelection, nodes: Record<string, FilterNode & { parentId?: string | null }>, scripts?: ScriptPaint): void {
     this.scripts = scripts;
     this.dimmedNodes = new Set(result.active ? Object.keys(nodes).filter(id => !result.nodes.has(id)) : []);
     const elements = Array.from(root.querySelectorAll<SVGElement>(primitives)).filter(element =>
-      !element.closest("defs,marker,clipPath,mask,.link-port-controls") && !element.matches(".graph-link-hit") && (!element.matches(".node-hit:not(.scatter-node-circle)") || !!scripts?.active || element.hasAttribute("data-script-fill")));
+      !element.closest("defs,marker,clipPath,mask,.link-port-controls") && !element.matches(".graph-link-hit") && (!element.matches(".node-hit:not(.scatter-node-circle)") || !!scripts?.active || element.hasAttribute("data-script-fill") || this.originals.has(element)));
     // Restore first: computed styles can depend on selection and inherited styles.
     for (const element of elements) {
       const original = this.originals.get(element);
       if (original) {
+        this.originals.delete(element);
         if (original.value) element.style.setProperty("opacity", original.value, original.priority);
         else element.style.removeProperty("opacity");
         if (!element.getAttribute("style")) element.removeAttribute("style");
@@ -56,12 +57,17 @@ export class ViewerFilterScene {
       let scriptVisible = true;
       if (scripts?.active) {
         if (source && target) scriptVisible = scripts.edge(source, target, linkId);
+        else if (linkId) {
+          const link = scripts.link(linkId);
+          if (link) scriptVisible = scripts.edge(link.sourceNodeId, link.targetNodeId, linkId);
+        } else if (id && (element.classList.contains("timeline-stem") || element.classList.contains("edge-label")) && nodes[id]?.parentId)
+          scriptVisible = scripts.edge(nodes[id].parentId!, id);
         else if (id) scriptVisible = scripts.node(id).visible;
       }
-      if (id && (scripts?.active || element.hasAttribute("data-script-fill")) && element.matches(".node-hit,.node-visual-box,.folder-box,.root-box,.scatter-node-circle,[data-lane-header]")) {
+      if (id && (scripts?.active || element.hasAttribute("data-script-fill")) && element.matches(".node-hit,.node-visual-box,.folder-box,.root-box,.scatter-node-circle,.agent-card-surface,[data-lane-header]")) {
         // Preserve the underlying inline fill; removing the rule reveals even an edit made while active.
         const color = scripts?.node(id).color;
-        const paintable = !element.closest("[data-agent-node-id]") && !element.matches(".meeting-card-hit");
+        const paintable = (!element.closest("[data-agent-node-id]") || element.matches(".agent-card-surface")) && !element.matches(".meeting-card-hit");
         if (color && paintable) {
           element.setAttribute("data-script-fill", "");
           element.style.setProperty("--m3e-script-fill", color);

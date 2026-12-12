@@ -4,7 +4,7 @@ import assignedBranches from "./display-scripts/assigned-branches.mjs?raw";
 import byAssignee from "./display-scripts/by-assignee.mjs?raw";
 
 const examples = [
-  {kind: "filter", name: "担当のある枝を強調", source: assignedBranches},
+  {kind: "filter", name: "担当者と担当先を強調", source: assignedBranches},
   {kind: "palette", name: "担当ごとの色分け", source: byAssignee},
 ] as const;
 
@@ -32,7 +32,7 @@ export function DisplayScriptMenu() {
           <button type="button" aria-label={entry.name + "をマップから外す"} title="マップから外す" onClick={() => displayScripts.remove(ruleId(entry))}>外す</button>
         </div>)}
         {!state.entries.some(e => ruleId(e) === ruleId(example)) && <button type="button" onClick={() => void add(example.source)}>
-          ＋ {example.name}を追加</button>}
+          ＋ {example.name}</button>}
       </fieldset>)}
       <button type="button" onClick={() => input.current?.click()}>スクリプトを読み込む…</button>
       <input type="file" ref={input} hidden accept=".js,.mjs" multiple aria-label="表示規則のファイル" onChange={async event => {

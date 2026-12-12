@@ -22,7 +22,12 @@ export class ScriptPaint {
     this.state = state; this.rules = rules; this.direct = undefined;
     this.inherited.clear(); this.nodes.clear(); this.edges.clear(); this.failed.clear();
   }
-  invalidateNode(id: string) { this.nodes.delete(id); }
+  nodeChangeAffectsEdges(id: string) {
+    const previous = this.nodes.get(id);
+    this.nodes.delete(id);
+    return this.ownerSlots.has(id) || (!!previous && previous.visible !== this.node(id).visible);
+  }
+  link(id: string) { return this.state?.links?.[id]; }
   private owners(id: string): Assignee[] {
     const state = this.state!;
     if (!this.direct) {
@@ -91,7 +96,7 @@ export class ScriptPaint {
     const link = linkId ? this.state?.links?.[linkId] : undefined;
     const child = this.state?.nodes[target];
     const json = JSON.stringify({ kind: linkId ? "relation" : "parent", source, target,
-      relationType: link?.relationType ?? child?.edgeRelationType, attributes: link ? link.attributes : child?.edgeAttributes });
+      relationType: linkId ? link?.relationType : child?.edgeRelationType, attributes: link ? link.attributes : child?.edgeAttributes });
     const visible = this.rules.every(rule => rule.kind !== "filter" || this.eval(rule, "edge", json) !== false);
     this.edges.set(key, visible); return visible;
   }

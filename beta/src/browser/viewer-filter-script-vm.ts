@@ -25,6 +25,7 @@ export async function compileRule(source: string) {
   try {
     const module = keep(vm.unwrapResult(vm.evalCode(source, "rule.mjs", { type: "module" })));
     const rule = keep(vm.getProp(module, "default"));
+    if (vm.typeof(rule) !== "object" || vm.eq(rule, vm.null)) throw Error("export default に表示規則を指定してください。");
     const nameField = keep(vm.getProp(rule, "name"));
     const name = vm.typeof(nameField) === "string" ? vm.getString(nameField).trim() : "";
     const kind = vm.getString(keep(vm.getProp(rule, "kind")));

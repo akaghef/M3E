@@ -8689,7 +8689,7 @@ function renderScene(incremental: boolean): void {
     patchDocumentScene = (touches, reorder, childrenUnchanged) => {
       if (map?.state !== state || retainedContext !== saveViewKey() || viewerFilter.getSnapshot().result.active || !retainedSceneBounds.box) return false;
       const changed = new Set(touches.nodes);
-      if (scriptPaint.active && (!childrenUnchanged || touches.links?.length || touches.edges?.length)) return false;
+      if (scriptPaint.active && (!childrenUnchanged || touches.links?.length || touches.edges?.length || [...changed].some(id => scriptPaint.nodeChangeAffectsEdges(id)))) return false;
       if ((changed.has(displayRootId) && !childrenUnchanged) || (reorder && (structuredMode !== "tree" || orreryNetwork.enabled || lineSelection.hasGraphLinks(reorder.changed)))) return false;
       // Components and previews can own geometry beyond their measured node box.
       for (const id of changed) if (!state.nodes[id] || parseNodeComponent(state.nodes[id]) || nodeAuxMarkup.get(id)) return false;
@@ -8706,9 +8706,8 @@ function renderScene(incremental: boolean): void {
           retainedSceneBounds.set(`node:${id}`, fragmentBox(`node:${id}`));
           const fragment = retainedSvgScene.element(`node:${id}`)!;
           if (scriptPaint.active) {
-            scriptPaint.invalidateNode(id);
             const { result, selection } = viewerFilter.getSnapshot();
-            filterScene.apply(fragment as SVGSVGElement, result, selection, state.nodes, scriptPaint);
+            filterScene.apply(fragment, result, selection, state.nodes, scriptPaint);
           }
           refreshCapturedNodeFragment(canvas, id, fragment); lineSelection.refreshNode(id, fragment);
           if (reorder) {
@@ -9466,7 +9465,11 @@ function refreshSvgNodeInteraction(id: string): void {
     dropTarget: viewState.dragState?.proposal?.kind === "reparent" && viewState.dragState.proposal.parentId === id,
   } };
   retainedSvgScene.patch(`node:${id}`, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
-  applyViewFilter();
+  const fragment = retainedSvgScene.element(`node:${id}`);
+  if (fragment && (scriptPaint.active || viewerFilter.getSnapshot().result.active)) {
+    const { result, selection } = viewerFilter.getSnapshot();
+    filterScene.apply(fragment, result, selection, map?.state.nodes || {}, scriptPaint);
+  }
   nodeDrawInputs.set(id, input);
 }
 
