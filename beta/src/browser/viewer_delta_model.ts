@@ -161,7 +161,7 @@ function sanitizeSurfaceKind(raw: unknown): SurfaceKind | null {
     || raw === "system"
     || raw === "scatter"
     || raw === "logic-chart"
-    || raw === "timeline" || raw === "lane"
+    || raw === "radial" || raw === "timeline" || raw === "lane"
     ? raw
     : null;
 }
@@ -171,7 +171,7 @@ function sanitizeSurfaceLayout(raw: unknown): SurfaceLayout | null {
     || raw === "flow-lr"
     || raw === "scatter"
     || raw === "logic-chart"
-    || raw === "timeline" || raw === "lane"
+    || raw === "radial" || raw === "timeline" || raw === "lane"
     ? raw
     : null;
 }
@@ -182,6 +182,7 @@ function defaultSurfaceKindForScopeNode(node: TreeNode): SurfaceKind {
   // Legacy persisted layout: migrate on read to the Tree two-sided preset.
   if (rawLayout === "mindmap" || rawLayout === "balanced-tree") return "tree";
   if (rawLayout === "logic-chart") return "logic-chart";
+  if (rawLayout === "radial") return "radial";
   if (rawLayout === "timeline") return "timeline";
   if (rawLayout === "scatter") return "scatter";
   return "tree";

@@ -10,13 +10,13 @@ declare const joint: any;
 type NodeType = "text" | "image" | "folder" | "alias" | "meeting-card";
 type AliasAccess = "read" | "write";
 type ThinkingMode = "flash" | "rapid" | "deep";
-type SurfaceViewMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "lane" | "mindmap";
+type SurfaceViewMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane" | "mindmap";
 type GraphLinkDirection = "none" | "forward" | "backward" | "both";
 type GraphLinkStyle = "default" | "dashed" | "soft" | "emphasis";
 type LinkPort = "auto" | "left" | "right" | "top" | "bottom";
 type MapNodeClass = "entity" | "scope";
-type SurfaceKind = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "lane" | "mindmap";
-type SurfaceLayout = "tree" | "flow-lr" | "scatter" | "logic-chart" | "timeline" | "lane" | "mindmap";
+type SurfaceKind = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane" | "mindmap";
+type SurfaceLayout = "tree" | "flow-lr" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane" | "mindmap";
 type SurfaceSpace = "tight" | "normal" | "loose";
 type SurfaceLayoutDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 type SurfaceDepthAlign = "aligned" | "packed";
@@ -389,7 +389,7 @@ interface Window {
       edge?: { route?: SurfaceEdgeRoute };
       link?: { route?: SurfaceLinkRoute };
       displayRootId?: string;
-      structuredMode?: "tree" | "logic-chart" | "timeline";
+      structuredMode?: "tree" | "logic-chart" | "timeline" | "radial";
       space?: SurfaceSpace;
     },
   ) => {

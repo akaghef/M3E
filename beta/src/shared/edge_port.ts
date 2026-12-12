@@ -13,7 +13,7 @@ export interface EdgePortPoint {
   side: EdgePortSide;
 }
 
-export type SurfaceViewName = "Tree" | "Axial" | "Disperse" | "System" | "Lane";
+export type SurfaceViewName = "Tree" | "Axial" | "Radial" | "Disperse" | "System" | "Lane";
 export type PrimaryDirection = "right" | "left" | "up" | "down";
 export type TreeDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 export type TreeBranchSide = "left" | "right" | "up" | "down";
@@ -26,7 +26,7 @@ export type EdgeDirection =
   // the canonical `left/right` direction instead.
   | { view: "Tree"; direction: "both"; branchSide: TreeBranchSide }
   | { view: "Axial"; direction: PrimaryDirection }
-  | { view: "Disperse"; direction: DisperseDirection; vector?: { x: number; y: number } }
+  | { view: "Disperse" | "Radial"; direction: DisperseDirection; vector?: { x: number; y: number } }
   | { view: "Lane"; direction: "right" | "down" }
   | { view: "System"; direction: SystemDirection; vector?: { x: number; y: number } };
 

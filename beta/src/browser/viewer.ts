@@ -30,6 +30,7 @@ import { initializeViewerTheme } from "./viewer_theme";
 import { laneLinkGeometry } from "../shared/lane_layout";
 import { laneGrabMove, laneNavigationTarget, type LaneGrid } from "../shared/lane_navigation";
 import { LaneViewController } from "./lane_view_controller";
+import { prepareRadialLayout, radialPositions } from "../shared/radial_layout";
 import { surfaceLayoutForKind } from "../shared/surface_layout";
 import { laneFrames, laneLinkParts, laneNodeInput } from "./lane_scene";
 import { renderUpdateMetrics } from "../rendering/render_update_metrics";
@@ -117,6 +118,7 @@ const modeRapidBtn = document.getElementById("mode-rapid");
 const modeDeepBtn = document.getElementById("mode-deep");
 const viewTreeBtn = document.getElementById("view-tree");
 const viewLogicChartBtn = document.getElementById("view-logic-chart");
+const viewRadialBtn = document.getElementById("view-radial");
 const viewTimelineBtn = document.getElementById("view-timeline");
 const viewSystemBtn = document.getElementById("view-system");
 const viewScatterBtn = document.getElementById("view-scatter");
@@ -589,9 +591,13 @@ function saveViewKey(): string {
   return JSON.stringify([currentScopeRootId(), viewState.surfaceViewMode, viewState.surfaceLayoutDirection, viewState.surfaceSpace]);
 }
 
-function trackSavedState(): void {
+function trackSavedState(persistedCollections?: { scopes: boolean; surfaces: boolean }): void {
   if (!map) return;
   lastServerBaseState = cloneStateForSave(map.state);
+  // A legacy map acquires these collections in the viewer. Its first saved
+  // surface selection must create them against the actual server before-image.
+  if (persistedCollections && !persistedCollections.scopes) delete lastServerBaseState!.scopes;
+  if (persistedCollections && !persistedCollections.surfaces) delete lastServerBaseState!.surfaces;
   saveStateTracker = new SaveStateTracker(lastServerBaseState!, map.state, { indexedEdges: true });
   preparedSaveState = null;
 }
@@ -1020,6 +1026,7 @@ function thinkingModeLabel(mode: ThinkingMode): string {
 }
 
 function surfaceViewModeLabel(mode: SurfaceViewMode): string {
+  if (mode === "radial") return "Radial";
   if (mode === "lane") return "Lane";
   if (mode === "system") return "System";
   if (mode === "scatter") return "Disperse";
@@ -1031,6 +1038,7 @@ function surfaceViewModeLabel(mode: SurfaceViewMode): string {
 /** URL view selection is ephemeral: it never writes the map's primary surface. */
 function requestedSurfaceViewMode(): SurfaceViewMode | null {
   if (REQUESTED_SURFACE === "scatter") return "scatter";
+  if (REQUESTED_SURFACE === "radial") return "radial";
   if (REQUESTED_SURFACE === "tree") return "tree";
   return null;
 }
@@ -1063,6 +1071,7 @@ function inferSurfaceViewModeForScope(scopeId: string): SurfaceViewMode {
   // Legacy persisted mode: migrate on read to the Tree two-sided preset.
   if (rawLayout === "mindmap" || rawLayout === "balanced-tree") return "tree";
   if (rawLayout === "logic-chart") return "logic-chart";
+  if (rawLayout === "radial") return "radial";
   if (rawLayout === "timeline") return "timeline";
   if (rawLayout === "scatter") return "scatter";
   return "tree";
@@ -1122,7 +1131,7 @@ function syncThinkingModeUi(): void {
   document.documentElement.dataset.surfaceDepthAlign = viewState.surfaceDepthAlign;
   document.documentElement.dataset.surfaceEdgeRoute = viewState.surfaceEdgeRoute;
   document.documentElement.dataset.surfaceLinkRoute = viewState.surfaceLinkRoute;
-  const layoutSuffix = surfaceMode
+  const layoutSuffix = surfaceMode && surfaceMode !== "radial"
     ? ` / ${surfaceSpaceLabel(viewState.surfaceSpace)} / ${surfaceLayoutDirectionLabel(viewState.surfaceLayoutDirection)}`
     : "";
   modeMetaEl.textContent = `mode: ${thinkingModeLabel(mode)} / ${surfaceViewModeLabel(viewState.surfaceViewMode)}${layoutSuffix} / level ${viewState.concretenessLevel}`;
@@ -1131,6 +1140,7 @@ function syncThinkingModeUi(): void {
   modeDeepBtn?.classList.toggle("is-active", mode === "deep");
   viewTreeBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "tree");
   viewLogicChartBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "logic-chart");
+  viewRadialBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "radial");
   viewTimelineBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "timeline");
   viewSystemBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "system");
   viewScatterBtn?.classList.toggle("is-active", viewState.surfaceViewMode === "scatter");
@@ -1187,6 +1197,10 @@ function setSurfaceViewMode(mode: SurfaceViewMode): void {
   if (viewState.surfaceViewMode === mode) {
     syncThinkingModeUi();
     return;
+  }
+  if (viewState.surfaceViewMode === "radial" && radialJob?.worker) {
+    radialJob.worker.terminate();
+    radialJob = null;
   }
   if (viewState.surfaceViewMode === "scatter" && mode !== "scatter") {
     stopScatterAnimation(true);
@@ -7563,6 +7577,7 @@ function structuredSurfaceMode(): StructuredSurfaceMode | null {
   if (
     viewState.surfaceViewMode === "tree"
     || viewState.surfaceViewMode === "logic-chart"
+    || viewState.surfaceViewMode === "radial"
     || viewState.surfaceViewMode === "timeline"
   ) {
     return viewState.surfaceViewMode;
@@ -7608,8 +7623,8 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
   }
   if (isRoot) {
     return measureWrappedNodeLabel(uiLabel(node), config.rootFontSize, config.rootMaxWidth, {
-      minWidth: config.rootMinWidth,
-      minHeight: VIEWER_TUNING.layout.rootHeight,
+      minWidth: config.mode === "radial" ? 96 : config.rootMinWidth,
+      minHeight: config.mode === "radial" ? 40 : VIEWER_TUNING.layout.rootHeight,
       padX: 34,
       padY: 16,
     });
@@ -7665,6 +7680,44 @@ function cachedLayoutNode(state: AppState, id: string, root: string, config: Str
     visibleChildren(node).length === 0, explicitNodeLabelWidth(node), defaultWrapCharacters,
     readAgentNode(node), parseNodeComponent(node)?.kind, config]);
   return layoutMetricCache.get(id, key, () => measureLayoutNode(state, id, root, config));
+}
+
+// The first paint uses the radial seed. Relax off the UI thread and replace
+// only the matching result, even when views or scopes change during a solve.
+interface RadialJob {
+  key: string;
+  layout: LayoutResult;
+  worker: Worker | null;
+  fitCamera?: string;
+}
+let radialJob: RadialJob | null = null;
+function radialCameraKey(): string {
+  return [viewState.cameraX, viewState.cameraY, viewState.zoom].join(",");
+}
+function radialViewerLayout(key: string, graph: VisibleLayoutGraph, metrics: Record<string, LayoutNodeMetric>, root: string): LayoutResult {
+  if (radialJob?.key === key) return radialJob.layout;
+  radialJob?.worker?.terminate();
+  const input = prepareRadialLayout(graph, metrics, root, viewState.surfaceSpace);
+  const worker = new Worker(new URL("../workers/radial_layout.ts", import.meta.url), { type: "module" });
+  const job: RadialJob = { key, layout: radialPositions(input, input.graph.nodes), worker };
+  radialJob = job;
+  worker.onmessage = (event: MessageEvent<LayoutResult>) => {
+    worker.terminate();
+    job.worker = null;
+    if (job !== radialJob) return;
+    job.layout = event.data;
+    if (viewState.surfaceViewMode !== "radial" || currentScopeRootId() !== root) return;
+    const refit = job.fitCamera === radialCameraKey();
+    render();
+    if (refit) fitDocument();
+  };
+  worker.onerror = () => {
+    worker.terminate();
+    job.worker = null;
+    if (radialJob === job && viewState.surfaceViewMode === "radial") setStatus("Radial の力学配置を計算できませんでした。", true);
+  };
+  worker.postMessage(input);
+  return job.layout;
 }
 
 function buildLayout(state: AppState): LayoutResult {
@@ -7793,6 +7846,9 @@ function buildLayout(state: AppState): LayoutResult {
   const { treeCache: _cache, ...layoutOptions } = options;
   const key = JSON.stringify([mode, layoutOptions,
     nodeIds.map(id => [id, childrenOf(id), boxSizes[id]]), localLinks]);
+  if (mode === "radial") {
+    return radialViewerLayout(key, { nodeIds, childrenOf, graphLinks: localLinks }, boxSizes, displayRootId);
+  }
   return activeLayoutCache.result.get("layout", key, () => layoutPortLayout(
     { nodeIds, childrenOf, graphLinks: localLinks }, boxSizes, mode, options,
   ));
@@ -7851,9 +7907,10 @@ function layoutEdgePath(
   child: LayoutResult["pos"][string],
   route: SurfaceEdgeRoute = viewState.surfaceEdgeRoute,
 ): { d: string; labelX: number; labelY: number; sourceSide: EdgeAnchorSide; targetSide: EdgeAnchorSide } {
-  const parentRect = mode === "tree" ? treeBoxRect(parent) : positionRect(parent);
-  const childRect = mode === "tree" ? treeBoxRect(child) : positionRect(child);
-  const routeStyle: EdgeRouteStyle = route === "straight" ? "line" : route === "elbow" ? "orthogonal" : "curve";
+  const box = mode === "tree" || mode === "radial" ? treeBoxRect : positionRect;
+  const parentRect = box(parent);
+  const childRect = box(child);
+  const routeStyle: EdgeRouteStyle = route === "straight" || (mode === "radial" && route === "elbow") ? "line" : route === "elbow" ? "orthogonal" : "curve";
   const routed = routeParentChildEdge({
     relation: { kind: "parent-child", parentNodeId: "parent", childNodeId: "child" },
     parentRect,
@@ -8146,7 +8203,7 @@ function renderScene(incremental: boolean): void {
     const pairOffsetIndex = renderedPairOffsets.get(pairKey) ?? 0;
     renderedPairOffsets.set(pairKey, pairOffsetIndex + 1);
 
-    const linkBoundsMode: LinkConnectionBoundsMode = structuredMode === "tree" ? "tree" : "box";
+    const linkBoundsMode: LinkConnectionBoundsMode = structuredMode === "tree" || structuredMode === "radial" ? "tree" : "box";
     const { source: sourceEnd, target: targetEnd } = layout.lane ? laneLinkGeometry(layout, link) : edgeEndsForGraphLink(sourcePos, targetPos, link, 0, linkBoundsMode);
     // If the rendered node appears as a portal subsystem (`[[...]]`), push the edge end past the bracket glyph.
     const sourceIsPortal = isScopePortalNode(sourceRenderNode);
@@ -8373,7 +8430,7 @@ function renderScene(incremental: boolean): void {
           kind: "plainLabel" as const,
           labelLines: p.labelLines || splitLabelLines(treatAsRoot ? (uiLabel(node) || "(empty)") : label),
           fontSize,
-          textAnchor: treatAsRoot ? "middle" as const : "start" as const,
+          textAnchor: treatAsRoot || structuredMode === "radial" ? "middle" as const : "start" as const,
         };
     return {
       node: {
@@ -13889,10 +13946,13 @@ function loadPayload(payload: unknown, preferredSelectionId = ""): void {
   finishGrab(false);
   resetFitCycle();
   try {
+    const raw = payload as Partial<SavedMap> | null;
+    const state = raw?.state ?? payload as AppState | null;
+    const persistedCollections = { scopes: Boolean(state?.scopes), surfaces: Boolean(state?.surfaces) };
     map = ensureDocShape(payload);
     concretenessView = null; concretenessFrames.clear(); viewState.concretenessLevel = 0;
     lastServerSavedAt = map.savedAt || null;
-    trackSavedState();
+    trackSavedState(persistedCollections);
     hydrateLinearNotesFromDocState();
     hydrateLinearTextFontScaleFromDocState();
     if (map.state.linearPanelWidth != null) {
@@ -14076,7 +14136,9 @@ function fitTarget(mode: FitMode, options: CameraMoveOptions = {}): boolean {
 function fitDocument(options: CameraMoveOptions = {}): boolean {
   resetFitCycle();
   // Model/layout changes render at their owner; fitting only moves the camera.
-  return fitTarget("graph", options);
+  const fitted = fitTarget("graph", options);
+  if (fitted && viewState.surfaceViewMode === "radial" && radialJob?.worker) radialJob.fitCamera = radialCameraKey();
+  return fitted;
 }
 
 function cycleFit(reverse = false): void {
@@ -15372,6 +15434,8 @@ viewTreeBtn?.addEventListener("click", () => {
 viewLogicChartBtn?.addEventListener("click", () => {
   setSurfaceViewMode("logic-chart");
 });
+
+viewRadialBtn?.addEventListener("click", () => setSurfaceViewMode("radial"));
 
 viewTimelineBtn?.addEventListener("click", () => {
   setSurfaceViewMode("timeline");

@@ -24,8 +24,8 @@ import type {
   SurfaceNodeView,
 } from "../../shared/types";
 
-const SURFACE_KINDS = new Set<SurfaceKind>(["tree", "system", "scatter", "logic-chart", "timeline", "lane", "mindmap"]);
-const SURFACE_LAYOUTS = new Set<SurfaceLayout>(["tree", "flow-lr", "scatter", "logic-chart", "timeline", "lane", "mindmap"]);
+const SURFACE_KINDS = new Set<SurfaceKind>(["tree", "system", "scatter", "logic-chart", "timeline", "radial", "lane", "mindmap"]);
+const SURFACE_LAYOUTS = new Set<SurfaceLayout>(["tree", "flow-lr", "scatter", "logic-chart", "timeline", "radial", "lane", "mindmap"]);
 const DIRECTIONS = new Set<SavedSurfaceView["direction"]>(["left/right", "left", "right", "up/down", "up", "down"]);
 const SPACES = new Set<SavedSurfaceView["space"]>(["tight", "normal", "loose"]);
 const SHAPES = new Set<NonNullable<SurfaceNodeView["shape"]>>(["rect", "diamond", "rounded"]);

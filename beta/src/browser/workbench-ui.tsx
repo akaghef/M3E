@@ -46,7 +46,7 @@ import { NodeAttributionPanel } from "./node_attribution_panel";
 
 type ToolId = "select" | "nodes" | "pen" | "highlighter" | "date" | "eraser" | "note";
 type ModalId = "menu" | "settings" | "share" | "help" | "ai" | null;
-type ProgressiveSurfaceMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "lane";
+type ProgressiveSurfaceMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane";
 type ProgressiveLayoutDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 type ProgressiveDepthAlign = "aligned" | "packed";
 type ProgressiveEdgeRoute = "elbow" | "bezier" | "straight";
@@ -141,6 +141,7 @@ type ProgressiveNodeId =
   | "timeline-space-normal"
   | "timeline-space-loose"
   | "system"
+  | "radial-surface"
   | "scatter-surface"
   | "scatter-normal"
   | "scatter-animate"
@@ -949,6 +950,7 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "lane-space-normal", label: "Normal", hint: "normal spacing", parentId: "lane-space", action: () => setSurfaceLayout("lane", "normal", laneDirectionForNavigation()) },
     { id: "lane-space-loose", label: "Loose", hint: "loose spacing", parentId: "lane-space", action: () => setSurfaceLayout("lane", "loose", laneDirectionForNavigation()) },
     { id: "system", label: "System surface", hint: "diagram canvas", parentId: "view", action: () => clickLegacy("view-system") },
+    { id: "radial-surface", label: "Radial", hint: "force layout with parent edges", parentId: "view", action: () => clickLegacy("view-radial") },
     { id: "scatter-surface", label: "Disperse surface", hint: "spatial graph canvas", parentId: "view", action: () => clickLegacy("view-scatter") },
     { id: "layout", label: "Layout", hint: "surface layout options", parentId: "view" },
     { id: "layout-direction", label: "Direction", hint: "layout growth axis", parentId: "layout" },

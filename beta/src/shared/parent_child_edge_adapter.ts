@@ -9,7 +9,7 @@ export interface ParentChildEdgeRef {
   childNodeId: string;
 }
 
-export type ParentChildSurfaceMode = "tree" | "logic-chart" | "timeline" | "scatter" | "system";
+export type ParentChildSurfaceMode = "tree" | "logic-chart" | "timeline" | "radial" | "scatter" | "system";
 
 export interface ParentChildNodePosition extends EdgeRect {
   depth: number;
@@ -62,6 +62,7 @@ function vectorDirection(surfaceMode: "scatter" | "system", direction: PrimaryDi
 export function parentChildEdgeDirection(input: ParentChildEdgeRouteInput): EdgeDirection {
   const branchPortSide = input.childPosition?.branchPortSide;
   const primary = primaryDirection(input.direction, branchPortSide);
+  if (input.surfaceMode === "radial") return { view: "Radial", direction: "free" };
   if (input.surfaceMode === "timeline") return primary ? { view: "Axial", direction: primary } : vectorFallback();
   if (input.surfaceMode === "logic-chart" || input.surfaceMode === "tree") {
     return treeDirection(input.direction, branchPortSide);

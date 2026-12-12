@@ -1,7 +1,7 @@
 import type { AgentCardRenderInput } from "./agent_node";
 import type { LayoutNodePosition } from "./layout_port";
 
-export type SurfaceViewName = "Tree" | "Axial" | "Disperse" | "System" | "Lane";
+export type SurfaceViewName = "Tree" | "Axial" | "Radial" | "Disperse" | "System" | "Lane";
 export type NodeDrawKind = "root" | "plain" | "folder" | "latex" | "status";
 export type NodeDrawType = "text" | "image" | "folder" | "alias" | "meeting-card";
 export type AliasDrawState = "none" | "read" | "write" | "broken";
@@ -162,6 +162,8 @@ export function canonicalSurfaceViewName(raw: string | undefined | null): Surfac
     case "timeline":
     case "axial":
       return "Axial";
+    case "radial":
+      return "Radial";
     case "scatter":
     case "disperse":
       return "Disperse";

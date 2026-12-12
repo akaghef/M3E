@@ -97,7 +97,7 @@ function renderNonRootNode(input: NodeDrawInput): string {
     aliasLabel: true,
     status: true,
   });
-  if (input.style.shape === "diamond" || input.style.fill || input.style.border || input.style.borderWidth !== undefined || visualClasses.length > 1) {
+  if ((input.surface.view === "Radial" && !input.node.isFolder) || input.style.shape === "diamond" || input.style.fill || input.style.border || input.style.borderWidth !== undefined || visualClasses.length > 1) {
     parts.push(renderNodeShape(input, visualClasses));
   }
   if (input.node.isFolder) {

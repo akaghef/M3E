@@ -17,7 +17,7 @@ import {
 import { layoutLabEdgePath } from "./layout_edge_paths";
 import "./layout-lab.css";
 
-const modes: LayoutMode[] = ["Tree", "Axial", "Disperse", "System"];
+const modes: LayoutMode[] = ["Tree", "Axial", "Radial", "Disperse", "System"];
 const directions = ["left/right", "left", "right", "up/down", "up", "down"] as const;
 const depthAligns: LayoutDepthAlign[] = ["packed", "aligned"];
 const disperseSubtypes = ["scatter", "cluster", "force"] as const;

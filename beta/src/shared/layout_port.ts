@@ -1,3 +1,4 @@
+import { prepareRadialLayout, settleRadialLayout } from "./radial_layout";
 import type { LaneLayoutMetadata } from "./lane_view";
 import type { GraphLink, SurfaceNodeView } from "./types";
 import { selectPorts, type EdgeDirection, type EdgePortPoint, type EdgePorts, type EdgeRect } from "./edge_port";
@@ -11,7 +12,7 @@ import {
   type SuperNodeFootprint,
 } from "./disperse_layout";
 
-export type LayoutMode = "Tree" | "Axial" | "Disperse" | "System" | "Lane";
+export type LayoutMode = "Tree" | "Axial" | "Radial" | "Disperse" | "System" | "Lane";
 export type LegacyLayoutMode =
   | "tree"
   | "right-tree"
@@ -22,10 +23,11 @@ export type LegacyLayoutMode =
   | "mindmap"
   | "balanced-tree"
   | "logic-chart"
+  | "radial"
   | "timeline"
   | "lane";
 export type LayoutModeInput = LayoutMode | LegacyLayoutMode;
-export type StructuredLayoutMode = LayoutMode | "tree" | "logic-chart" | "timeline" | "right-tree" | "down-tree" | "balanced-tree";
+export type StructuredLayoutMode = LayoutMode | "tree" | "logic-chart" | "timeline" | "radial" | "right-tree" | "down-tree" | "balanced-tree";
 type LayoutAlgorithmMode = "tree" | "logic-chart" | "timeline";
 export type LayoutDirection = "right" | "left" | "down" | "up" | "left/right" | "up/down";
 type CardinalLayoutDirection = Exclude<LayoutDirection, "left/right" | "up/down">;
@@ -144,6 +146,7 @@ function edgeDirectionForLayout(
     }
     return { view: "Tree", direction: canonicalDirection };
   }
+  if (mode === "Radial") return { view: "Radial", direction: "free" };
   if (mode === "Axial") {
     return { view: "Axial", direction: canonicalDirection === "left" ? "left" : canonicalDirection === "up" ? "up" : canonicalDirection === "down" || canonicalDirection === "up/down" ? "down" : "right" };
   }
@@ -325,6 +328,7 @@ export class TreeSpanCache {
 }
 
 function normalizeLayoutMode(mode: LayoutModeInput): LayoutMode {
+  if (mode === "radial" || mode === "Radial") return "Radial";
   if (mode === "Tree" || mode === "Axial" || mode === "Disperse" || mode === "System" || mode === "Lane") return mode;
   if (mode === "mindmap" || mode === "balanced-tree") return "Tree";
   if (mode === "timeline") return "Axial";
@@ -788,6 +792,10 @@ export function layout(
     : options;
   const displayRootId = normalizedOptions.displayRootId || visibleGraph.nodeIds[0] || "";
   const displayRootExists = Boolean(displayRootId && boxSizes[displayRootId]);
+
+  if (canonicalMode === "Radial") {
+    return settleRadialLayout(prepareRadialLayout(visibleGraph, boxSizes, displayRootId, normalizedOptions.space));
+  }
 
   if (canonicalMode === "Disperse" && visibleGraph.nodeIds.length > 0) {
     const result = layoutDisperse({
