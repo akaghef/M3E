@@ -352,3 +352,42 @@ test("WebGL Disperse group boundaries remain outside node drag hit testing", asy
   expect(after.snapshot.nodes.map((node) => [node.id, node.x, node.y]))
     .toEqual(before.snapshot.nodes.map((node) => [node.id, node.x, node.y]));
 });
+
+test("unavailable WebGL retains the fitted SVG camera on opening a meeting", async ({ page }) => {
+  const meeting = structuredClone(fixture);
+  const nodes = meeting.state.nodes;
+  nodes.root.children = ["scope"];
+  nodes.scope.children = ["inside"];
+  nodes.inside.parentId = "scope";
+  nodes.inside.children = [];
+  for (let i = 0; i < 12; i++) {
+    const id = "agenda-" + i;
+    nodes.inside.children.push(id);
+    nodes[id] = { ...nodes.inside, id, parentId: "inside", text: "議題 " + (i + 1), nodeType: "meeting-card", children: [] };
+  }
+  delete nodes.long;
+  delete nodes.collapsed;
+  delete nodes.hidden;
+  meeting.state.links = {};
+  await page.route("**/api/maps/*", route => {
+    const url = new URL(route.request().url());
+    return /^\/api\/maps\/[^/]+$/.test(url.pathname) && route.request().method() === "GET"
+      ? route.fulfill({ json: meeting }) : route.continue();
+  });
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+      if (kind === "webgl2") {
+        this.dataset.contextUnavailable = "true";
+        return null;
+      }
+      return original.call(this, kind, ...args);
+    };
+  });
+  await page.goto("/viewer.html?map=camera-meeting&scope=scope");
+  await expect(page.locator("#webgl-canvas")).toHaveAttribute("data-context-unavailable", "true");
+  await expect(page.locator("#webgl-canvas")).toBeHidden();
+  await expect(page.locator(".meeting-card")).toHaveCount(12);
+  await expect(page.locator(".meeting-card").last()).toBeInViewport();
+  await expect.poll(() => page.locator("#canvas").evaluate(svg => svg.style.transform)).toContain("scale(");
+});
