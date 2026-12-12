@@ -286,7 +286,7 @@ interface GraphLink {
 }
 ```
 
-`GraphLink.attributes` は関係に付随する任意のカスタムデータを key-value で保持する。関係の実現段階などが表す情報は Content、値を線種へ写す規則は Style として扱う。このプロパティは仕様のみで、現行 `beta/src/shared/types.ts` と `beta/src/browser/viewer.globals.d.ts` の `GraphLink` 型には未実装である。
+`GraphLink.attributes` は relation edge の属性をキーと文字列値の組で保持する。関係の実現段階などが表す情報は Content、値を線種へ写す規則は Style として扱う。共有型と Viewer の型では `attributes?: Record<string, string>`、record の `GraphLinkConnectionRecord` では `attributes?: JsonObject` と定義する。Viewer は読み込み時に値が文字列の属性だけを取り込む。公式 MCP で relation edge を作成・更新するときに指定できる属性項目は `label`、`relation_type`、`direction` で、`attributes` は受け付けない。
 
 Beta では `links` は optional でよい。
 未実装 viewer と既存 save data を壊さないためである。

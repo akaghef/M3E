@@ -21,10 +21,11 @@ M3E の保存データ（DB）の仕様をまとめる。保存の形、識別�
 | 【仮決め】 | 二方向に戻せるので推奨で仮に決めたもの。実装ログに残す |
 | 【提案】 | 未承認の案。承認されたら【決定】に改める |
 
-### 現在の運用状態
+### 保存先の選択と稼働状態の確認
 
-- 通常の Beta は `snapshot.jsonl`・`journal.jsonl` とメモリ上の record 集合で動いている。launcher は `M3E_NEO4J_BOLT` を設定せず、server には Neo4j から読む経路が無い。Neo4j を database にする実装は進行中である（[実装ログ](../../.kiro/specs/rapid-persistence-redesign/implementation-log.md)）。
-- Final の workspace（Personal）と Swingby の workspace は SQLite である。
+Beta のサーバーは、local mode では端末の Neo4j に confirmed と working store を開き、map の読み書きには working store を使う。local mode 以外では、`M3E_RECORD_STORE`、データディレクトリの `neo4j-store.json` の順に store 名を調べ、指定された store を Neo4j で開く。環境変数による指定も設定ファイルもない未移行の workspace では、map の保存先は SQLite となる。（[保存先の選択](../../beta/src/node/record_store/active.ts)、[local mode](../../beta/src/node/sync/local.ts)）
+
+各端末の稼働状態を記録するときは、観測日時、checkout のコミット、実際に起動・配信している版、workspace ID、動作モード、store と接続先を明記し、公式の利用経路で読み書きした結果を添える。
 
 ## 1. 全体の構成
 
