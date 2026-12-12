@@ -3,7 +3,7 @@
 M3E プロジェクト固有の語、および揺れがちな語を正規化する辞書。
 **新しい語を skill / map / code に持ち込む前にここへ登録する**。揺れを見つけたら正規語を決めて記載する。
 
-最終更新: 2026-11-18
+最終更新: 2026-12-12
 
 ---
 
@@ -186,6 +186,7 @@ map を記述・設計する4区分。独立した保存層や固定の処理順
 | **Topology（構造）** | How is it structured? — 情報をどのような要素・接続・順序・境界で組織するか | Content, node, edge, parent edge, relation edge, alias, scope, spine, Layout | Content の解釈・構造化結果。接続だけでなく scope の認知・編集境界と `children[]` の兄弟順序を含む。座標は含まない |
 | **Layout（配置）** | Where is it placed? — 構造をどのように空間配置するか | Topology, Style, Surface View, depth 軸, breadth 軸 | 座標・間隔・方向・接続経路の幾何を扱う。既存 [Surface View 仕様](../03_Spec/map_layout_modes.md) を再利用する。View の切替だけでは Topology を変えない |
 | **Style（視覚表現）** | How does it appear? — 各表示要素をどのように視覚表現するか | Content, Layout, EdgeStyle, LinkStyle | 色・形状・線種・書体・文字サイズ・強調など。文字の内容は Content。既存 [視覚設計方針](../04_Architecture/Visual_Design_Guidelines.md) を再利用する。描画寸法を通じて Layout を制約する |
+| **パレット** | 各 node の表示色を決める、スクリプトで記述した規則 | node, Style | 例：担当する agent ごとに node を色分けする。 |
 | **display intent（表示目的）** | 何を先に認識し、何を比較し、どの関係を主として読ませるかという目的・要求条件 | Topology, Layout, Style, Map Manager | 第5の区分ではない。Content の忠実性と明示的な構造制約を守った上で、Topology・Layout・Style の判断を方向付ける |
 | **collapse（折り畳み）** | 永続的な接続・順序・scope 境界を保ち、可視部分木を縮約する表示操作 | Topology, Layout, scope, Surface View | Topology の編集とは区別する。可視グラフ・配置入力・表示記号は変わる。collapse 状態の保存は永続 Topology の変更を意味しない。`scopen` とは別操作 |
 
