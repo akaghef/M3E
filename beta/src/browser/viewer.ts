@@ -591,14 +591,28 @@ function saveViewKey(): string {
   return JSON.stringify([currentScopeRootId(), viewState.surfaceViewMode, viewState.surfaceLayoutDirection, viewState.surfaceSpace]);
 }
 
-function trackSavedState(persistedCollections?: { scopes: boolean; surfaces: boolean }): void {
+function trackSavedState(persisted?: Pick<AppState, "scopes" | "surfaces">): void {
   if (!map) return;
-  lastServerBaseState = cloneStateForSave(map.state);
-  // A legacy map acquires these collections in the viewer. Its first saved
-  // surface selection must create them against the actual server before-image.
-  if (persistedCollections && !persistedCollections.scopes) delete lastServerBaseState!.scopes;
-  if (persistedCollections && !persistedCollections.surfaces) delete lastServerBaseState!.surfaces;
-  saveStateTracker = new SaveStateTracker(lastServerBaseState!, map.state, { indexedEdges: true });
+  const base = cloneStateForSave(map.state)!;
+  // The viewer supplies missing scope/surface entries on read. A first view
+  // selection must create those entries against the actual server before-image.
+  if (persisted) {
+    for (const field of ["scopes", "surfaces"] as const) {
+      const normalized = base[field];
+      const stored = persisted[field];
+      if (!stored) delete base[field];
+      else if (normalized) {
+        for (const id of Object.keys(normalized)) if (!stored[id]) delete normalized[id];
+      }
+    }
+    for (const [id, scope] of Object.entries(base.scopes ?? {})) {
+      const primary = persisted.scopes?.[id]?.primarySurfaceId;
+      if (primary === undefined) delete scope.primarySurfaceId;
+      else scope.primarySurfaceId = primary;
+    }
+  }
+  lastServerBaseState = base;
+  saveStateTracker = new SaveStateTracker(base, map.state, { indexedEdges: true });
   preparedSaveState = null;
 }
 
@@ -13948,7 +13962,7 @@ function loadPayload(payload: unknown, preferredSelectionId = ""): void {
   try {
     const raw = payload as Partial<SavedMap> | null;
     const state = raw?.state ?? payload as AppState | null;
-    const persistedCollections = { scopes: Boolean(state?.scopes), surfaces: Boolean(state?.surfaces) };
+    const persistedCollections = { scopes: state?.scopes, surfaces: state?.surfaces };
     map = ensureDocShape(payload);
     concretenessView = null; concretenessFrames.clear(); viewState.concretenessLevel = 0;
     lastServerSavedAt = map.savedAt || null;
