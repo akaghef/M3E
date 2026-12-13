@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-11-28-001
+
+- Date: 2026-11-28
+- Topic: M3E を配るとき、Neo4j を同梱せず、installer が公式の配布物から導入する
+- Status: accepted
+- Decision:
+  - M3E の installer に Neo4j と JRE を入れない。installer は、Neo4j Community の配布物（tar.gz / zip）と JRE（Eclipse Temurin）を公式の配布元から取得し、M3E 用の場所に管理者の権限なしで置き、設定（Bolt の port、パスワードを置く file、heap の上限）と自動起動を書く。
+  - M3E は Neo4j に設定（`M3E_NEO4J_BOLT`、`M3E_NEO4J_USER`、`M3E_NEO4J_PASSWORD_FILE`、`M3E_NEO4J_DATABASE`）だけでつなぐ。利用者や客先が用意した Neo4j（Enterprise 版、Aura を含む）にもつなげる。
+  - 外への通信が閉じた客先（air-gap）では、同じ配布物を file で持ち込んで同じ手順で置く。このときは M3E の側が GPLv3 の配布の義務（license の文書、同じ版の source の入手先）を負う。
+- Conditions:
+  - M3E は Neo4j Community 版の機能だけで動く。止めずに取れる backup、複数の database、RBAC に頼らない。
+  - 対応する Neo4j の版を 1 か所で固定し、取得した配布物の hash を確かめる。CI の試験用 Neo4j も同じ版を使う。
+  - M3E は Bolt で別 process の Neo4j と話す。Neo4j を改変して配らず、JVM の中に library として組み込まない。
+  - 端末への配置は、何度でも流せる script として repository に置き、installer はそれを使う。
+- Why: M3E が GPL の software の配布者になる範囲を最小にし、客先が自分の Neo4j を使える形を残すため。Neo4j Enterprise 版の商用 license は個別見積もりで、個人や小さな配布では費用が合わない。Community 版は GPLv3 で、商用の利用に料金はかからない。
+- Trade-off: 導入が Neo4j の配布元と入れる先の環境（配布元の URL、Java、proxy、権限）に左右され、導入の失敗と問い合わせが増える。配る相手が増えて問い合わせが重くなったら、同梱する形を見直す。
+- Open: 自動で取得して置く形が GPLv3 の「配布」に当たるかは、最初の客先案件の前に弁護士に確かめる。
+- Source: akaghef の 2026-11-28 の決定（「同梱せず、間接導入で確定」）。
+
 ## 2026-11-27-001
 
 - Date: 2026-11-27
