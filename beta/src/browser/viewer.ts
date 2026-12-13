@@ -12,6 +12,8 @@ import { StableScenePatch, SceneBounds } from "./viewer_delta_scene";
 import { addLocalSyncToolbar } from "./local_sync_toolbar";
 import { connectFlashGeneration } from "./flash_generation";
 import { toggleDropdown, closeOnOutsideClick } from "./viewer-filter-menu";
+import { displayScripts } from "./viewer-filter-scripts";
+import { ScriptPaint } from "./viewer-filter-script-paint";
 import { viewerFilter } from "./viewer-filter-controller";
 import { filterSceneInput, ViewerFilterScene } from "./viewer-filter-scene";
 import { ConcretenessView, hasConcretenessData, concretenessSubtree, reconnectConcretenessCopies } from "../shared/concreteness_axis";
@@ -693,12 +695,26 @@ let treeSpanCache = activeLayoutCache.spans;
 const retainedSvgScene = new RetainedSvgScene<MarkupBox>();
 const currentSvgViewport = () => cameraViewport(viewState, _boardViewportRect.width, _boardViewportRect.height, cameraMotion?.to);
 const filterScene = new ViewerFilterScene();
+const scriptPaint = new ScriptPaint();
+let hadScriptPaint = false;
+window.addEventListener("storage", displayScripts.sync);
 function applyViewFilter(): void {
   const { result, selection } = viewerFilter.getSnapshot();
-  if (result.active || filterScene.active) retainedSvgScene.materialize();
-  filterScene.apply(canvas, result, selection, map?.state.nodes || {});
+  if (result.active || filterScene.active || scriptPaint.active || hadScriptPaint) retainedSvgScene.materialize();
+  filterScene.apply(canvas, result, selection, map?.state.nodes || {}, scriptPaint);
+  hadScriptPaint = scriptPaint.active;
   retainedSvgScene.refreshViewport(currentSvgViewport());
 }
+let appliedRules = displayScripts.getSnapshot().active;
+displayScripts.subscribe(() => {
+  const {active} = displayScripts.getSnapshot();
+  if (active === appliedRules) return;
+  appliedRules = active;
+  scriptPaint.reset(map?.state, active);
+  if (!lastLayout) return;
+  applyViewFilter();
+  if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
+});
 let paintedFilterSelection = viewerFilter.getSnapshot().selection;
 viewerFilter.subscribe(() => {
   const { selection } = viewerFilter.getSnapshot();
@@ -4726,7 +4742,7 @@ function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
   });
   shapeById.forEach((shape, id) => {
     const labelElement = labelElementsById.get(id);
-    const cacheKey = shape.outerHTML + (labelElement?.outerHTML || "") + filterScene.nodeOpacity(id);
+    const cacheKey = shape.outerHTML + (labelElement?.outerHTML || "") + filterScene.nodeOpacity(id) + (scriptPaint.node(id).color || "");
     const previous = snapshotNodeCache.get(shape);
     if (previous?.key === cacheKey) { nodes.push(previous.value); return; }
     const box = svgShapeBox(shape);
@@ -4751,7 +4767,7 @@ function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
       shape: shape instanceof SVGCircleElement ? "circle" : "rect",
       // The existing SVG shape is a rendering detail (and can inherit CSS
       // effects). Prefer its canonical node style, then its resolved color.
-      fill: style.bg || cssColorOf(visual, "fill", "#ffffff"),
+      fill: scriptPaint.node(id).color || style.bg || cssColorOf(visual, "fill", "#ffffff"),
       stroke: style.border || cssColorOf(visual, "stroke", "#475569"),
     };
     nodes.push(value);
@@ -8678,6 +8694,8 @@ function renderScene(incremental: boolean): void {
     ["overlays", overlays], ["drag-overlays", dragOverlay], ...nodeParts, ...laneLinkParts(Boolean(layout.lane), graphLinks, graphLinkHits, true), ["annotations", annotations],
   ], !incremental);
   lineSelection.finish();
+  displayScripts.enter(WORKSPACE_ID, LOCAL_MAP_ID);
+  scriptPaint.reset(state, appliedRules);
   viewerFilter.enterMap(LOCAL_MAP_ID);
   viewerFilter.setScene(LOCAL_MAP_ID, filterSceneInput(canvas, state.nodes, state.links || {}));
   applyViewFilter();
@@ -8745,6 +8763,7 @@ function renderScene(incremental: boolean): void {
     patchDocumentScene = (touches, reorder, childrenUnchanged) => {
       if (map?.state !== state || retainedContext !== saveViewKey() || viewerFilter.getSnapshot().result.active || !retainedSceneBounds.box) return false;
       const changed = new Set(touches.nodes);
+      if (scriptPaint.active && (!childrenUnchanged || touches.links?.length || touches.edges?.length || [...changed].some(id => scriptPaint.nodeChangeAffectsEdges(id)))) return false;
       if ((changed.has(displayRootId) && !childrenUnchanged) || (reorder && (structuredMode !== "tree" || orreryNetwork.enabled || lineSelection.hasGraphLinks(reorder.changed)))) return false;
       // Components and previews can own geometry beyond their measured node box.
       for (const id of changed) if (!state.nodes[id] || parseNodeComponent(state.nodes[id]) || nodeAuxMarkup.get(id)) return false;
@@ -8760,6 +8779,10 @@ function renderScene(incremental: boolean): void {
           nodeDrawInputs.set(id, input);
           retainedSceneBounds.set(`node:${id}`, fragmentBox(`node:${id}`));
           const fragment = retainedSvgScene.element(`node:${id}`)!;
+          if (scriptPaint.active) {
+            const { result, selection } = viewerFilter.getSnapshot();
+            filterScene.apply(fragment, result, selection, state.nodes, scriptPaint);
+          }
           refreshCapturedNodeFragment(canvas, id, fragment); lineSelection.refreshNode(id, fragment);
           if (reorder) {
             const parent = state.nodes[id].parentId!, key = `edge:${parent}:${id}`;
@@ -9516,7 +9539,11 @@ function refreshSvgNodeInteraction(id: string): void {
     dropTarget: viewState.dragState?.proposal?.kind === "reparent" && viewState.dragState.proposal.parentId === id,
   } };
   retainedSvgScene.patch(`node:${id}`, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
-  applyViewFilter();
+  const fragment = retainedSvgScene.element(`node:${id}`);
+  if (fragment && (scriptPaint.active || viewerFilter.getSnapshot().result.active)) {
+    const { result, selection } = viewerFilter.getSnapshot();
+    filterScene.apply(fragment, result, selection, map?.state.nodes || {}, scriptPaint);
+  }
   nodeDrawInputs.set(id, input);
 }
 

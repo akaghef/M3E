@@ -2,7 +2,18 @@
 
 ## Overview
 
-案F2のフィルタを、既存 WorkbenchApp と共通 scene に接続する設計。確定条件・未決は [requirements.md](requirements.md) を正本とする。2026-10-20 の決定を反映済み。製品コードは変更していない。
+案F2のフィルタを、既存 WorkbenchApp と共通 scene に接続する設計。確定条件・未決は [requirements.md](requirements.md) を正本とする。表示規則は Viewer の「表示規則」から操作する。
+
+### agent が書くフィルタとパレット
+
+単独の JavaScript モジュールを「スクリプトを読み込む…」で登録する。チェックは適用・一時解除を切り替え、「外す」はそのマップの候補から削除する。登録とチェック状態は同じブラウザの同じ配信元、ワークスペース、マップに保存される。
+
+| スクリプト | 判定 |
+|---|---|
+| [フィルタの雛形](../../../beta/src/browser/display-scripts/assigned-branches.mjs) | `kind: "filter"`。取得したノードを `node(item)` で判定し、`false` の場合は位置を保って薄く描く。`edge(item)` で親子・関係エッジも絞れる。複数フィルタは論理積。 |
+| [パレットの雛形](../../../beta/src/browser/display-scripts/by-assignee.mjs) | `kind: "palette"`。`node(item)` から `#RRGGBB` または `null` を返す。複数のパレットが色を返す場合は名前の昇順に重ねる。 |
+
+どちらも `name` と関数を含むオブジェクトを `export default` する。ノードは `id, name, nodeType, parentId, attributes, agent` と担当者配列を持つ。`directAssignees` は直接の担当者、`assignees` は祖先からの担当も含み、各要素は `id, name, index` を持つ。エッジは `kind, source, target, relationType, attributes` を持つ。Viewer はスクリプトに判定用データを渡し、結果を描画に適用する。
 
 ### Goals
 
@@ -10,7 +21,7 @@ Layout を保持して濃淡と件数だけを更新する。判定・操作・�
 
 ### Non-Goals
 
-新しい描画の仕組み、server、保存 schema、npm 依存は追加しない。mock の実装 runtime、Domain の固定集合、候補 relation edge を移植しない。未対応 Surface View の WebGL 化や Radial の実装は別件である。
+既存の描画、server、マップの保存 schema を使う。スクリプトの実行は遅延ロードする QuickJS に分離する。mock の実装 runtime、Domain の固定集合、候補 relation edge を移植しない。未対応 Surface View の WebGL 化や Radial の実装は別件である。
 
 ## Existing Architecture Analysis
 

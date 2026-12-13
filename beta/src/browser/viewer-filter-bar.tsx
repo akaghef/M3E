@@ -1,5 +1,6 @@
 import { observeFilterPlacement } from "./viewer-filter-placement";
 import React, { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { DisplayScriptMenu } from "./viewer-filter-script-menu";
 import { ChevronDown } from "lucide-react";
 import { VIEW_FILTER_AXES } from "../shared/view_filter_axes";
 import { viewerFilter } from "./viewer-filter-controller";
@@ -30,6 +31,7 @@ export function ViewerFilterBar(): React.ReactElement {
     }
   }}>
     <div className="viewer-filter-controls">
+    <DisplayScriptMenu />
     {VIEW_FILTER_AXES.map(axis => {
       const state = result.axes[axis.id], value = selection[axis.id];
       const selected = typeof value === "string" ? [] : value;
