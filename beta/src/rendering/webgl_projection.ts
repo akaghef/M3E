@@ -105,7 +105,7 @@ export type HitResult =
  */
 export interface RenderingProjection {
   mount(): boolean;
-  setSnapshot(snapshot: RenderSnapshot): void;
+  setSnapshot(snapshot: RenderSnapshot, stableSlots?: Map<number, PaintCommand>): void;
   setCamera(camera: CameraState): void;
   setInteractionState(interaction: RenderInteractionState): void;
   resize(): void;
@@ -451,7 +451,7 @@ export class WebGLRenderingProjection implements RenderingProjection {
     gl.disable(gl.DEPTH_TEST);
   }
 
-  setSnapshot(snapshot: RenderSnapshot): void {
+  setSnapshot(snapshot: RenderSnapshot, stableSlots?: Map<number, PaintCommand>): void {
     if (!snapshot.paintScene) throw new Error("A complete paint scene is required for WebGL rendering.");
     this.snapshot = snapshot;
     this.dragPreview = null;
@@ -459,7 +459,8 @@ export class WebGLRenderingProjection implements RenderingProjection {
     this.nodesById = new Map(snapshot.nodes.map(node => [node.id, node]));
     this.parentEdgesByChild = new Map(snapshot.edges.map(edge => [edge.targetNodeId, edge]));
     if (!this.active || !this.gl) return;
-    this.sceneTiles?.setScene(snapshot.paintScene);
+    if (stableSlots) this.sceneTiles?.updateCommands(stableSlots);
+    else this.sceneTiles?.setScene(snapshot.paintScene);
     this.geometryUploads += 1;
     this.overlayDirty = true;
     this.frame.invalidate();

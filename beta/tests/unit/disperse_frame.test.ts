@@ -42,3 +42,33 @@ test('moving guides still terminate on the current circle boundaries',()=>{
  expect(Math.hypot(b.x-178,b.y-140)).toBeCloseTo(18);
  expect(result.scene.paintScene!.commands.at(-1)!.path).toBe(`M${a.x} ${a.y}L${b.x} ${b.y}`);
 });
+
+test('Disperse updates a labelled GraphLink in stable slots, including its end marker and hit path', () => {
+  const { scene, layout, force } = input();
+  scene.nodes.push({ ...scene.nodes[0], id: 'b', x: 150 });
+  layout.pos.b = { ...layout.pos.a, x: 150 };
+  force.nodes.push({ ...force.nodes[0], id: 'b', x: 30, y: 180 });
+  scene.graphLinks.push({ id: 'link', sourceNodeId: 'a', targetNodeId: 'b', kind: 'graph-link',
+    color: '#123456', width: 2, points: [{ x: 36, y: 0 }, { x: 150, y: 0 }] });
+  const common = { scatterLinkId: 'link', style, matrix: [1, 0, 0, 1, 0, 0] as [number,number,number,number,number,number], bounds: { x: 0, y: 0, width: 12, height: 12 } };
+  scene.paintScene!.commands.push(
+    { ...common, kind: 'path', path: 'M36 0L150 0', sourceNodeId: 'a', targetNodeId: 'b' },
+    { ...common, kind: 'text', text: '関係', x: 93, y: -10 },
+    { ...common, kind: 'path', path: 'M0 1L10 6L0 11Z', nodeId: 'b', marker: { end: 'end', refX: 10, refY: 6,
+      localBounds: common.bounds, scale: 1, pad: 3, orient: 'auto' } }
+  );
+  const frame = dispersePositionFrame(scene, layout, force)!;
+  const [start, end] = frame.scene.graphLinks[0].points;
+  const [shaft, label, marker] = frame.scene.paintScene.commands.slice(-3);
+  expect(shaft.path).toBe(`M${start.x} ${start.y}L${end.x} ${end.y}`);
+  expect(label.x! + label.matrix[4]).toBeCloseTo((start.x + end.x) / 2);
+  expect(label.y! + label.matrix[5]).toBeCloseTo((start.y + end.y) / 2 - 10);
+  const [a,b,c,d,x,y] = marker.matrix;
+  expect(10*a + 6*c + x).toBeCloseTo(end.x);
+  expect(10*b + 6*d + y).toBeCloseTo(end.y);
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  expect(a).toBeCloseTo((end.x - start.x) / length);
+  expect(b).toBeCloseTo((end.y - start.y) / length);
+  const repeat = dispersePositionFrame(frame.scene, frame.layout, force)!;
+  expect(repeat.updates.size).toBe(0);
+});

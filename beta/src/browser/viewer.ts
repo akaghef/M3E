@@ -7531,7 +7531,7 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
   lastLayout = next.layout; webglLastSnapshot = next.scene;
   contentMinX = next.scene.bounds.minX; contentMinY = next.scene.bounds.minY;
   contentWidth = next.scene.bounds.maxX - contentMinX; contentHeight = next.scene.bounds.maxY - contentMinY;
-  webglProjection.setSnapshot(next.scene);
+  webglProjection.setSnapshot(next.scene, next.updates);
   return true;
 }
 
@@ -8212,7 +8212,7 @@ function renderScene(incremental: boolean): void {
       graphLinks += `<line class="graph-link scatter-edge${styleClass}" data-link-id="${link.id}" data-edge-id="${link.id}" data-source-node-id="${sourceRenderId}" data-target-node-id="${targetRenderId}" stroke="${stroke}" x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}"${markerStart}${markerEnd} />`;
       graphLinks += `<line class="graph-link-hit" data-link-id="${link.id}" data-edge-id="${link.id}" data-source-node-id="${sourceRenderId}" data-target-node-id="${targetRenderId}" x1="${line.x1}" y1="${line.y1}" x2="${line.x2}" y2="${line.y2}" />`;
       if (label) {
-        graphLinks += `<text class="graph-link-label" data-link-id="${link.id}" x="${line.mx}" y="${line.my - 10}" text-anchor="middle">${escapeXml(label)}</text>`;
+        graphLinks += `<text class="graph-link-label scatter-link-label" data-link-id="${link.id}" x="${line.mx}" y="${line.my - 10}" text-anchor="middle">${escapeXml(label)}</text>`;
       }
       return;
     }

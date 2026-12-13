@@ -22,6 +22,8 @@ export interface PaintCommand {
   /** Fragment ownership is separate from the node used by editing/hit metadata. */
   ownerId?: string;
   groupId?: string;
+  scatterLinkId?: string;
+  marker?: { end: "start" | "end"; localBounds: PaintBounds; pad: number; refX: number; refY: number; scale: number; orient: string };
   /** False for associated edge labels; those stay visible during node editing. */
   editorBody?: boolean;
   sourceNodeId?: string;
@@ -170,6 +172,13 @@ function transformedBounds(b: PaintBounds, m: PaintMatrix, pad: number): PaintBo
   const x = Math.min(...xs)-pad, y = Math.min(...ys)-pad;
   return { x, y, width: Math.max(...xs)+pad-x, height: Math.max(...ys)+pad-y };
 }
+export function markerPose(marker: NonNullable<PaintCommand["marker"]>, x: number, y: number, direction: number, parentMatrix: PaintMatrix = IDENTITY) {
+  let angle = marker.orient.startsWith("auto") ? direction : parseFloat(marker.orient) * Math.PI / 180;
+  if (marker.end === "start" && marker.orient === "auto-start-reverse") angle += Math.PI;
+  const cos = Math.cos(angle) * marker.scale, sin = Math.sin(angle) * marker.scale;
+  const matrix = multiply(parentMatrix, multiply([cos,sin,-sin,cos,x,y], [1,0,0,1,-marker.refX,-marker.refY]));
+  return { matrix, bounds: transformedBounds(marker.localBounds, matrix, marker.pad) };
+}
 function paintStyle(element: Element): PaintStyle {
   const css = getComputedStyle(element);
   return { fill: css.fill, stroke: css.stroke, width: parseFloat(css.strokeWidth) || 0,
@@ -308,6 +317,7 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
     const retained = cache!.get(element);
     if (retained?.key === key) { commands.push(...retained.commands); return; }
     const start = commands.length;
+    const scatterLinkId = element.matches(".scatter-edge,.scatter-link-label") ? element.getAttribute("data-link-id") || undefined : undefined;
     const editorBody = element.matches(".node-hit,.node-visual-box,.label-root,.label-node");
     const css = getComputedStyle(element);
     if (css.display === "none" || css.visibility === "hidden") return;
@@ -326,14 +336,14 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
         const position = run.getStartPositionOfChar(0);
         const runCss = getComputedStyle(run);
         commands.push({ kind: "text", bounds, matrix, style: { ...paintStyle(run), opacity: paintStyle(run).opacity * (run === element ? 1 : style.opacity) }, nodeId, ownerId, editorBody,
-          text, x: position.x, y: position.y,
+          scatterLinkId, text, x: position.x, y: position.y,
           font: `${runCss.fontStyle} ${runCss.fontWeight} ${runCss.fontSize} ${runCss.fontFamily}`,
           fontSize: parseFloat(runCss.fontSize), decoration: runCss.textDecorationLine,
           letterSpacing: runCss.letterSpacing });
       });
     } else if (element instanceof SVGGeometryElement) {
       const path = shapePath(element);
-      if (path) commands.push({ kind: "path", path, bounds, matrix, style, nodeId, ownerId, editorBody, groupId: element.getAttribute("data-group-id") || undefined,
+      if (path) commands.push({ kind: "path", path, bounds, matrix, style, nodeId, ownerId, editorBody, scatterLinkId, groupId: element.getAttribute("data-group-id") || undefined,
         sourceNodeId:element.getAttribute("data-source-node-id") || element.getAttribute("data-parent-node-id") || undefined,
         targetNodeId:element.getAttribute("data-target-node-id") || element.getAttribute("data-child-node-id") || undefined });
       // Preserve SVG marker geometry, dimensions and direction rather than
@@ -348,18 +358,16 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
         const a = element.getPointAtLength(end === "start" ? 0 : Math.max(0, length - 0.1));
         const b = element.getPointAtLength(end === "start" ? Math.min(0.1, length) : length);
         const point = end === "start" ? a : b;
-        let angle = Math.atan2(b.y-a.y, b.x-a.x);
+        const direction = Math.atan2(b.y-a.y, b.x-a.x);
         const orient = marker.getAttribute("orient") || "0";
-        if (orient === "auto-start-reverse" && end === "start") angle += Math.PI;
-        else if (!orient.startsWith("auto")) angle = parseFloat(orient)*Math.PI/180;
         const vb = marker.viewBox.baseVal;
         const units = marker.getAttribute("markerUnits") === "userSpaceOnUse" ? 1 : style.width;
         const scale = units * Math.min(marker.markerWidth.baseVal.value/(vb.width || 1), marker.markerHeight.baseVal.value/(vb.height || 1));
-        const rotate: PaintMatrix = [Math.cos(angle)*scale,Math.sin(angle)*scale,-Math.sin(angle)*scale,Math.cos(angle)*scale,point.x,point.y];
-        const markerMatrix = multiply(matrix, multiply(rotate, [1,0,0,1,-marker.refX.baseVal.value,-marker.refY.baseVal.value]));
         marker.querySelectorAll<SVGGeometryElement>("path, polygon, rect, circle").forEach((child) => {
-          commands.push({ kind: "path", path: shapePath(child), matrix: markerMatrix,
-            bounds: transformedBounds(child.getBBox(), markerMatrix, pad), style: { ...paintStyle(child), opacity: paintStyle(child).opacity * style.opacity },
+          const { x, y, width, height } = child.getBBox();
+          const spec = { end, orient, scale, pad, localBounds: { x, y, width, height }, refX: marker.refX.baseVal.value, refY: marker.refY.baseVal.value };
+          commands.push({ kind: "path", path: shapePath(child), ...markerPose(spec, point.x, point.y, direction, matrix),
+            scatterLinkId, marker: scatterLinkId ? spec : undefined, style: { ...paintStyle(child), opacity: paintStyle(child).opacity * style.opacity },
             ownerId, nodeId:element.getAttribute(end === "start" ? "data-source-node-id" : "data-target-node-id") || undefined });
         });
       }
