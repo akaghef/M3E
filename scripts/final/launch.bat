@@ -47,6 +47,12 @@ if exist "%CONFIG_FILE%" (
     if "%%A"=="M3E_SUPABASE_ANON_KEY" if "!M3E_SUPABASE_ANON_KEY!"=="" set "M3E_SUPABASE_ANON_KEY=%%B"
     if "%%A"=="M3E_AUTO_SYNC"     if "!M3E_AUTO_SYNC!"==""     set "M3E_AUTO_SYNC=%%B"
     if "%%A"=="M3E_AUTO_SYNC_INTERVAL_MS" if "!M3E_AUTO_SYNC_INTERVAL_MS!"=="" set "M3E_AUTO_SYNC_INTERVAL_MS=%%B"
+    if "%%A"=="M3E_RECORD_STORE" if "!M3E_RECORD_STORE!"=="" set "M3E_RECORD_STORE=%%B"
+    if "%%A"=="M3E_SYNC_REMOTE" if "!M3E_SYNC_REMOTE!"=="" set "M3E_SYNC_REMOTE=%%B"
+    if "%%A"=="M3E_NEO4J_BOLT" if "!M3E_NEO4J_BOLT!"=="" set "M3E_NEO4J_BOLT=%%B"
+    if "%%A"=="M3E_NEO4J_USER" if "!M3E_NEO4J_USER!"=="" set "M3E_NEO4J_USER=%%B"
+    if "%%A"=="M3E_NEO4J_PASSWORD_FILE" if "!M3E_NEO4J_PASSWORD_FILE!"=="" set "M3E_NEO4J_PASSWORD_FILE=%%B"
+    if "%%A"=="M3E_NEO4J_DATABASE" if "!M3E_NEO4J_DATABASE!"=="" set "M3E_NEO4J_DATABASE=%%B"
   )
 )
 
@@ -62,6 +68,11 @@ if "!M3E_MAP_SLUG!"==""         set "M3E_MAP_SLUG=final-tutorial"
 if "!M3E_DATA_DIR!"==""         set "M3E_DATA_DIR=!M3E_HOME!\workspaces\!M3E_WORKSPACE_ID!"
 if "!M3E_DB_FILE!"==""          set "M3E_DB_FILE=data.sqlite"
 if "!M3E_PORT!"==""             set "M3E_PORT=38482"
+REM The device Neo4j: a workspace opens from it only when it names a store (M3E_RECORD_STORE,
+REM neo4j-store.json or local mode). Only the password file path is passed.
+if "!M3E_NEO4J_BOLT!"==""       set "M3E_NEO4J_BOLT=bolt://127.0.0.1:7687"
+if "!M3E_NEO4J_USER!"==""       set "M3E_NEO4J_USER=neo4j"
+if "!M3E_NEO4J_PASSWORD_FILE!"=="" if "!M3E_NEO4J_PASSWORD!"=="" if exist "!M3E_HOME!\secrets\neo4j-password" set "M3E_NEO4J_PASSWORD_FILE=!M3E_HOME!\secrets\neo4j-password"
 if "!M3E_MAIN_DATA_DIR!"==""    set "M3E_MAIN_DATA_DIR=!M3E_DATA_DIR!"
 if "!M3E_MAIN_DB_FILE!"==""     set "M3E_MAIN_DB_FILE=!M3E_DB_FILE!"
 if "!M3E_MAIN_DOC_ID!"==""      set "M3E_MAIN_DOC_ID=!M3E_MAP_ID!"

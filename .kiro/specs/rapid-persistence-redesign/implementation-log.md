@@ -49,6 +49,15 @@
 
 ## 記録
 
+### 2026-12-14 移行の独立判定器が format 3 に追いついておらず、SQLite から Neo4j への移行の関門に使えない
+
+- 種類: 問題
+- 書いた agent: Final を Neo4j で昇格させる準備の session
+- 対象: `scripts/migration/judge_snapshot.py`（format を 1 と決め打ち、118 行。`ord` を `0-9a-z` で末尾 0 禁止とみる、24・318 行）、`scripts/migration/judge_restore.py`（許す差に `edgeOrder` が無い）、[snapshot-format](snapshot-format.md) の `ord` の規則（79 行）、[DB 仕様書](../../../docs/03_Spec/Database_Spec.md) 3.4 の `ord`（182 行）
+- 中身: 現行の変換器（`snapshot_cli`）は format 3 の export を出し、parent edge の `ord` を `fractional-indexing` の key（最初の key は `a0`）で作り、復元では node に `edgeOrder` を持たせる。二つの判定器は 11-18 以前の format 1 と snapshot-format の旧い `ord` 規則のまま止まっており、現行の変換の結果を問題として数える。snapshot-format.md と DB 仕様書 3.4 も `ord` の文字の集合と末尾の規則で食い違っている。変換器の側の不変条件の検査は問題 0 件だった。
+- 根拠: Final の Personal の workspace の SQLite の複製（13 map）を、`scripts/final/migrate-workspace-to-neo4j.sh` の試行で、試験用の Neo4j（7688）に向けて変換した。`judge_snapshot.py` は `edge.ord.form` 1,573 件と `file.header` 1 件、`judge_restore.py` は `edgeOrder` の差を中心に 4,843 件を報告した。`record_store_cli --inspect` までは進んでいない（判定器で止まる）。
+- 扱い: akaghef の判断待ち。判定器を DB 仕様書 3.4 と format 3 に合わせて直すこと（判定の基準の変更）を提案する。直すまで、移行スクリプトは判定器で止まり、`m3e.conf` を書き換えない。
+
 ### 2026-11-27 覚えた拒否への再送には、拒否の種類・理由・衝突した欄を同じに返し、map の状態は答える時点のものを付ける
 
 - 種類: 気づき

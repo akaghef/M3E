@@ -22,7 +22,18 @@ icon 検査は M3E_AGENT_ICON_PYTHON の指定を優先し、未指定の Unix �
 
 日常の Final 更新は `scripts/final/update-and-launch.sh --release <公開済みタグ>`（Windows は .bat）。タグを省略して最新 Beta を選ぶことは禁止する。main 到達と Version Registry のタグ・データ schema を検査し、M3E_HOME/releases/<tag>-<commit> に選定版の final/ を構築して起動する。元の checkout、旧リリース、個人 DB は上書きしない。展開された scripts/final/launch を次回起動にも使用できる。
 
-現行のリリース更新実装は schema v1 同士のみ。未知の schema は停止する。明示タグを指定する更新は公開済み版の利用であり、新しい Final への昇格ではない。
+リリース更新は Version Registry の data schema が v1 か v2 の版だけを導入し、未知の schema は停止する。v2 の版は端末の Neo4j を前提にし、Neo4j が入っていなければ何も導入せずに止まる（Neo4j は `scripts/neo4j/install.sh` が公式の配布物から入れる。[Decision Pool 2026-11-28-001](Decision_Pool.md#2026-11-28-001)）。明示タグを指定する更新は公開済み版の利用であり、新しい Final への昇格ではない。
+
+### Final の workspace を Neo4j に移す
+
+版の導入はデータを移さない。v2 の版を入れた後も、store を名指ししない workspace は SQLite のまま開く。移行は workspace ごとに、Final を止めて、導入した版の中から `scripts/final/migrate-workspace-to-neo4j.sh --workspace <id>` を実行する。
+
+- 引数なしは試行で、試行用の名前の store を作って検査し、消す。`--apply` で本番の store を作る。
+- export は SQLite の検査済みの backup の複製から取り、元の SQLite は書き換えない。backup・export・復元・`m3e.conf` の写しは `M3E_HOME/backups/neo4j-migration-<workspace>-<時刻>/` に残る。
+- 変換器と code を共有しない判定器（`scripts/migration/judge_snapshot.py`、`judge_restore.py`）と、Neo4j 側の不変条件の検査、record 数の照合が、すべて問題 0 件のときだけ、`m3e.conf` に `M3E_RECORD_STORE=<store>` を足す。一つでも問題があれば止まり、`m3e.conf` は変わらない。
+- 切り替えの印は端末ごとの `m3e.conf` に置き、workspace のフォルダ（`neo4j-store.json`）には置かない。`workspaces/` は端末の間で共有されうるため、他の端末がその印を読むと、自分の Neo4j に無い store を開こうとする。
+- 戻すときは `M3E_RECORD_STORE` の行を外す。workspace は書き換えていない SQLite から開く。移行の後で Neo4j に書いた分は、その時点では見えなくなる。
+- 他の端末と共有している workspace を移すと、その端末からの SQLite の変更は移した端末に届かなくなる。移す前に、その workspace を他の端末で書かないことを決める。
 
 昇格は別途明示承認が必要。担当者は次を順に行う。
 

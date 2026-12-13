@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {git,guardBeta,guardFinal,releaseInfo,installFinal,ensureBuild,fingerprint,withChannelLock,agentIconPython} from './channel-runtime.mjs';
+import {git,guardBeta,guardFinal,releaseInfo,installFinal,ensureBuild,fingerprint,withChannelLock,agentIconPython,requireNeo4j} from './channel-runtime.mjs';
 const project=process.cwd();
 function fixture(fn){const root=fs.mkdtempSync(path.join(os.tmpdir(),'m3e-channel-'));
  // The imported runtime's internal Git calls also need the fixture's environment.
@@ -18,9 +18,9 @@ function fixture(fn){const root=fs.mkdtempSync(path.join(os.tmpdir(),'m3e-channe
  for(const d of ['beta','final','docs/06_Operations','scripts/ops','scripts/final','install/assets'])fs.mkdirSync(path.join(root,d),{recursive:true});
  for(const c of ['beta','final']){fs.writeFileSync(path.join(root,c,'source.txt'),c);fs.writeFileSync(path.join(root,c,'package.json'),JSON.stringify({name:'fixture',version:'1.0.0',scripts:{build:"node -e \"require('fs').mkdirSync('dist/browser',{recursive:true});require('fs').writeFileSync('dist/browser/viewer.js','built');require('fs').mkdirSync('dist/node',{recursive:true});require('fs').writeFileSync('dist/node/start_viewer.js','')\""}}));}
  fs.writeFileSync(path.join(root,'.gitignore'),'node_modules/\ndist/\n');fs.writeFileSync(path.join(root,'install/assets/seed.txt'),'seed');
- fs.writeFileSync(path.join(root,'docs/06_Operations/Version_Registry.md'),'| v1 | v1 | test |\n| v2 | v2 | test |\n');
+ fs.writeFileSync(path.join(root,'docs/06_Operations/Version_Registry.md'),'| v1 | v1 | test |\n| v2 | v2 | test |\n| v9 | v9 | test |\n');
  fs.copyFileSync(path.join(project,'scripts/ops/channel-runtime.mjs'),path.join(root,'scripts/ops/channel-runtime.mjs'));
- git(root,'add','.');git(root,'commit','-m','base');git(root,'update-ref','refs/remotes/origin/dev-beta','HEAD');git(root,'update-ref','refs/remotes/origin/main','HEAD');git(root,'tag','v1');git(root,'tag','v2');
+ git(root,'add','.');git(root,'commit','-m','base');git(root,'update-ref','refs/remotes/origin/dev-beta','HEAD');git(root,'update-ref','refs/remotes/origin/main','HEAD');git(root,'tag','v1');git(root,'tag','v2');git(root,'tag','v9');
  fn(root);
  }finally{fs.rmSync(root,{recursive:true,force:true});Object.assign(process.env,hookEnv);if(originalPython===undefined)delete process.env.M3E_AGENT_ICON_PYTHON;else process.env.M3E_AGENT_ICON_PYTHON=originalPython;}}
 function deps(root,c){fs.mkdirSync(path.join(root,c,'node_modules/dotenv'),{recursive:true});fs.writeFileSync(path.join(root,c,'node_modules/dotenv/config.js'),'');}
@@ -76,7 +76,7 @@ test('failed build never certifies the new version',()=>fixture(root=>{
  assert.throws(()=>ensureBuild(root,'beta'),/failed/);assert.equal(fs.existsSync(path.join(root,'beta/dist/.m3e-build.json')),false);
 }));
 test('Final selection requires registered published tag and supported schema',()=>fixture(root=>{
- assert.equal(releaseInfo(root,'v1').dataSchema,'v1');assert.throws(()=>releaseInfo(root,'dev-beta'),/published/);assert.throws(()=>releaseInfo(root,'v2'),/schema/);
+ assert.equal(releaseInfo(root,'v1').dataSchema,'v1');assert.equal(releaseInfo(root,'v2').dataSchema,'v2');assert.throws(()=>releaseInfo(root,'dev-beta'),/published/);assert.throws(()=>releaseInfo(root,'v9'),/schema/);
  fs.writeFileSync(path.join(root,'beta/change'),'change');git(root,'add','.');git(root,'commit','-m','unreleased');git(root,'tag','v3');assert.throws(()=>releaseInfo(root,'v3'),/not published/);
 }));
 test('Final manifest checks immutable release source',()=>fixture(root=>{
@@ -182,4 +182,17 @@ test('Final build turns the agent icon gate off; Beta keeps it on',()=>fixture(r
 test('launcher Node version record is ignored and untracked',()=>{
  assert.equal(spawnSync('git',['check-ignore','-q','final/.node_version'],{cwd:project}).status,0);
  assert.equal(git(project,'ls-files','final/.node_version'),'');
+});
+
+test('a v2 release requires the device Neo4j before anything is installed',()=>{
+ const homeDir=fs.mkdtempSync(path.join(os.tmpdir(),'m3e-home-'));
+ try{
+  const env={};
+  assert.throws(()=>requireNeo4j(homeDir,env),/scripts\/neo4j\/install\.sh --instances main.*No release or data has been changed/);
+  fs.mkdirSync(path.join(homeDir,'neo4j/instances/main/conf'),{recursive:true});
+  assert.throws(()=>requireNeo4j(homeDir,env),/not installed/);
+  fs.mkdirSync(path.join(homeDir,'secrets'),{recursive:true});fs.writeFileSync(path.join(homeDir,'secrets/neo4j-password'),'x',{mode:0o600});
+  assert.doesNotThrow(()=>requireNeo4j(homeDir,env));
+  assert.doesNotThrow(()=>requireNeo4j(path.join(homeDir,'elsewhere'),{M3E_NEO4J_BOLT:'bolt://db.example.invalid:7687',M3E_NEO4J_PASSWORD:'x'}));
+ }finally{fs.rmSync(homeDir,{recursive:true,force:true});}
 });

@@ -114,8 +114,20 @@ export function releaseInfo(root,tag) {
   if(spawnSync('git',['merge-base','--is-ancestor',commit,'origin/main'],{cwd:root}).status!==0) throw Error('Release tag is not published on origin/main.');
   const registry=git(root,'show','origin/main:docs/06_Operations/Version_Registry.md');
   const row=registry.split('\n').map(l=>l.split('|').map(x=>x.trim())).find(c=>c[1]===tag);
-  if(!row || row[2]!=='v1') throw Error('Release schema is unknown or requires an explicit tested migration. No data has been changed.');
+  if(!row || !Object.hasOwn(DATA_SCHEMAS,row[2])) throw Error('Release schema is unknown or requires an explicit tested migration. No data has been changed.');
   return {tag,commit,dataSchema:row[2]};
+}
+// Data schemas a release may declare in the Version Registry. v2 releases open a workspace from the
+// device's Neo4j when the workspace names a store (M3E_RECORD_STORE, neo4j-store.json or local mode)
+// and still open an unmigrated v1 workspace from SQLite. Installing a release never migrates data.
+export const DATA_SCHEMAS={v1:'SQLite map store',v2:'Neo4j record store'};
+// A v2 release needs the device's Neo4j (Decision Pool 2026-11-28-001: fetched from the official
+// distribution by scripts/neo4j/install.sh, never bundled). Checked before anything is installed.
+export function requireNeo4j(homeDir=home(),env=process.env) {
+  const conf=path.join(homeDir,'neo4j','instances','main','conf');
+  const secret=env.M3E_NEO4J_PASSWORD_FILE || path.join(homeDir,'secrets','neo4j-password');
+  if(env.M3E_NEO4J_BOLT && (env.M3E_NEO4J_PASSWORD || fs.existsSync(secret))) return;
+  if(!fs.existsSync(conf) || !fs.existsSync(secret)) throw Error(`This release keeps workspaces in Neo4j, which is not installed under ${homeDir}. Run scripts/neo4j/install.sh --instances main (Windows: install.ps1); it fetches the official Neo4j Community and Temurin. No release or data has been changed.`);
 }
 export function installFinal(root,tag) {
   // Validate syntax before network or filesystem mutation.
@@ -123,6 +135,7 @@ export function installFinal(root,tag) {
   git(root,'fetch','origin','main');
   git(root,'fetch','origin',`refs/tags/${tag}:refs/tags/${tag}`);
   const info=releaseInfo(root,tag);
+  if(info.dataSchema==='v2') requireNeo4j();
   const releases=path.join(home(),'releases');
   fs.mkdirSync(releases,{recursive:true});
   const target=path.join(releases,`${tag}-${info.commit.slice(0,12)}`);
@@ -138,6 +151,8 @@ export function installFinal(root,tag) {
     // Current checked-in launch policy also supports old published product versions.
     fs.mkdirSync(path.join(stage,'scripts'),{recursive:true});
     fs.cpSync(path.join(root,'scripts/final'),path.join(stage,'scripts/final'),{recursive:true});
+    // Device Neo4j setup and the independent migration judges travel with the release (v2).
+    for(const dir of ['scripts/neo4j','scripts/migration']) if(fs.existsSync(path.join(root,dir))) fs.cpSync(path.join(root,dir),path.join(stage,dir),{recursive:true});
     fs.mkdirSync(path.join(stage,'scripts/ops'),{recursive:true});
     fs.copyFileSync(path.join(root,'scripts/ops/channel-runtime.mjs'),path.join(stage,'scripts/ops/channel-runtime.mjs'));
     fs.writeFileSync(path.join(stage,'.m3e-release.json'),JSON.stringify({schemaVersion:1,channel:'final',...info,files,sourceHash:fingerprint(stage,files)},null,2)+'\n');
