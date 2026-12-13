@@ -789,10 +789,10 @@ Neo4j の内部 ID を外へ返すとき、remote は返さない。参照は自
 - 受入: clone / export で内容と管理状態が戻り、JSON の状態ファイルを database として使わない。
 
 ### R5.11
-製品として同梱する JVM の方式、組込み系への切替、export した SQLite を読む閲覧専用 mode は、この一覧の要件にしない。
-- 出典: ADR 014 Decision 2（製品化時に別途決定。推奨は無い）
-- 状態: 未実装
-- 受入: 14 の未決として残り、実装者が同梱方式を選んで合格にしない。
+配布する M3E は Neo4j と JRE を同梱しない。installer が公式の配布物を取得し、版を 1 か所で固定して hash を照合し、利用者ごとに管理者の権限なしで置く。M3E は設定（`M3E_NEO4J_*`）だけで Neo4j につなぐ。
+- 出典: [Decision Pool 2026-11-28-001](../../../docs/06_Operations/Decision_Pool.md#2026-11-28-001)、ADR 014 Decision 2
+- 状態: 一部実装（`scripts/neo4j/install.sh`・`install.ps1`・`versions.env`）。Final の更新経路からの導入は未実装。
+- 受入: 同梱物を持たない Final の版が、取得した Neo4j に設定だけでつながる。
 
 ## 6 拡張と型
 
@@ -1847,8 +1847,6 @@ facet（Glossary.md では、PJ 直下の第一階層の scope であり、意�
   - 出典: sync-requirements.md K9
 - 完全な復旧を認定する inventory と、通常の remote 移動で履歴 ID を維持する条件。最大番号だけでは認定しない、という挙動は R10.9 の要件である。
   - 出典: sync-requirements.md K8
-- Neo4j の製品同梱方式。R5.11 と同じ未決である。
-  - 出典: ADR 014 Decision 2
 - 複数の面の root である node を、ふつうに属する面でどう入口として見せるか。意味は「自分が root である面すべてへの入口を持つ」までが決まり、配置は GUI の手順で決める。
   - 出典: record-schema.md IB66
 - edge が他の edge の端点であるときの削除の連鎖を、同じ確定で閉包ごと消すか、参照が残る削除を拒否するか。端点が実在しない状態を確定しないことは R2.6 の要件である。連鎖のどちらを自動で行うかは未定である。

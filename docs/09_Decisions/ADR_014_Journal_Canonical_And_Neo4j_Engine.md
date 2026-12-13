@@ -31,7 +31,7 @@ M3E の database は Neo4j で確定している。永続する現在状態、�
 ### 2. Rapid の database は Neo4j
 
 - 各端末と remote に Neo4j を置く。SQLite は並走する database ではなく export format の一つになる。
-- Final を製品として配布する場合の同梱方式（JVM 同梱、組込み系への切替、export された SQLite を読む閲覧専用 mode）は製品化時に別途決定する。
+- Final を製品として配布する場合の導入方式は [Decision Pool 2026-11-28-001](../06_Operations/Decision_Pool.md#2026-11-28-001) で決めた。installer は Neo4j と JRE を同梱せず、公式の配布物を取得して利用者ごとに置き、M3E は設定だけで Neo4j につなぐ。
 
 ### 3. 書込みは Command のみ
 
