@@ -480,7 +480,7 @@ export class LocalSync {
       // resetRecords forgets tentative successes, never deterministic refusals. Remote refusals
       // stay recorded and pending() excludes them, including after restart or rebuild.
       const forget = [...this.committedSinceBase, ...pending.map((entry) => ({ mapId: entry.mapId, commandId: entry.commandId, newMapId: entry.mapOp === "rename" ? entry.newMapId : undefined }))];
-      base = this.working.resetRecords(rks, (rk) => this.confirmed.record(rk), forget);
+      base = this.working.resetRecords(rks, (rk) => this.confirmed.record(rk), forget, (id) => this.confirmed.retiredBodyOf(id));
       await settled(this.working);
       this.track(this.working);
       this.replay(this.working, pending);

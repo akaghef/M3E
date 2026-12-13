@@ -105,11 +105,11 @@ function stateFromMapRecords(workspaceId: string, mapId: string, records: Snapsh
  * the store is not on Neo4j, and the in-memory row is the map.
  */
 export async function storeLoadSavedMapFromDatabase(store: RecordWorkspaceStore, mapId: string): Promise<SavedMap> {
-  const records = await store.mapRecordsFromDatabase(mapId);
+  // Neo4j holds: what changed there outside a commit is committed before anything else reads it.
+  // Null: commits kept overtaking the read, and the process state is the map.
+  const records = await store.mapRecordsReconciled(mapId);
   if (records === null) return storeLoadSavedMap(store, mapId);
   if (!records.some((record) => record.kind === "map" && record.id === mapId)) throw new Error("Map not found.");
-  // Neo4j holds: what changed there outside a commit is committed before anything else reads it.
-  store.reconcileMap(mapId, records);
   if (!store.hasMap(mapId)) throw new Error("Map not found.");
   const memory = store.getMapRow(mapId);
   if (!memory.savedAt) throw new Error("Unsupported or invalid save format.");

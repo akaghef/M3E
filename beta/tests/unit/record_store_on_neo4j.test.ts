@@ -114,7 +114,9 @@ describe("record store on Neo4j", () => {
     const first = Object.keys(state.nodes).find((id) => id !== state.rootId) as string;
     // Nothing changed: no commit.
     expect(await store.reconcileIds([first])).toBe(0);
-    expect(store.reconcileMap("map_a", await store.mapRecordsFromDatabase("map_a"))).toBe(0);
+    const unchanged = store.seq();
+    expect(await store.mapRecordsReconciled("map_a")).not.toBeNull();
+    expect(store.seq()).toBe(unchanged);
     const seq = store.seq();
     // Someone changes the node's text in Neo4j directly.
     const neo4j = (await import("neo4j-driver")).default;

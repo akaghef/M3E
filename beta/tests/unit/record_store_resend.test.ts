@@ -109,7 +109,7 @@ test("local rebase forgets tentative success durably, but retains deterministic 
   const first = store.commitMapCommand("a", rejected, "tester");
   store.resetRecords(["node|a"], rk => initial.get(rk), [
     { mapId: "a", commandId: "tentative" }, { mapId: "a", commandId: "refused" },
-  ]);
+  ], () => undefined);
   store = await handle.reopen();
   expect(store.commitMapCommand("a", cmd, "tester")).toMatchObject({ ok: true, replayed: false });
   sameRefusal(store.commitMapCommand("a", rejected, "tester"), first);
@@ -119,7 +119,7 @@ test("no-op can be replayed after local rebase, including repeated reopen", asyn
   ready();
   const cmd = edit("no-op", "initial", "ready");
   expect(store.commitSyncCommand({ mapId: "a", command: cmd }, "tester")).toMatchObject({ ok: true, noOp: true });
-  store.resetRecords([], () => undefined, [{ mapId: "a", commandId: cmd.commandId }]);
+  store.resetRecords([], () => undefined, [{ mapId: "a", commandId: cmd.commandId }], () => undefined);
   expect(store.commitMapCommand("a", edit("back", "ready", "initial"), "tester").ok).toBe(true);
   store = await handle.reopen();
   const replay = store.commitSyncCommand({ mapId: "a", command: cmd }, "tester");
