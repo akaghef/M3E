@@ -325,6 +325,8 @@ function activityNodeIds(ops: readonly RecordOp[], before: (rk: string) => Snaps
 
 /** Intent of the journal line a local working store writes when it is rebased onto the confirmed state. */
 export const LOCAL_REBASE_INTENT = "local-rebase";
+/** Reads made for one reconciliation before it is skipped because commits kept overtaking them. */
+const RECONCILE_READS = 3;
 
 function commandShape(command: MapCommand): string | null {
   if (typeof command.commandId !== "string" || !command.commandId.trim()) return "commandId is required.";
@@ -569,17 +571,43 @@ export class RecordWorkspaceStore {
     return ops.length;
   }
 
-  /** Reconciles one map with the records just read from Neo4j for it (display reads). */
-  reconcileMap(mapId: string, fresh: readonly SnapshotRecord[]): number {
+  /**
+   * Reads with `read` and reconciles the process state with the answer when `compare` accepts it. A
+   * commit made while the read was under way is in the process state but may be missing from the
+   * answer, so an answer a commit overtook is never compared: it is read again, at most
+   * RECONCILE_READS times. Returns the compared answer and the number of records that differed, or
+   * null when every read was overtaken; nothing is compared then, and a later read compares again.
+   */
+  private async readAndReconcile(
+    read: () => Promise<SnapshotRecord[]>, inScope: (record: SnapshotRecord) => boolean, mapId: string,
+    compare: (fresh: readonly SnapshotRecord[]) => boolean = () => true,
+  ): Promise<{ records: SnapshotRecord[]; changed: number } | null> {
+    for (let attempt = 0; attempt < RECONCILE_READS; attempt += 1) {
+      const seq = this.currentSeq;
+      const records = await read();
+      if (this.currentSeq !== seq) continue;
+      return { records, changed: compare(records) ? this.reconcile(records, inScope, mapId) : 0 };
+    }
+    return null;
+  }
+
+  /**
+   * Neo4j's records of one map for display, after the process state was reconciled with them. Null
+   * when commits kept overtaking the read: the caller serves the process state instead. A map
+   * Neo4j does not hold is not found; it is not deleted from the process state.
+   */
+  async mapRecordsReconciled(mapId: string): Promise<SnapshotRecord[] | null> {
     this.assertOpen();
-    return this.reconcile(fresh, (record) => (record.kind === "map" ? record.id : (record as { mapId?: unknown }).mapId) === mapId || record.kind === "extensionDef", mapId);
+    const inScope = (record: SnapshotRecord): boolean => (record.kind === "map" ? record.id : (record as { mapId?: unknown }).mapId) === mapId || record.kind === "extensionDef";
+    const holdsMap = (fresh: readonly SnapshotRecord[]): boolean => fresh.some((record) => record.kind === "map" && record.id === mapId);
+    const result = await this.readAndReconcile(() => this.durability!.mapRecords(mapId), inScope, mapId, holdsMap);
+    return result === null ? null : result.records;
   }
 
   /** Reconciles the whole store with Neo4j (clone). */
   async reconcileAll(): Promise<number> {
     this.assertOpen();
-    const fresh = await this.durability!.allRecords();
-    return this.reconcile(fresh, () => true, "");
+    return (await this.readAndReconcile(() => this.durability!.allRecords(), () => true, ""))?.changed ?? 0;
   }
 
   /** Reconciles the records a Command on these ids reads (push, before the checks). Proportional to the ids. */
@@ -587,13 +615,12 @@ export class RecordWorkspaceStore {
     this.assertOpen();
     const list = [...new Set(ids)].filter((id) => typeof id === "string" && id !== "");
     if (list.length === 0) return 0;
-    const fresh = await this.durability!.recordsAbout(list);
     const wanted = new Set(list);
     const about = (record: SnapshotRecord): boolean => {
       const r = record as { id?: unknown; nodeId?: unknown; target?: unknown };
       return wanted.has(String(r.id)) || wanted.has(String(r.nodeId)) || wanted.has(String(r.target));
     };
-    return this.reconcile(fresh, about, "");
+    return (await this.readAndReconcile(() => this.durability!.recordsAbout(list), about, ""))?.changed ?? 0;
   }
 
   /** Resolves when Neo4j answers now. A read that serves state awaits this first, so nothing is served while Neo4j is down. */
@@ -784,9 +811,14 @@ export class RecordWorkspaceStore {
    * the Commands `forget` so they can be committed again. The work is proportional to `rks`.
    * Returns the line's sequence number.
    */
-  resetRecords(rks: Iterable<string>, target: (rk: string) => SnapshotRecord | undefined, forget: ReadonlyArray<{ mapId: string; commandId: string; newMapId?: string }>): number {
+  resetRecords(
+    rks: Iterable<string>, target: (rk: string) => SnapshotRecord | undefined,
+    forget: ReadonlyArray<{ mapId: string; commandId: string; newMapId?: string }>,
+    retiredTarget: (id: string) => string | undefined,
+  ): number {
     this.assertOpen();
     const ops: RecordOp[] = [];
+    const retiredIds: string[] = [];
     for (const rk of new Set(rks)) {
       if (rk.startsWith("commit|") || rk.startsWith("snapshot|")) continue;
       const current = this.all.get(rk);
@@ -794,8 +826,19 @@ export class RecordWorkspaceStore {
       if (wanted === undefined) {
         if (current !== undefined) ops.push({ op: "delete", rk });
       } else if (current === undefined || canonicalStringify(current) !== canonicalStringify(wanted)) {
-        if (wanted.kind === "node") this.retired.delete(wanted.id);
         ops.push({ op: "put", rk, record: wanted });
+      }
+      // A node id is retired as the target store has it, not because the reset deleted the node:
+      // the Commands committed again after the reset retire what they delete, and may create
+      // again a node that only they had made and changed.
+      if (rk.startsWith("node|")) {
+        const id = rk.slice("node|".length);
+        const want = retiredTarget(id);
+        if (this.retired.get(id) !== want) {
+          if (want === undefined) this.retired.delete(id);
+          else this.retired.set(id, want);
+          retiredIds.push(id);
+        }
       }
     }
     const ids = [...new Set(forget.map(item => item.commandId))].filter(id => {
@@ -808,14 +851,17 @@ export class RecordWorkspaceStore {
       this.loadResultLine(row);
     }
     const line: JournalLine = { seq: this.currentSeq + 1, issuer: "system", committedAt: this.now(), mapId: "", intent: LOCAL_REBASE_INTENT, ops };
-    this.appendTracked(line);
+    this.appendTracked(line, retiredIds);
     return line.seq;
   }
 
-  /** Appends a line that did not come through a commit, and brings the map caches up to date for its records. */
-  private appendTracked(line: JournalLine): void {
+  /**
+   * Appends a line that did not come through a commit, and brings the map caches up to date for its
+   * records. `retiredIds` are node ids whose retired state changed beside the line's records.
+   */
+  private appendTracked(line: JournalLine, retiredIds: readonly string[] = []): void {
     const changed = line.ops.map((op) => ({ rk: op.rk, before: this.all.get(op.rk), after: op.op === "put" ? op.record as SnapshotRecord : undefined }));
-    this.append(line, true);
+    this.append(line, true, retiredIds);
     this.reindexMaps(changed, line.seq);
   }
 
@@ -1486,6 +1532,11 @@ export class RecordWorkspaceStore {
     }
   }
 
+  /** The body a retired node id may come back with, or undefined when the id is not retired. */
+  retiredBodyOf(id: string): string | undefined {
+    return this.retired.get(id);
+  }
+
   /** Node record without `rev`. The Undo of a delete puts this body back; any other reuse is refused. */
   private retiredBody(record: SnapshotRecord): string {
     const copy = { ...(record as unknown as Dict) };
@@ -2107,7 +2158,7 @@ export class RecordWorkspaceStore {
   }
 
   /** Appends the journal line (the commit point), then updates memory and hands the commit to the engine. */
-  private append(line: JournalLine, confirmed = false): void {
+  private append(line: JournalLine, confirmed = false, retiredIds: readonly string[] = []): void {
     if (this.closed || this.durability === undefined) throw new Error("The record store is closed.");
     if (!confirmed) {
       const touched = touchedOf(line.ops, (rk) => this.all.get(rk));
@@ -2133,24 +2184,22 @@ export class RecordWorkspaceStore {
       }
     }
     this.applyLine(line);
-    this.durability.enqueue(this.durableCommit(line));
+    this.durability.enqueue(this.durableCommit(line, retiredIds));
     for (const [mapId, keys] of changed) this.mapChanges.append(mapId, line.seq, line.committedAt, keys);
     this.committed?.(line);
   }
 
   /** What one commit writes to Neo4j, in one transaction: the records, the journal line and the bookkeeping. */
-  private durableCommit(line: JournalLine): import("./neo4j_durability").CommitUnit {
+  private durableCommit(line: JournalLine, retiredIds: readonly string[] = []): import("./neo4j_durability").CommitUnit {
     const commands: Array<[string, StoredCommand]> = [];
     if (line.commandId !== undefined) {
       const entry = this.commands.get(line.commandId);
       if (entry !== undefined) commands.push([line.commandId, this.storedCommand(entry)]);
     }
     const retired: Array<[string, string | null]> = [];
-    for (const op of line.ops) {
-      if (!op.rk.startsWith("node|")) continue;
-      const id = op.rk.slice("node|".length);
-      retired.push([id, this.retired.get(id) ?? null]);
-    }
+    const ids = new Set(retiredIds);
+    for (const op of line.ops) if (op.rk.startsWith("node|")) ids.add(op.rk.slice("node|".length));
+    for (const id of ids) retired.push([id, this.retired.get(id) ?? null]);
     const mapIds = new Set<string>();
     if (line.mapId) mapIds.add(line.mapId);
     if (line.newMapId) mapIds.add(line.newMapId);
@@ -2223,6 +2272,8 @@ export class RecordWorkspaceStore {
   /** Applies a committed journal line to the record set in memory. */
   private applyLine(line: JournalLine): void {
     const touchedMaps = new Set<string>();
+    // A local rebase sets the retired ids itself (resetRecords); its deletes are no deletion.
+    const rebase = line.intent === LOCAL_REBASE_INTENT;
     for (const op of line.ops) {
       const before = this.all.get(op.rk);
       const after = op.op === "put" ? op.record as SnapshotRecord : undefined;
@@ -2242,7 +2293,7 @@ export class RecordWorkspaceStore {
       const touchedDef = before?.kind === "extensionDef" || (op.op === "put" && (op.record as SnapshotRecord | undefined)?.kind === "extensionDef");
       if (before?.kind === "decay") this.forgetDecay(before);
       if (op.op === "delete") {
-        if (before?.kind === "node") this.retired.set(before.id, this.retiredBody(before));
+        if (before?.kind === "node" && !rebase) this.retired.set(before.id, this.retiredBody(before));
         this.all.delete(op.rk);
         if (touchedDef) {
           this.extensionDefs.delete(op.rk);
@@ -2251,7 +2302,7 @@ export class RecordWorkspaceStore {
         continue;
       }
       const record = op.record as SnapshotRecord;
-      if (record.kind === "node" && this.retired.get(record.id) === this.retiredBody(record)) this.retired.delete(record.id);
+      if (record.kind === "node" && !rebase && this.retired.get(record.id) === this.retiredBody(record)) this.retired.delete(record.id);
       this.all.set(op.rk, record);
       if (SHARED_ID_KINDS.has(record.kind)) this.idIndex.set((record as { id: string }).id, op.rk);
       if (record.kind === "decay") this.rememberDecay(record);

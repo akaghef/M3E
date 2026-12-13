@@ -15,6 +15,7 @@ import { deviceStoreNames, dropDevicesUnder, LocalSync } from "../../src/node/sy
 import { DeviceOutbox, outboxIO, pushEnvelope } from "../../src/node/sync/outbox";
 import { toSnapshot } from "../../src/shared/record_model/to_snapshot";
 import type { AppState } from "../../src/shared/types";
+import type { RecordChange } from "../../src/shared/map_changes";
 import { TEST_NEO4J } from "./neo4j_test_store";
 
 const ORIGIN = "http://127.0.0.1";
@@ -794,4 +795,133 @@ test("verified login: direct viewer and MCP Commands inherit only their own chec
   const [viewerIssuer, mcpIssuer] = remote().journalLinesAfter(0)!.map((line) => line.issuer);
   expect(viewerIssuer).toBe("beta@example.test");
   expect(mcpIssuer).toMatch(/^acct_ai_/);
+});
+
+function withChild(state: AppState, id: string, text: string): AppState {
+  const next = structuredClone(state);
+  next.nodes[next.rootId].children.push(id);
+  next.nodes[id] = { id, parentId: next.rootId, children: [], text, nodeType: "text", collapsed: false };
+  return next;
+}
+
+function withText(state: AppState, id: string, text: string): AppState {
+  const next = structuredClone(state);
+  next.nodes[id].text = text;
+  return next;
+}
+
+function withoutChild(state: AppState, id: string): AppState {
+  const next = structuredClone(state);
+  next.nodes[next.rootId].children = next.nodes[next.rootId].children.filter((child) => child !== id);
+  delete next.nodes[id];
+  return next;
+}
+
+function recordPushes(): RecordChange[][] {
+  const pushed: RecordChange[][] = [];
+  vi.stubGlobal("fetch", (url: URL, options: RequestInit = {}) => {
+    if (url.pathname === "/api/sync/push") {
+      for (const command of JSON.parse(String(options.body)).commands) pushed.push(command.command.changes);
+    }
+    return serve(url, options);
+  });
+  return pushed;
+}
+
+test("squash: a node created and then edited before push is committed by the remote as one create", async () => {
+  const a = await client();
+  const created = withChild(a.store().getMapRow("map").state, "fresh", "first");
+  expect(a.store().saveWholeMap("map", created, "human")).toMatchObject({ ok: true });
+  expect(a.store().saveWholeMap("map", withText(created, "fresh", "second"), "human")).toMatchObject({ ok: true });
+  const pushed = recordPushes();
+  expect(await a.push(() => {})).toMatchObject({ sent: 1, committed: 1, conflicts: 0 });
+  const creates = pushed.flat().filter((change) => change.op === "create");
+  expect(creates.length).toBeGreaterThan(0);
+  // A create carries no before: the remote refuses one that does.
+  for (const create of creates) expect(create).not.toHaveProperty("before");
+  expect(remote().getMapRow("map").state.nodes.fresh?.text).toBe("second");
+  expect(a.store().getMapRow("map").state.nodes.fresh?.text).toBe("second");
+  expect(a.conflictList()).toEqual([]);
+});
+
+test("squash: a confirmed node edited and then deleted before push is deleted by the remote", async () => {
+  expect(remote().saveWholeMap("map", withChild(remote().getMapRow("map").state, "old", "kept"), "remote")).toMatchObject({ ok: true });
+  const a = await client();
+  const edited = withText(a.store().getMapRow("map").state, "old", "edited");
+  expect(a.store().saveWholeMap("map", edited, "human")).toMatchObject({ ok: true });
+  expect(a.store().saveWholeMap("map", withoutChild(edited, "old"), "human")).toMatchObject({ ok: true });
+  const pushed = recordPushes();
+  expect(await a.push(() => {})).toMatchObject({ sent: 1, committed: 1, conflicts: 0 });
+  const deletes = pushed.flat().filter((change) => change.op === "delete");
+  expect(deletes.length).toBeGreaterThan(0);
+  // A delete carries no after: the remote refuses one that does.
+  for (const removed of deletes) expect(removed).not.toHaveProperty("after");
+  expect(remote().getMapRow("map").state.nodes.old).toBeUndefined();
+  expect(a.store().getMapRow("map").state.nodes.old).toBeUndefined();
+  expect(a.conflictList()).toEqual([]);
+});
+
+/** Unsent Commands: `kept` is created and then renamed; `gone` is created, renamed and deleted. */
+function createChangeAndDelete(store: RecordWorkspaceStore): void {
+  const one = withChild(withChild(store.getMapRow("map").state, "kept", "first"), "gone", "first");
+  expect(store.saveWholeMap("map", one, "human")).toMatchObject({ ok: true });
+  const two = withText(withText(one, "kept", "second"), "gone", "second");
+  expect(store.saveWholeMap("map", two, "human")).toMatchObject({ ok: true });
+  expect(store.saveWholeMap("map", withoutChild(two, "gone"), "human")).toMatchObject({ ok: true });
+}
+
+test("a pull rebases unsent nodes that were created and then changed without refusing their ids", async () => {
+  const a = await client();
+  createChangeAndDelete(a.store());
+  const pending = entries("local").length;
+  change(remote(), "Remote moved");
+  await a.pull(() => {});
+  expect(a.conflictList()).toEqual([]);
+  expect(entries("local")).toHaveLength(pending);
+  const state = a.store().getMapRow("map").state;
+  expect(state.nodes.kept?.text).toBe("second");
+  expect(state.nodes.gone).toBeUndefined();
+  expect(state.nodes[state.rootId].text).toBe("Remote moved");
+  expect(await a.push(() => {})).toMatchObject({ conflicts: 0 });
+  expect(remote().getMapRow("map").state.nodes.kept?.text).toBe("second");
+});
+
+test("a start that must rebase replays unsent nodes that were created and then changed", async () => {
+  const a = await client();
+  createChangeAndDelete(a.store());
+  const pending = entries("local").length;
+  // A record changed in Neo4j outside a commit: the working journal gets a line that is no
+  // pending Command, so the next start cannot resume and rebases the working store.
+  const working = deviceStoreNames(WORKSPACE, path.join(temp, "local")).working;
+  const neo4j = (await import("neo4j-driver")).default;
+  const driver = neo4j.driver(TEST_NEO4J.uri);
+  try {
+    await driver.executeQuery("MATCH (r:Rec {store: $store, id: 'root'}) WHERE r.kind = 'node' SET r.f_text = 'changed in Neo4j'", { store: working });
+  } finally {
+    await driver.close();
+  }
+  expect(await a.store().reconcileIds(["root"])).toBe(1);
+  await a.store().durable();
+  await a.close();
+  devices.splice(devices.indexOf(a), 1);
+  const again = await client();
+  expect(again.conflictList()).toEqual([]);
+  expect(entries("local")).toHaveLength(pending);
+  expect(again.store().getMapRow("map").state.nodes.kept?.text).toBe("second");
+  expect(again.store().getMapRow("map").state.nodes.gone).toBeUndefined();
+});
+
+test("a rebase clears a retired id that only unsent Commands made, and a restart keeps it cleared", async () => {
+  const a = await client();
+  const created = withChild(a.store().getMapRow("map").state, "temporary", "private");
+  expect(a.store().saveWholeMap("map", created, "human")).toMatchObject({ ok: true });
+  expect(a.store().saveWholeMap("map", withoutChild(created, "temporary"), "human")).toMatchObject({ ok: true });
+  expect(a.store().retiredBodyOf("temporary")).toBeDefined();
+  // The run cancels out, so nothing is sent; the pull after the push rebases the working store.
+  expect(await a.push(() => {})).toMatchObject({ sent: 0 });
+  expect(a.store().retiredBodyOf("temporary")).toBeUndefined();
+  await a.close();
+  devices.splice(devices.indexOf(a), 1);
+  const again = await client();
+  expect(again.store().retiredBodyOf("temporary")).toBeUndefined();
 });

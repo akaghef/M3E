@@ -11,6 +11,19 @@ function assign(target: Bag, source: Bag, keys: Iterable<string>): void {
   }
 }
 
+/**
+ * A copy the run can be composed into. A create has no before and a delete no after: the remote
+ * refuses a change that carries one, so an absent side stays absent.
+ */
+function copyChange(change: RecordChange): RecordChange {
+  const copy: RecordChange = { ...change };
+  if (change.before === undefined) delete copy.before;
+  else copy.before = { ...change.before };
+  if (change.after === undefined) delete copy.after;
+  else copy.after = { ...change.after };
+  return copy;
+}
+
 /** Compose only the records carried by an unsent run; never read the working store. */
 function merge(run: OutboxEntry[]): OutboxEntry[] {
   if (run.length < 2) return run;
@@ -20,7 +33,7 @@ function merge(run: OutboxEntry[]): OutboxEntry[] {
     const accumulated = changes.get(key);
     const previous = accumulated?.change;
     if (!previous) {
-      changes.set(key, { change: { ...next, before: { ...next.before }, after: { ...next.after } }, touched: fields(next) });
+      changes.set(key, { change: copyChange(next), touched: fields(next) });
       continue;
     }
     // Re-creation and invalid chains are not the decided create/delete cancellation.

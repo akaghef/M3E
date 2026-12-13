@@ -134,7 +134,7 @@ test("local rebase and deleted records are observable; a rejected commit publish
   edit(store);
   const baseline = store.readMapRecords("m")!;
   const events: any[] = []; store.mapChanges.subscribe(event => events.push(event));
-  store.resetRecords(["node|n1"], () => initial, []);
+  store.resetRecords(["node|n1"], () => initial, [], () => undefined);
   await Promise.resolve();
   expect(events).toHaveLength(1);
   const reset = store.readMapRecords("m", baseline.revision)!;
