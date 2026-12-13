@@ -81,6 +81,8 @@ M3E の database は Neo4j で確定している。永続する現在状態、�
 - ADR 008 Decision 3・6 の Rapid 永続化に関する記述を、本 ADR の Decision 1・2 で更新する。外部 source の canonical owner、write route、graph exposure は ADR 008 に従う。ADR 008 Decision 4 の Demand Gate は cross-source query 用の shadow materialization に適用する。
 - ADR 008 Constraints の「Scope を storage / Authority boundary と同一化しない」を「Scope は access control の判定単位とするが、storage と複製の boundary にはしない」に改める。
 
+- [ADR 009 §5](./ADR_009_Orchestration_Fusion_Into_M3E.md#5-neo4j-は正本採用しない用語法クエリ仕様の整合は維持する) の Neo4j 不採用と、Consequences の採用保留を、本 ADR の Decision 1・2 で置き換える。
+
 ## References
 
 - [rapid-persistence-redesign brief](../../.kiro/specs/rapid-persistence-redesign/brief.md)
