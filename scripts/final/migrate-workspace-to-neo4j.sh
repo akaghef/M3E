@@ -104,9 +104,9 @@ INSPECT="$( cd "$FINAL_DIR" && node dist/node/record_store_cli.js --inspect "$TA
 echo "$INSPECT"
 EXPECTED="$(wc -l < "$WORK/export.jsonl" | tr -d ' ')"
 GOT="$(echo "$INSPECT" | sed -n 's/^workspace [^:]*: \([0-9]*\) records.*/\1/p')"
-# The export has one header line that is not a record of the store.
-if [[ -z "$GOT" || "$((GOT + 1))" != "$EXPECTED" ]]; then
-  echo "[migrate] record count differs (export $EXPECTED lines incl. header, store $GOT); m3e.conf is unchanged." >&2; exit 1
+# Every export line, the snapshot header included, is one record of the store.
+if [[ -z "$GOT" || "$GOT" != "$EXPECTED" ]]; then
+  echo "[migrate] record count differs (export $EXPECTED lines, store $GOT records); m3e.conf is unchanged." >&2; exit 1
 fi
 
 if [[ "$APPLY" != 1 ]]; then
