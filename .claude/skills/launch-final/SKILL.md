@@ -35,7 +35,7 @@ git worktree add -b release/<vYYMMDD> ~/dev/M3E-worktrees/release-<vYYMMDD> "$SH
 cd ~/dev/M3E-worktrees/release-<vYYMMDD>
 rsync -a --delete \
   --exclude node_modules --exclude dist --exclude .env --exclude Beta_Policy.md \
-  --exclude prompts --exclude tmp --exclude public \
+  --exclude prompts --exclude tmp \
   --exclude e2e_test_server.js --exclude playwright.e2e.config.js \
   --exclude 'data/M3E_dataV1.sqlite' --exclude 'data/backups' --exclude 'data/audit' \
   --exclude 'data/conflict-backups' --exclude 'data/.m3e-launched' \
