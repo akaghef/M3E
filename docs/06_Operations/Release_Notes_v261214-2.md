@@ -17,3 +17,10 @@ scripts/final/update-and-launch.sh --release v261214-2
 ## 既知の制限
 
 v261214 の既知の制限のうち、`final/public/` の欠落を除くものはそのまま残る。
+
+## 端末ごとの稼働記録
+
+| 端末 | 記録日時 | チャネル | tag / commit | 起動先 | workspace | 保存先 | 配信 bundle の hash | 確かめた操作 |
+|---|---|---|---|---|---|---|---|---|
+| MacBook（macOS） | 2026-12-14 | Final | v261214-2 / 534aeb2 | `M3E_HOME/releases/v261214-2-534aeb268bff`、port 38482 | Personal | 端末の Neo4j の store（`m3e.conf` の `M3E_RECORD_STORE`。SQLite から移行、判定器・検査はすべて問題 0 件、12,998 record・13 map） | `83ad99ac…` | 最大の map の表示、KaTeX とアイコンの配信。Final の workspace には試験の書き込みをしていない。編集・保存・再読込は、同じ版の候補で workspace の複製を使って確かめた |
+| Windows | — | — | 未導入 | — | — | — | — | 未確認 |
