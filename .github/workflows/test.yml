@@ -123,6 +123,10 @@ jobs:
         run: npm ci
 
       - name: Build
+        # Same as a Final build on a device (scripts/ops/channel-runtime.mjs): the agent icon gate
+        # checks repository sources and runs in the Beta job, not in the Final build.
+        env:
+          M3E_AGENT_ICON_GATE: "off"
         run: npm run build
 
   flash-gateway:
