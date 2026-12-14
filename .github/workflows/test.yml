@@ -122,6 +122,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Agent icon validation dependency
+        run: python3 -m pip install Pillow
+
       - name: Build
         # Same as a Final build on a device (scripts/ops/channel-runtime.mjs): the agent icon gate
         # checks repository sources and runs in the Beta job, not in the Final build.
