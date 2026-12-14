@@ -118,11 +118,16 @@ function commitPreflightFixture(t) {
     'scripts/ops/preflight.mjs':fs.readFileSync(path.join(root,'scripts/ops/preflight.mjs'),'utf8'),
     'scripts/ops/ci-checks.json':JSON.stringify({
       'personal-path':['.','bash scripts/ops/check-personal-path.sh'],
+      'windows-filenames':['.','true'],
+      'persistent-rule':['.','true'],
+      'delivery-policy':['.','true'],
       'copied-dependencies':['beta','test -f node_modules/sentinel && printf \'%s\\n\' checked >> \"$M3E_FIXTURE_MARKER\"'],
     }),
     'scripts/ops/check-personal-path.sh':fs.readFileSync(path.join(root,'scripts/ops/check-personal-path.sh'),'utf8'),
+    'scripts/ops/check-docs-index.mjs':'console.log("FIXTURE_DOCS_INDEX_CHECK");\n',
     '.githooks/pre-push':fs.readFileSync(path.join(root,'.githooks/pre-push'),'utf8'),
     'beta/package-lock.json':'fixture-lock-v1\n',
+    'docs/00_Home/Glossary.md':'# Glossary\n',
     'unrelated.md':'committed baseline\n',
   };
   const passed=commitFiles(repo,files);git(repo,['update-ref','HEAD',passed]);
@@ -170,4 +175,43 @@ test('commit preflight refuses missing source node_modules with install guidance
     assert.notEqual(result.status,0);assert.match(result.stderr,/beta\/node_modules is missing.*npm --prefix beta ci/);
     assert.equal(fixture.worktrees(),1,'no temporary worktree is created without reusable dependencies');
   } finally { fs.renameSync(hidden,modules); }
+});
+
+test('dev-beta push checks Markdown edits without product dependencies and keeps mixed pushes on full preflight', t=>{
+  const fixture=commitPreflightFixture(t);
+  const glossary='docs/00_Home/Glossary.md';
+  git(fixture.repo,['push',fixture.bare,fixture.passed+':refs/heads/seed']);
+  git(fixture.bare,['update-ref','refs/heads/dev-beta',fixture.passed]);
+  fs.renameSync(path.join(fixture.repo,'beta/node_modules'),path.join(fixture.dir,'saved-node-modules'));
+
+  const revised=fixture.commitFiles({[glossary]:'# Glossary\n\nUse the canonical term.\n'});
+  const first=fixture.push(revised);
+  assert.equal(first.status,0,first.stdout+first.stderr);
+  assert.match(first.stdout,/FIXTURE_DOCS_INDEX_CHECK/);
+  assert.match(first.stdout,/\[preflight\] personal-path/);
+  assert.match(first.stdout,/\[preflight\] persistent-rule/);
+  assert.doesNotMatch(first.stdout,/copied-dependencies/);
+
+  const rejected=fixture.commitFiles({[glossary]:'nisi'+'mori'+'yuuya\n'},revised);
+  const bad=fixture.push(rejected);
+  assert.notEqual(bad.status,0);
+  assert.match(bad.stderr,/FAIL personal-path/);
+  assert.doesNotMatch(bad.stderr,/beta\/node_modules is missing/);
+
+  // The last commit edits only Markdown, but the push still includes an earlier code change.
+  const code={'beta/src/test.ts':'export const fixture = true;\n'};
+  const intermediate=fixture.commitFiles({...code,[glossary]:'# Glossary\n\nUse the canonical term.\n'},revised);
+  const mixed=fixture.commitFiles({...code,[glossary]:'# Glossary\n\nReword the definition.\n'},intermediate);
+  const full=fixture.push(mixed);
+  assert.notEqual(full.status,0);
+  assert.match(full.stderr,/beta\/node_modules is missing/);
+  const semanticSource=fixture.commitFiles({
+    [glossary]:'# Glossary\n\nUse the canonical term.\n',
+    'docs/semantic/source.md':'# Product input\n',
+  },revised);
+  const semantic=fixture.push(semanticSource);
+  assert.notEqual(semantic.status,0);
+  assert.match(semantic.stderr,/beta\/node_modules is missing/);
+  assert.equal(git(fixture.bare,['rev-parse','refs/heads/dev-beta']),revised);
+  assert.equal(fixture.worktrees(),1,'all preflight worktrees are cleaned up');
 });

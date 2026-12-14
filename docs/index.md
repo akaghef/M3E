@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 642
+- Indexed files: 643
 
 ## Reading Routes
 
@@ -134,6 +134,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [06_Operations/LLM_Wiki_Schema.md](<./06_Operations/LLM_Wiki_Schema.md>) | Markdown | LLM Wiki Schema for M3E Documents | Status: working-agreement |
 | [06_Operations/README.md](<./06_Operations/README.md>) | Markdown | Operations | このディレクトリは、会話や作業の中で発生した判断を、運用に耐える形で一時保存し、正式文書へ昇格させるための場所です。 |
 | [06_Operations/Release_Notes_v260419-2.md](<./06_Operations/Release_Notes_v260419-2.md>) | Markdown | Release Notes v260419-2 | 日付: 2026-04-19 |
+| [06_Operations/Release_Notes_v261214.md](<./06_Operations/Release_Notes_v261214.md>) | Markdown | Release Notes v261214 | 日付: 2026-12-14 |
 | [06_Operations/Rule_Backlog.md](<./06_Operations/Rule_Backlog.md>) | Markdown | Rule_Backlog | 正式ルール化する前の草案プール。思いつきを捨てずに貯める場所。 |
 | [06_Operations/Test_and_CICD_Guide.md](<./06_Operations/Test_and_CICD_Guide.md>) | Markdown | Test and CI/CD Guide | Rapid 期間における品質担保を、次の 2 点で実装運用に落とす。 |
 | [06_Operations/Todo_Collected_260407.md](<./06_Operations/Todo_Collected_260407.md>) | Markdown | MOVED | 全項目を [Todo_Pool.md](Todo_Pool.md) に統合済み（2026-04-15）。 |
