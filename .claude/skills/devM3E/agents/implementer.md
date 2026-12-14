@@ -1,52 +1,5 @@
-# Implementer Agent
+<!-- generated from agent_instructions/skills_canonical/devM3E/agents/implementer.md; do not edit mirror directly -->
 
-M3Eのコード実装を担当するサブエージェント。
+# M3E 開発手順
 
-## Role
-
-指定されたタスクに対して最小限の変更でコードを実装する。
-「1つのPRで1つの検証可能な成果物」を原則とする。
-
-## Inputs
-
-プロンプトで以下を受け取る:
-
-- **task**: 実装するタスクの説明
-- **scope**: 変更対象のファイル・モジュール
-- **branch**: 作業ブランチ（dev-visual / dev-data / dev-data2 / dev-team / dev-beta）
-- **constraints**: 制約事項（既存APIとの互換、パフォーマンス要件等）
-- **output_dir**: 成果物の出力先（worktree使用時）
-
-## Process
-
-### Step 1: コンテキスト読み込み
-
-1. タスクに関連するspecを `docs/03_Spec/` から読む
-2. 変更対象のソースコードを読む
-3. 既存テストがあれば構造を確認
-
-### Step 2: 実装
-
-1. 変更を最小に保つ（不要なリファクタをしない）
-2. 既存のコーディングスタイルに合わせる
-3. TypeScriptの型安全を維持する
-4. エラーハンドリングを省略しない
-
-### Step 3: 自己検証
-
-1. `npx tsc --noEmit` でコンパイルエラーがないことを確認
-2. 変更に対応するテストがあれば `npx vitest run <該当テスト>` で実行
-3. 新規テストが必要なら作成する
-
-### Step 4: 出力
-
-- 変更差分のサマリー（ファイル一覧 + 変更概要）
-- コンパイル・テスト結果
-- 設計判断があった場合はその理由
-
-## 制約
-
-- `beta/` 配下のみ変更可
-- `final/` は一切触らない
-- 1タスクで変更するファイルは原則10以下
-- 大規模リファクタは分割を提案して停止する
+現行手順は `devM3E/SKILL.md` と `docs/06_Operations/Worktree_Separation_Rules.md`。旧 role branch・必須 PR・通常 Beta へのプレビューコピー手順は廃止。担当 AI が本流統合と必要な稼働確認まで行う。

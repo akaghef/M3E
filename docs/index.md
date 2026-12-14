@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 586
+- Indexed files: 642
 
 ## Reading Routes
 
@@ -21,8 +21,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 
 | File | Type | Title | Summary |
 |---|---:|---|---|
-| [00_Home/Agent_Brief.md](<./00_Home/Agent_Brief.md>) | Markdown | Agent Brief | 最終更新: 2026-04-20 |
-| [00_Home/Current_Status.md](<./00_Home/Current_Status.md>) | Markdown | Current Status | 最終更新: 2026-07-19 |
+| [00_Home/Agent_Brief.md](<./00_Home/Agent_Brief.md>) | Markdown | Agent Brief | 最終更新: 2026-09-17 |
+| [00_Home/Current_Status.md](<./00_Home/Current_Status.md>) | Markdown | Current Status | 最終更新: 2026-10-11 |
 | [00_Home/Glossary.md](<./00_Home/Glossary.md>) | Markdown | Glossary — M3E 用語辞書 | M3E プロジェクト固有の語、および揺れがちな語を正規化する辞書。 |
 | [00_Home/Home.md](<./00_Home/Home.md>) | Markdown | M3E — Home | 最終更新: 2026-04-20 |
 | [00_Home/Objective.md](<./00_Home/Objective.md>) | Markdown | Objective — Planning Hierarchy | 最終更新: 2026-04-20 |
@@ -34,9 +34,11 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 |---|---:|---|---|
 | [01_Vision/Axes.md](<./01_Vision/Axes.md>) | Markdown | M3E の帯域軸（粒度・構造・操作の連動進化） | M3E は同じ基礎データを **単位（粒度）と構造の性質が連動して変化する帯域** で扱う。 |
 | [01_Vision/Core_Principles.md](<./01_Vision/Core_Principles.md>) | Markdown | Core Principles | この文書の内容は [Principle.md](./Principle.md) に統合した。 |
-| [01_Vision/Principle.md](<./01_Vision/Principle.md>) | Markdown | Principle | 最終更新: 2026-04-20 |
+| [01_Vision/Engine.md](<./01_Vision/Engine.md>) | Markdown | Engine — 思考の熱機関としての M3E | 最終更新: 2026-11-18 |
+| [01_Vision/LLM_Workbench.md](<./01_Vision/LLM_Workbench.md>) | Markdown | M3E は LLM のワークベンチ | 最終更新: 2026-11-18 |
+| [01_Vision/Principle.md](<./01_Vision/Principle.md>) | Markdown | Principle | 最終更新: 2026-12-03 |
 | [01_Vision/README.md](<./01_Vision/README.md>) | Markdown | 01_Vision/ | **役割**: M3E の `Planning Hierarchy` 上位層を置く場所。原則・未達ギャップ・攻略方針を階層ごとに分けて管理する。 |
-| [01_Vision/Strategy.md](<./01_Vision/Strategy.md>) | Markdown | Strategy | 最終更新: 2026-07-18 |
+| [01_Vision/Strategy.md](<./01_Vision/Strategy.md>) | Markdown | Strategy | 最終更新: 2026-09-14 |
 | [01_Vision/Vision.md](<./01_Vision/Vision.md>) | Markdown | Vision | 最終更新: 2026-04-20 |
 | [01_Vision/Weekly_Advance.md](<./01_Vision/Weekly_Advance.md>) | Markdown | Weekly Advance | 最終更新: 2026-04-20 |
 
@@ -52,18 +54,23 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Cloud_Sync.md](<./03_Spec/Cloud_Sync.md>) | Markdown | Cloud Sync | この文書は、Beta におけるクラウド同期の最小戦略を定義する。 |
 | [03_Spec/Command_API_Reference.md](<./03_Spec/Command_API_Reference.md>) | Markdown | M3E Command API Reference | 書き平面の実装リファレンス。平面構造と語彙は [Command_Language.md](./Command_Language.md) が正であり、この文書は既存 beta UI / browser console の `window... |
 | [03_Spec/Command_Language.md](<./03_Spec/Command_Language.md>) | Markdown | M3E コマンド言語仕様 | 最終更新: 2026-07-19 |
+| [03_Spec/Concreteness_Axis.md](<./03_Spec/Concreteness_Axis.md>) | Markdown | Concreteness Axis | 通常のmapをlevel 0とする仮想z軸。`j`でlevelを1増やし（奥）、`k`で1減らす（手前）。xy平面のnode移動は方向キーで行う。level移動はscopeへの出入りや親nodeへの移動とは別の操作。 |
 | [03_Spec/data_import_export.md](<./03_Spec/data_import_export.md>) | Markdown | Data & Import/Export 設計ドキュメント | 最終更新: 2026-04-09 |
 | [03_Spec/Data_Model.md](<./03_Spec/Data_Model.md>) | Markdown | Data Model | この文書は、M3E の実体モデルに関する不変条件を定義する。 |
 | [03_Spec/Data_Runtime_Layout.md](<./03_Spec/Data_Runtime_Layout.md>) | Markdown | Data Runtime Layout | 永続データ実体。`data.sqlite` だけでなく backup, audit, cloud-sync, conflict-backups を含むフォルダ単位 |
+| [03_Spec/Database_Spec.md](<./03_Spec/Database_Spec.md>) | Markdown | DB 仕様書 | 最終更新: 2026-11-27（Neo4j の永続・確定・問い合わせと、journal・snapshot の役割） |
 | [03_Spec/Federated_Semantic_Source.md](<./03_Spec/Federated_Semantic_Source.md>) | Markdown | Federated Semantic Source | 最終更新: 2026-07-19 |
+| [03_Spec/Flash_Generation_API.md](<./03_Spec/Flash_Generation_API.md>) | Markdown | Flash 生成とスコープ追加 API | 外部エージェントは、通常 Beta のローカル API に生成入力と配置先を渡す。 |
 | [03_Spec/home_scope_navigator.md](<./03_Spec/home_scope_navigator.md>) | Markdown | Home Screen / Scope Navigator -- Design Document | Date: 2025-04-09 |
 | [03_Spec/Home_Screen.md](<./03_Spec/Home_Screen.md>) | Markdown | Home Screen 仕様書 | 作成日: 2026-04-14 |
 | [03_Spec/Import_Export.md](<./03_Spec/Import_Export.md>) | Markdown | Import / Export 仕様 | > **MVP 対応状況を含む。** 未実装のものは「未実装」と明記する。 |
+| [03_Spec/Incremental_Viewer_Updates.md](<./03_Spec/Incremental_Viewer_Updates.md>) | Markdown | Viewer の編集確定時の差分更新 | ラベル確定とノード追加だけが差分更新を要求する。その他の変更、Undo / Redo、表示設定変更、外部state受信は既存の全更新経路でキャッシュを無効化する。 |
 | [03_Spec/Joint_Integration_Hub.md](<./03_Spec/Joint_Integration_Hub.md>) | Markdown | Joint Integration Hub — リマインダー & 外部サービス共通連携層 | 最終更新: 2026-04-22 |
 | [03_Spec/Linear_Tree_Conversion.md](<./03_Spec/Linear_Tree_Conversion.md>) | Markdown | Linear <-> Tree 変換仕様（Draft） | M3E の主構造（Tree）と線形表現（Linear）を相互に変換し、 |
 | [03_Spec/local_file_integration.md](<./03_Spec/local_file_integration.md>) | Markdown | ローカルファイル連携設計 | 最終更新: 2026-04-15 |
 | [03_Spec/map_layout_modes.md](<./03_Spec/map_layout_modes.md>) | Markdown | Map Layout Modes 設計ドキュメント | > **Status**: Draft (Surface View 正本更新済み、コード移行は別タスク) |
 | [03_Spec/Map_Structure_Index.md](<./03_Spec/Map_Structure_Index.md>) | Markdown | Map Structure Index | このファイルは索引のみ。canonical rule の本文を重複させない。 |
+| [03_Spec/Mindmap_Format.md](<./03_Spec/Mindmap_Format.md>) | Markdown | Mindmap Format | Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope を目的に合った形式で出力する仕様である。M3E の読み取り結果を LLM に渡す既定の形式は MF-T（TOON）。成果物... |
 | [03_Spec/Model_State_And_Schema_V2.md](<./03_Spec/Model_State_And_Schema_V2.md>) | Markdown | Model State 分離と Schema v2 仕様 | 本仕様は以下を明確化する。 |
 | [03_Spec/Node_Path_Notation.md](<./03_Spec/Node_Path_Notation.md>) | Markdown | Node Path Notation | M3E マップ上のノードを、会話・ログ・スキル指示・Map Manager 指示で指し示すための公式表記法。 |
 | [03_Spec/Obsidian_Vault_Integration.md](<./03_Spec/Obsidian_Vault_Integration.md>) | Markdown | Obsidian Vault 連携仕様（Import / Export / Live Mode） | 最終更新: 2026-04-15 |
@@ -88,6 +95,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | File | Type | Title | Summary |
 |---|---:|---|---|
 | [04_Architecture/AI_Infrastructure.md](<./04_Architecture/AI_Infrastructure.md>) | Markdown | AI インフラ設計 | 最終更新: 2026-04-02 |
+| [04_Architecture/Disperse_Layout_Design.md](<./04_Architecture/Disperse_Layout_Design.md>) | Markdown | Disperse Layout Design | 最終更新: 2026-08-23 |
 | [04_Architecture/Drag_and_Reparent.md](<./04_Architecture/Drag_and_Reparent.md>) | Markdown | Drag and Reparent | ノードのドラッグによる親付け替えを、Model を壊さずに扱うための操作設計を定義する。 |
 | [04_Architecture/DragOperate.md](<./04_Architecture/DragOperate.md>) | Markdown | DragOperate | 以下は「ノードAをドラッグして、別の親P’の子に付け替える」一連操作を、MVC（＋Command）で忠実に流した場合の連携です。Konva等の有無に依存しない抽象形で書きます。 |
 | [04_Architecture/Editing_Design.md](<./04_Architecture/Editing_Design.md>) | Markdown | Editing Design | この文書は、M3E の独自描画エンジン上で行う |
@@ -108,15 +116,17 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [06_Operations/Actions_Beta.md](<./06_Operations/Actions_Beta.md>) | Markdown | アクション定義（beta） | > アクション名 → 説明のリスト。アルファベット順。 |
 | [06_Operations/Agent_Roles.md](<./06_Operations/Agent_Roles.md>) | Markdown | Agent Roles | 最終更新: 2026-06-14 |
 | [06_Operations/AI_Instruction_Routing.md](<./06_Operations/AI_Instruction_Routing.md>) | Markdown | AI Instruction Routing | 最終更新: 2026-06-14 |
+| [06_Operations/Channel_Release_Policy.md](<./06_Operations/Channel_Release_Policy.md>) | Markdown | Beta / Final の運用方針 | 2026-10-11 合意。チャネル運用・起動・更新・昇格の正本。 |
 | [06_Operations/Codex_Task_Scope_Reference.md](<./06_Operations/Codex_Task_Scope_Reference.md>) | Markdown | Codex Task Scope Reference | 最終更新: 2026-06-14 |
 | [06_Operations/Command_Panel_Security_Test_Cases.md](<./06_Operations/Command_Panel_Security_Test_Cases.md>) | Markdown | Command Panel Security Test Cases | `Command_Language.md` の Security Model 受け入れ条件を、実装前から検証可能なテストケースとして固定する。 |
 | [06_Operations/Command_Reference.md](<./06_Operations/Command_Reference.md>) | Markdown | コマンド操作リファレンス（Rapid） | > **Rapid 用:** このリファレンスは current beta 実装に基づきます。 |
 | [06_Operations/Commit_Message_Rules.md](<./06_Operations/Commit_Message_Rules.md>) | Markdown | Commit Message Rules | コミット履歴を見たときに、変更の種類と意図を短時間で判別できる状態を保つ。 |
 | [06_Operations/Decision_Pool.md](<./06_Operations/Decision_Pool.md>) | Markdown | Decision Pool | 会話や作業中に出た判断を、正式文書に昇格する前にためる場所。 |
 | [06_Operations/Development_System.md](<./06_Operations/Development_System.md>) | Markdown | Development System（開発体制） | 最終更新: 2026-06-25 |
-| [06_Operations/Director_Playbook.md](<./06_Operations/Director_Playbook.md>) | Markdown | Director Playbook | The operating manual for Claude-as-Director driving Codex workers on M3E. |
+| [06_Operations/Director_Playbook.md](<./06_Operations/Director_Playbook.md>) | Markdown | Director Playbook | The operating manual for Claude working on M3E. |
 | [06_Operations/Distribution_Validation_Balanced_Plan.md](<./06_Operations/Distribution_Validation_Balanced_Plan.md>) | Markdown | Distribution Validation Balanced Plan | 個人利用フェーズでの手元運用負担を最小化しつつ、将来の企業配布へ移行可能な配布・検証導線を先に設計する。 |
 | [06_Operations/Documentation_Rules.md](<./06_Operations/Documentation_Rules.md>) | Markdown | Documentation Rules | 最終更新: 2026-06-27 |
+| [06_Operations/Dogfood_Lean_Formalization.md](<./06_Operations/Dogfood_Lean_Formalization.md>) | Markdown | Dogfood: Lean 形式化のまとめを M3E で保持する | 最終更新: 2026-10-26 |
 | [06_Operations/gates/layout-lab-gui-check.md](<./06_Operations/gates/layout-lab-gui-check.md>) | Markdown | FAIL — layout-lab G-GUI independent check | Date: 2026-06-25 |
 | [06_Operations/Integration_Handoff_260401_codex2.md](<./06_Operations/Integration_Handoff_260401_codex2.md>) | Markdown | Integration Handoff (codex2) - 2026-04-01 | This note fixes the minimum merge target from `dev-beta-data` into `dev-beta` for scope normalization and scope trans... |
 | [06_Operations/Keybindings_Beta.md](<./06_Operations/Keybindings_Beta.md>) | Markdown | キーバインド（beta） | > キー → アクション名のマッピング。リマップ時はこのファイルを編集する。 |
@@ -130,7 +140,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [06_Operations/Todo_Pool.md](<./06_Operations/Todo_Pool.md>) | Markdown | Todo Pool | 確定前の粗い TODO を一時プールし、正式タスク化前の取りこぼしを防ぐ。 |
 | [06_Operations/TODO_today.md](<./06_Operations/TODO_today.md>) | Markdown | TODO_today — 2026-04-15 | > 今日処理する課題。正本は [Todo_Pool.md](Todo_Pool.md)。 |
 | [06_Operations/Version_Registry.md](<./06_Operations/Version_Registry.md>) | Markdown | Version Registry | リリースタグとデータスキーマバージョンの対応表。 |
-| [06_Operations/Worktree_Separation_Rules.md](<./06_Operations/Worktree_Separation_Rules.md>) | Markdown | Worktree Separation Rules | 最終更新: 2026-06-14 |
+| [06_Operations/Worktree_Separation_Rules.md](<./06_Operations/Worktree_Separation_Rules.md>) | Markdown | Worktree Separation Rules | 最終更新: 2026-10-09 |
 
 ### 09_Decisions - ADR
 
@@ -138,13 +148,18 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 |---|---:|---|---|
 | [09_Decisions/ADR_001_Freeplane_First.md](<./09_Decisions/ADR_001_Freeplane_First.md>) | Markdown | ADR 001: Freeplane First | Superseded |
 | [09_Decisions/ADR_002_React_UI_Basis.md](<./09_Decisions/ADR_002_React_UI_Basis.md>) | Markdown | ADR 002: React UI Basis | Accepted |
-| [09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md](<./09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md>) | Markdown | ADR 003: Freeplane-Informed Custom Engine | Accepted |
+| [09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md](<./09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md>) | Markdown | ADR 003: Freeplane を参考にした描画と操作の仕組み | Accepted |
 | [09_Decisions/ADR_004_SQLite_For_Rapid_MVP.md](<./09_Decisions/ADR_004_SQLite_For_Rapid_MVP.md>) | Markdown | ADR 004: SQLite for Rapid MVP | Accepted |
 | [09_Decisions/ADR_005_DataDir_Config.md](<./09_Decisions/ADR_005_DataDir_Config.md>) | Markdown | ADR 005: Data Directory Configuration per Environment | Accepted |
 | [09_Decisions/ADR_006_Resource_Schema_Version.md](<./09_Decisions/ADR_006_Resource_Schema_Version.md>) | Markdown | ADR 006: Resource 追加時の Schema Version 方針 | Open (議論中) |
 | [09_Decisions/ADR_007_Resource_Collab_Locking.md](<./09_Decisions/ADR_007_Resource_Collab_Locking.md>) | Markdown | ADR 007: Collab 環境での Resource 定義の排他制御 | Open (議論中) |
-| [09_Decisions/ADR_008_Federated_Canonical_Sources.md](<./09_Decisions/ADR_008_Federated_Canonical_Sources.md>) | Markdown | ADR 008: Federated Canonical Sources and Rebuildable Semantic Graph | Accepted for Phase 0. Neo4j activation remains gated. |
-| [09_Decisions/ADR_009_Orchestration_Fusion_Into_M3E.md](<./09_Decisions/ADR_009_Orchestration_Fusion_Into_M3E.md>) | Markdown | ADR 009: Agent Orchestration の M3E 融合と実行境界 | Accepted. |
+| [09_Decisions/ADR_008_Federated_Canonical_Sources.md](<./09_Decisions/ADR_008_Federated_Canonical_Sources.md>) | Markdown | ADR 008: Federated Canonical Sources and Rebuildable Semantic Graph | Accepted for Phase 0（局所正本の連邦化）。 |
+| [09_Decisions/ADR_009_Orchestration_Fusion_Into_M3E.md](<./09_Decisions/ADR_009_Orchestration_Fusion_Into_M3E.md>) | Markdown | ADR 009: Agent Orchestration の M3E 融合と実行境界 | Accepted（一部更新）。ADR 011 が §2・§4 を更新し、ADR 014 が §5 の Neo4j 不採用を置き換えた。 |
+| [09_Decisions/ADR_010_Radial_Surface_View_Removal.md](<./09_Decisions/ADR_010_Radial_Surface_View_Removal.md>) | Markdown | ADR_010: Radial Surface View を廃止し Tree へ畳む | Surface View 正本は `Tree / Axial / Radial / Disperse / System` の5種としていた。 |
+| [09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md](<./09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md>) | Markdown | ADR_011: Agent Orrery を M3E の map として実装する | ADR_009 は凝集先（M3E）・Disperse 解釈・out-of-process plugin・projection を決めたが、 |
+| [09_Decisions/ADR_012_Radial_Surface_View_Restoration.md](<./09_Decisions/ADR_012_Radial_Surface_View_Restoration.md>) | Markdown | ADR_012: Radial Surface View を復活させ、Disperse と力学配置を共有する | ADR_010 は、当時の実装が canon の角度系（`clockwise / counterclockwise / balanced`）を |
+| [09_Decisions/ADR_013_Lane_Surface_View.md](<./09_Decisions/ADR_013_Lane_Surface_View.md>) | Markdown | ADR_013: Lane Surface View を追加し System と区別する | 層状の図式は、root node の直下の子 node を並列に見せ、その下の孫 node 間の関係を読む。root node は必ずしも scope ではない。この投影はレーンに整列できないフローチャート様の構造を扱う System... |
+| [09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md](<./09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md>) | Markdown | ADR 014: Neo4j による永続と journal による端末間の交換 | Accepted（2026-11-27 の判断を反映） |
 | [09_Decisions/README.md](<./09_Decisions/README.md>) | Markdown | 09_Decisions/ | **役割**: Architecture Decision Record (ADR)。**なぜそう決めたか**の歴史記録。 |
 
 ### _generated - generated projections
@@ -279,7 +294,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/10_io/math_ontology_services/05_semantic_scholarship.md](<./ideas/10_io/math_ontology_services/05_semantic_scholarship.md>) | Markdown | 05. 書誌・分類・論文意味付け（L4） | 論文・著者・分野コードを **構造化データ** として扱う層。 |
 | [ideas/10_io/math_ontology_services/06_ai_math_bridges.md](<./ideas/10_io/math_ontology_services/06_ai_math_bridges.md>) | Markdown | 06. AI × 数学 × オントロジー橋渡し（L5） | LLM / 機械学習と形式数学・数学知識を繋ぐデータセット・モデル・プロトコル群。 |
 | [ideas/10_io/math_ontology_services/07_m3e_connection.md](<./ideas/10_io/math_ontology_services/07_m3e_connection.md>) | Markdown | 07. M3E との接続候補と未決質問 | 02〜06 で並べたサービス群を、M3E 側からどう使うか / どう繋ぐか を俯瞰する。 |
-| [ideas/10_io/math_ontology_services/08_implementation_feasibility.md](<./ideas/10_io/math_ontology_services/08_implementation_feasibility.md>) | Markdown | 08. 実装レベルでの取込可能性検討 | ブレスト全般は「採否を決めない」前提だが、**P8（Deep 帯域の GraphLink を多種エッジ化して育てる）** だけ |
+| [ideas/10_io/math_ontology_services/08_implementation_feasibility.md](<./ideas/10_io/math_ontology_services/08_implementation_feasibility.md>) | Markdown | 08. 実装レベルでの取込可能性検討 | ブレスト全般は「採否を決めない」前提だが、**P8（Deep 帯域の relation edge を多種エッジ化して育てる）** だけ |
 | [ideas/10_io/math_ontology_services/09_blueprint_facets.md](<./ideas/10_io/math_ontology_services/09_blueprint_facets.md>) | Markdown | 09. Blueprint の facet 分離と相互参照 | Blueprint を M3E に取り込むとき、単なる dependency DAG として扱うだけでは情報を落とす。 |
 | [ideas/10_io/math_ontology_services/10_anchoring.md](<./ideas/10_io/math_ontology_services/10_anchoring.md>) | Markdown | Anchoring という用語の整理 | `anchoring` を、知識グラフや facet 表示において **leaf を見やすくするために synthetic node を挿入して束ねる操作** として使う案を整理する。 |
 | [ideas/10_io/math_ontology_services/README.md](<./ideas/10_io/math_ontology_services/README.md>) | Markdown | 数学 × オントロジー サービス大量収集ブレスト | 「数学的知識を **機械可読 / 意味付き / 構造化** された形で扱うサービス・プロジェクト・標準」を |
@@ -299,6 +314,17 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/10_io/tool_integration/06_integration_patterns.md](<./ideas/10_io/tool_integration/06_integration_patterns.md>) | Markdown | 06. 統合方式の共通パターン — 横断インフラ・プライバシー・コスト | H1〜H7 を個別に積むのではなく、**統合インフラとして共通化** できる部分を抽出。 |
 | [ideas/10_io/tool_integration/07_mvp_path.md](<./ideas/10_io/tool_integration/07_mvp_path.md>) | Markdown | 07. MVP 路線・段階導入ロードマップ・未決質問 | ブレストの締め。ここで初めて「ボリューム感」と「順序」を語るが、**採否は決めない**。 |
 | [ideas/10_io/tool_integration/260615_vision_v014_stack.md](<./ideas/10_io/tool_integration/260615_vision_v014_stack.md>) | Markdown | Vision v0.1.4 技術スタック分析と M3E 応用候補 | 作成日: 2026-06-15 |
+| [ideas/10_io/tool_integration/memoforest/01_public_software_structure.md](<./ideas/10_io/tool_integration/memoforest/01_public_software_structure.md>) | Markdown | 公開版ソフトウェア構造 | 端末内保護はクラウドE2EEではない。JSON exportも可搬な平文artifactとして扱う。 |
+| [ideas/10_io/tool_integration/memoforest/02_m3e_fit_assessment.md](<./ideas/10_io/tool_integration/memoforest/02_m3e_fit_assessment.md>) | Markdown | M3E適合評価 | 置換ではなく相補関係として扱う。 |
+| [ideas/10_io/tool_integration/memoforest/03_canonical_ownership.md](<./ideas/10_io/tool_integration/memoforest/03_canonical_ownership.md>) | Markdown | Canonical ownership境界 | 外部node identityは`sourceId + localEntityId`を基本とする。Memoforest内部node IDをrepo-wide identityへ単独昇格させない。 |
+| [ideas/10_io/tool_integration/memoforest/04_data_mapping.md](<./ideas/10_io/tool_integration/memoforest/04_data_mapping.md>) | Markdown | データ対応と変換損失 | v3本体を独自拡張せず、sidecar manifestへ次を置く。 |
+| [ideas/10_io/tool_integration/memoforest/05_integration_options.md](<./ideas/10_io/tool_integration/memoforest/05_integration_options.md>) | Markdown | 連携方式 | 最初の推奨。export、manifest付与、検証、proposal importを人間が明示実行する。境界と損失が見え、誤同期のblast radiusが小さい。 |
+| [ideas/10_io/tool_integration/memoforest/06_security_privacy.md](<./ideas/10_io/tool_integration/memoforest/06_security_privacy.md>) | Markdown | セキュリティ・プライバシー | 1. ブラウザlocal storage |
+| [ideas/10_io/tool_integration/memoforest/07_operations_recovery.md](<./ideas/10_io/tool_integration/memoforest/07_operations_recovery.md>) | Markdown | 運用・競合・復旧 | 同期UIの成功表示だけでは完了にしない。 |
+| [ideas/10_io/tool_integration/memoforest/08_roadmap.md](<./ideas/10_io/tool_integration/memoforest/08_roadmap.md>) | Markdown | 導入ロードマップ | 代表1文書を往復し、以下を測る。 |
+| [ideas/10_io/tool_integration/memoforest/memoforest-export-v3.json](<./ideas/10_io/tool_integration/memoforest/memoforest-export-v3.json>) | JSON | memoforest export v3 | JSON |
+| [ideas/10_io/tool_integration/memoforest/README.md](<./ideas/10_io/tool_integration/memoforest/README.md>) | Markdown | Memoforest 関連サービス考察 | Memoforestを、M3Eの代替保存基盤ではなく、Rapidを人間が階層化・注釈・数式編集する外部ワークベンチ候補として評価する。二重正本を避け、JSON交換、source adapter、proposal writeのどこまでを... |
+| [ideas/10_io/tool_integration/memoforest/validation.json](<./ideas/10_io/tool_integration/memoforest/validation.json>) | JSON | validation | JSON |
 | [ideas/10_io/tool_integration/README.md](<./ideas/10_io/tool_integration/README.md>) | Markdown | 既存ツール統合（Tool Integration）— ブレインストーミング | M3E を Git/Calendar/Obsidian/Zotero/LaTeX/VSCode/Notion/Linear/Jira などの |
 | [ideas/20_ai/ai_agent_deep/01_global_design.md](<./ideas/20_ai/ai_agent_deep/01_global_design.md>) | Markdown | 01. 共通基盤 — 人格・自動化レベル・検閲・ベンダ切替 | 10 個のサブトピック（C1〜C10）すべてに横断する設計論点をまとめる。 |
 | [ideas/20_ai/ai_agent_deep/02_sparring_agents.md](<./ideas/20_ai/ai_agent_deep/02_sparring_agents.md>) | Markdown | 02. 壁打ち系エージェント — C1 / C2 / C3 / C9 | 研究の質を上げる「対話型 AI」候補。 |
@@ -313,8 +339,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/260402subagent.md](<./ideas/260402subagent.md>) | Markdown | AI Subagent 連携仕様（DeepSeek 含む） | 最終更新: 2026-04-02 |
 | [ideas/260407_latex_rendering.md](<./ideas/260407_latex_rendering.md>) | Markdown | LaTeX Rendering in Nodes | Math expressions in mind-map nodes are currently stored as raw LaTeX strings and displayed as plain text. Rendering t... |
 | [ideas/260407organized_ideas.md](<./ideas/260407organized_ideas.md>) | Markdown | M3E アイデア整理（2026-04-07） | 最近追加されたアイデアを分類・整理したもの。 |
-| [ideas/260409_edge_typed_attributes.md](<./ideas/260409_edge_typed_attributes.md>) | Markdown | 親子エッジに型/属性を持たせる設計案 | 現在の M3E では、親子エッジ（parentId / children[]）にはいかなるメタデータもない。 |
-| [ideas/260409_typed_edges.md](<./ideas/260409_typed_edges.md>) | Markdown | 枝（エッジ）に型・属性を持たせる設計案 | Date: 2026-04-09 |
+| [ideas/260409_edge_typed_attributes.md](<./ideas/260409_edge_typed_attributes.md>) | Markdown | parent edgeに型/属性を持たせる設計案 | 現在の M3E では、parent edge（parentId / children[]）にはいかなるメタデータもない。 |
+| [ideas/260409_typed_edges.md](<./ideas/260409_typed_edges.md>) | Markdown | parent edgeに型・属性を持たせる設計案 | Date: 2026-04-09 |
 | [ideas/260410_ai_integration_architecture.md](<./ideas/260410_ai_integration_architecture.md>) | Markdown | AI Integration Architecture -- Claude API 直接利用方式 | 作成日: 2026-04-10 |
 | [ideas/260410_confidence_testing_brainstorm.md](<./ideas/260410_confidence_testing_brainstorm.md>) | Markdown | AI Confidence テスト方法 ブレインストーミング整理 | > 作成日: 2026-04-10 |
 | [ideas/260410_flash_data_model.md](<./ideas/260410_flash_data_model.md>) | Markdown | Flash バンド: データモデルと UX フロー設計 | 最終更新: 2026-04-10 |
@@ -341,6 +367,17 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/260720_viewer_neon_experiment/README.md](<./ideas/260720_viewer_neon_experiment/README.md>) | Markdown | Viewer Neon 表現実験 | viewerのNeon調表現を製品コードから切り離し、将来のデザイン比較に使える自己完結したidea bundleとして保存する。現在のUI方針への採用を意味しない。 |
 | [ideas/260720_viewer_neon_experiment/viewer-neon-implementation.patch](<./ideas/260720_viewer_neon_experiment/viewer-neon-implementation.patch>) | File | viewer neon implementation | File |
 | [ideas/260720_viewer_neon_experiment/viewer-neon.png](<./ideas/260720_viewer_neon_experiment/viewer-neon.png>) | Image | viewer neon | Image |
+| [ideas/260730_p2p_cloudflare_snapshot_sync.md](<./ideas/260730_p2p_cloudflare_snapshot_sync.md>) | Markdown | P2P 優先同期と Cloudflare Snapshot 配布 | 作成日: 2026-07-30 |
+| [ideas/260808_agent_mapping_plugin_boundary.md](<./ideas/260808_agent_mapping_plugin_boundary.md>) | Markdown | Agent Mapping Plugin の境界 — 設計会話ログ (2026-08-08) | [ADR_011](../09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md) の思想の出典。**会話ログであって決定ではない。** 決定は ADR_011 と [Decision_Pool... |
+| [ideas/260809_knowledge_workbench_slice.md](<./ideas/260809_knowledge_workbench_slice.md>) | Markdown | Knowledge Workbench Slice — 不可視多次元グラフと人間作業台 | 最終更新: 2026-08-09 |
+| [ideas/260809_s16_neo4j_differentiation.md](<./ideas/260809_s16_neo4j_differentiation.md>) | Markdown | S16 — Neo4jとの差別化からM3Eの存在理由を再定義する | 最終更新: 2026-08-09 |
+| [ideas/260824_neo4j_team_collaboration_graphlink.md](<./ideas/260824_neo4j_team_collaboration_graphlink.md>) | Markdown | Neo4j-backed Team Collaboration と relation edge 参照 | 最終更新: 2026-08-24 |
+| [ideas/260824_node_plugin_and_layout_contract.md](<./ideas/260824_node_plugin_and_layout_contract.md>) | Markdown | Node plugin と layout 契約 — 設計会話ログ (2026-08-24) | [ADR_011](../09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md) の思想の出典。**会話ログであって決定ではない。** 要点は node core を最小に保つ、layout ... |
+| [ideas/260914_ot_prompt_role_agent_node_orrery_force.md](<./ideas/260914_ot_prompt_role_agent_node_orrery_force.md>) | Markdown | OT prompt-roleとAgent nodeを先行吸収する実行設計 | > Status: idea / implementation-direction memo。Role canonの完成仕様ではない。 |
+| [ideas/260914_unified_work_graph_multi_pc_resource_ot.md](<./ideas/260914_unified_work_graph_multi_pc_resource_ot.md>) | Markdown | 一枚絵としてのM3E — 個人multi-PC、常駐host、Resource、OT統合 | > Status: idea / vision memo。決定・仕様ではない。 |
+| [ideas/261017_lane_view_graphlink_reification.md](<./ideas/261017_lane_view_graphlink_reification.md>) | Markdown | Lane view と relation edge の関係の実体化 | 最終更新: 2026-10-17 |
+| [ideas/261021_external_scope_append_update_rate.md](<./ideas/261021_external_scope_append_update_rate.md>) | Markdown | 外部からのスコープ追加中に画面更新レートが低下した観察 | Basis: TOB-O |
+| [ideas/261026_dag_dedicated_view.md](<./ideas/261026_dag_dedicated_view.md>) | Markdown | DAG 専用の View | 最終更新: 2026-10-26 |
 | [ideas/30_ux/gamification/01_concept.md](<./ideas/30_ux/gamification/01_concept.md>) | Markdown | 01. コンセプト — なぜ M3E にゲーミフィケーションか | M3E は研究思考支援ツールである。 |
 | [ideas/30_ux/gamification/02_streak_and_badge.md](<./ideas/30_ux/gamification/02_streak_and_badge.md>) | Markdown | 02. K1 ストリーク と K2 バッジの選択肢 | 「日課カウンタ」と「達成バッジ」を、研究者用途で副作用を抑える方向に複数案で並べる。 |
 | [ideas/30_ux/gamification/03_quest_and_quiz.md](<./ideas/30_ux/gamification/03_quest_and_quiz.md>) | Markdown | 03. K3 クエストシステム と K5 デイリークイズ | 「やるべきことを冒険化」と「過去ノードからランダム出題」を選択肢で並べる。 |
@@ -366,9 +403,10 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/30_ux/map_views/06_implementation_thoughts.md](<./ideas/30_ux/map_views/06_implementation_thoughts.md>) | Markdown | 06. ビュー実装・横断設計の論点 | 100以上のビュー候補を「実際にどう M3E に組み込むか」の横断的考察。 |
 | [ideas/30_ux/map_views/07_business_folder_spine.md](<./ideas/30_ux/map_views/07_business_folder_spine.md>) | Markdown | 07. 業務フォルダを Scatter 作業面 + spine 正本として扱う | 業務フォルダの中身は、実際にはきれいな単一ツリーではない。 |
 | [ideas/30_ux/map_views/README.md](<./ideas/30_ux/map_views/README.md>) | Markdown | Map View Frameworks for M3E | M3E マップを **そのままのツリー/グラフ表示ではなく、特定のフレームワークの軸に |
+| [ideas/30_ux/map_views/visualsitemaps/README.md](<./ideas/30_ux/map_views/visualsitemaps/README.md>) | Markdown | VisualSitemaps 参考idea | VisualSitemapsは、URLを起点にWebサイトをクロールし、各ページのスクリーンショットを階層的なvisual sitemapとして表示するサービス。 |
 | [ideas/30_ux/slideshow/01_concept.md](<./ideas/30_ux/slideshow/01_concept.md>) | Markdown | 01. コンセプト | M3E マップ上のノードを **作者が指定した順序で1つずつフォーカス** し、 |
 | [ideas/30_ux/slideshow/02_authoring.md](<./ideas/30_ux/slideshow/02_authoring.md>) | Markdown | 02. オーサリング（ツアーの定義方法） | 「どのノードを、どの順番で見せるか」をどこに、どう書くか。 |
-| [ideas/30_ux/slideshow/03_runtime_ui.md](<./ideas/30_ux/slideshow/03_runtime_ui.md>) | Markdown | 03. 再生時の UI とカメラ挙動 | ツアー再生中の見た目・操作・演出。 |
+| [ideas/30_ux/slideshow/03_runtime_ui.md](<./ideas/30_ux/slideshow/03_runtime_ui.md>) | Markdown | 03. 再生時の UI と viewport 挙動 | ツアー再生中の見た目・操作・演出。 |
 | [ideas/30_ux/slideshow/04_data_model.md](<./ideas/30_ux/slideshow/04_data_model.md>) | Markdown | 04. データモデルと永続化・エクスポート | 最小モデル: |
 | [ideas/30_ux/slideshow/05_mvp_path.md](<./ideas/30_ux/slideshow/05_mvp_path.md>) | Markdown | 05. MVP 設計案と未決の質問 | レビューが入る前の **デフォルト案**（暫定）。 |
 | [ideas/30_ux/slideshow/06_viewer_presentation_html_export.md](<./ideas/30_ux/slideshow/06_viewer_presentation_html_export.md>) | Markdown | Viewer Presentation View と HTML Export | DaveJ 型の architecture-flow UI を参考に、M3E の通常ビューを壊さず「presentation view」と「standalone HTML export」を増やす案。 |
@@ -493,6 +531,16 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 |---|---:|---|---|
 | [legacy/Canvas_Centric_Architecture.md](<./legacy/Canvas_Centric_Architecture.md>) | Markdown | Canvas-Centric Architecture | Legacy |
 | [legacy/Current_Pivot_Freeplane_First.md](<./legacy/Current_Pivot_Freeplane_First.md>) | Markdown | Current Pivot: Freeplane-Informed Custom Engine | 当面の M3E は、Freeplane をそのまま土台 UI として使うのではなく、 |
+| [legacy/m3e-map-rest/README.md](<./legacy/m3e-map-rest/README.md>) | Markdown | M3E Map REST手順の履歴 | 旧 `m3e-map` SkillをMCPへ移行した際の保存資料。ここはSkillカタログでも現行の実行経路でもない。元の手順・例・補助スクリプトは履歴として保持し、`SKILL.md` は置かず、スクリプトは実行しない `.txt`... |
+| [legacy/m3e-map-rest/references/data-model.md](<./legacy/m3e-map-rest/references/data-model.md>) | Markdown | M3E Data Model | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/references/direct-operator.md](<./legacy/m3e-map-rest/references/direct-operator.md>) | Markdown | Direct M3E Runtime Operator | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/references/display-intent.md](<./legacy/m3e-map-rest/references/display-intent.md>) | Markdown | Display Intent | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/references/facet-contracts.md](<./legacy/m3e-map-rest/references/facet-contracts.md>) | Markdown | Facet Contracts | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/references/read.md](<./legacy/m3e-map-rest/references/read.md>) | Markdown | Reading the M3E Map | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/references/write.md](<./legacy/m3e-map-rest/references/write.md>) | Markdown | Writing the M3E Map | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/rest-instructions.md](<./legacy/m3e-map-rest/rest-instructions.md>) | Markdown | M3E Map API Skill | > 歴史資料。MCP移行前の内容を保存しており、現行の実行指示ではない。現行手順は `docs/protocols/mcp-map-operations.md` を参照する。 |
+| [legacy/m3e-map-rest/scripts/color_by_difficulty.js.txt](<./legacy/m3e-map-rest/scripts/color_by_difficulty.js.txt>) | Text | color by difficulty.js | // Default coloring pass: paint a map's nodes white→red by estimated execution difficulty. |
+| [legacy/m3e-map-rest/scripts/sort-task-render_map.mjs.txt](<./legacy/m3e-map-rest/scripts/sort-task-render_map.mjs.txt>) | Text | sort task render map.mjs | #!/usr/bin/env node |
 | [legacy/M3E仕様2.md](<./legacy/M3E仕様2.md>) | Markdown | M3E仕様2 | 現時点であなたが置いている前提を整理すると、次のようになります。 |
 | [legacy/M3E仕様設計書.md](<./legacy/M3E仕様設計書.md>) | Markdown | Mind Map Model Engine (M3E) 仕様設計書（会話ログ統合） | 本書は、これまでの会話で合意された世界観・制約・設計意図を、実装詳細に過度に踏み込まずに「仕様」として再構成したものである。特に、個人オフライン・スコープ境界・親子主構造・帯域（Flash/Rapid/Deep）・AIは提案で承認が確... |
 | [legacy/mvp-cleanup-plan.md](<./legacy/mvp-cleanup-plan.md>) | Markdown | mvp 痕跡の削除計画 | mvp/ を「バージョン履歴だけのもの」として扱い、実行可能な参照をすべて消す。 |
@@ -623,9 +671,13 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 
 | File | Type | Title | Summary |
 |---|---:|---|---|
+| [tasks/261020_disperse_force_promotion.md](<./tasks/261020_disperse_force_promotion.md>) | Markdown | Disperse 共通力学の通常 Beta 接続 | 2026-10-20。ユーザー指示: Labだけで終わらせず、通常Disperseで操作・保存・性能まで検証する。 |
+| [tasks/agent-node-map.md](<./tasks/agent-node-map.md>) | Markdown | Agent nodeを通常マップへ組み込む | 新規のM3EマップにAgent nodeを並べる。除外するのはAgent runtimeへの接続であり、既存M3Eの作成・保存・編集・Undo・再読み込みは使用する。専用preview URL、読み取り専用化、追加の操作バー、独立した... |
+| [tasks/grab_tree_move.md](<./tasks/grab_tree_move.md>) | Markdown | Grabによる部分木移動 | 状態: 実装・ローカル回帰完了。通常Betaの配信証拠は末尾の記録先を参照。 |
 | [tasks/handoff_20260604_1411_mapify-io-possibilities.md](<./tasks/handoff_20260604_1411_mapify-io-possibilities.md>) | Markdown | Handoff: Mapify I/O 機能の可能性 | 作成日時: 2026-06-04 14:11 JST |
 | [tasks/handoff_cloud_sync_conflict_resolution.md](<./tasks/handoff_cloud_sync_conflict_resolution.md>) | Markdown | Handoff: Cloud Sync 競合解決 — Merge Mode 実装 | Cloud Sync 競合時に GitHub-like な diff 表示 + node 単位マージ選択を実装する。 |
 | [tasks/handoff_cloud_sync_conflict_ui.md](<./tasks/handoff_cloud_sync_conflict_ui.md>) | Markdown | Handoff: Cloud Sync 競合UI改善 | Cloud Sync で競合 (conflict) が発生した際の UI を改善する。 |
+| [tasks/handoff_layout_disperse_merge_260825.md](<./tasks/handoff_layout_disperse_merge_260825.md>) | Markdown | Handoff: layout 語彙統合 / Disperse / WebGL のマージ作業 | 作成: 2026-08-25 |
 | [tasks/handoff_layout_refactor_pn_integration.md](<./tasks/handoff_layout_refactor_pn_integration.md>) | Markdown | Handoff: layout() 純関数化 + PN layout設定統合 | **日付**: 2026-06-16 |
 | [tasks/handoff_orchestration_map_pilot_260719.md](<./tasks/handoff_orchestration_map_pilot_260719.md>) | Markdown | Handoff: Orchestration Map Pilot — Neo4j + policy 上乗せ | > **Plan Hierarchy（Principle / Vision / Strategy / Goal / Task）の DAG と、各案件に対応する agent・gate・status を単一の信頼できる model に載せ... |
 | [tasks/handoff_resource_design.md](<./tasks/handoff_resource_design.md>) | Markdown | Handoff: Resource 概念の設計 | M3E に「Resource」概念を導入する。 |
@@ -633,6 +685,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [tasks/handoff_template.md](<./tasks/handoff_template.md>) | Markdown | Handoff: {TOPIC} | {タスクの説明。何を実装/修正/調査するか。} |
 | [tasks/handoff_track_u_orchestration_seam_260719.md](<./tasks/handoff_track_u_orchestration_seam_260719.md>) | Markdown | Handoff: Track U — Orchestration Board Seam（別スレ実行用） | Handoff: Track U — Orchestration Board Seam（別スレ実行用） |
 | [tasks/handoff_u1_5_board_renderer_svg_260720.md](<./tasks/handoff_u1_5_board_renderer_svg_260720.md>) | Markdown | Handoff: U1.5 — Board Renderer SVG 化（OP2 移行） | akaghef の指摘により停止。renderer 技術方針（OP2=SVG）自体は有効だが、board の製品要件を |
+| [tasks/mcp-alpha1-verification.md](<./tasks/mcp-alpha1-verification.md>) | Markdown | M3E MCP α1 検証記録 | Basis: DP1 / TOB-V |
+| [tasks/mcp-alpha1.md](<./tasks/mcp-alpha1.md>) | Markdown | M3E MCP α1 | Basis: DP1 / TOB-V |
 | [tasks/orchestration_map_pilot_result_260719.md](<./tasks/orchestration_map_pilot_result_260719.md>) | Markdown | Orchestration Map Pilot Result 260719 | All scripts are under `scripts/pilot/` and emit one JSON object per run. |
 | [tasks/README.md](<./tasks/README.md>) | Markdown | tasks/ | **役割**: 具体 task と handoff の置き場。ロール間・セッション間の引き継ぎ場所。 |
 | [tasks/requirements_agent_dialogue_monitor_260720.md](<./tasks/requirements_agent_dialogue_monitor_260720.md>) | Markdown | 要求定義: Agent 対話監視面（Akaghef-System 帰属 backend + M3E 表示面） | [agent_network_dashboard_reference_260707/](agent_network_dashboard_reference_260707/) / |
@@ -672,6 +726,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 
 | File | Type | Title | Summary |
 |---|---:|---|---|
+| [protocols/agent-node-icon-import.md](<./protocols/agent-node-icon-import.md>) | Markdown | Agent node アイコン取り込み規則 | Agent node の素材追加・画像差し替え・コマ定義・再生処理を変更するときに適用する。 |
 | [protocols/AGENTS.md](<./protocols/AGENTS.md>) | Markdown | Protocols Agent Guide | `docs/protocols/` contains AI operating contracts. Treat these files as canonical for agent behavior. |
 | [protocols/codex-claude-sync.md](<./protocols/codex-claude-sync.md>) | Markdown | Codex / Claude Instruction Sync Protocol | Codex and Claude must see compatible M3E rules while preserving their different roles: |
 | [protocols/contracts/map_manager_contract.yaml](<./protocols/contracts/map_manager_contract.yaml>) | File | map manager contract | File |
@@ -685,7 +740,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [protocols/map-manager/projection-rule.md](<./protocols/map-manager/projection-rule.md>) | Markdown | Projection Rule | M3E storage is not MF, WMF, Mermaid, Markdown, or any other exchange syntax. |
 | [protocols/map-manager/README.md](<./protocols/map-manager/README.md>) | Markdown | Map Manager Protocol Package | Map Manager prevents repeated AI confusion when reading, writing, laying out, |
 | [protocols/map-write-protocol.md](<./protocols/map-write-protocol.md>) | Markdown | Map Write Protocol | Define how AI writes M3E maps without corrupting structure or confusing semantic structure with display decisions. |
-| [protocols/persistent-rule-change-protocol.md](<./protocols/persistent-rule-change-protocol.md>) | Markdown | Persistent Rule Change Protocol | This protocol governs agent behavior when a user asks for broad recurrence prevention or uses `!!!` / `！！！`. |
+| [protocols/mcp-map-operations.md](<./protocols/mcp-map-operations.md>) | Markdown | MCPによるMap操作 | Basis: DP2 / TOB-E |
+| [protocols/persistent-rule-change-protocol.md](<./protocols/persistent-rule-change-protocol.md>) | Markdown | Persistent Rule Change Protocol | This protocol governs agent behavior when a user asks for recurrence prevention or a durable rule-system change. |
 | [protocols/README.md](<./protocols/README.md>) | Markdown | Protocols | This directory is the canonical home for AI operating protocols in M3E / Akaghef-System. |
 | [protocols/repository-canon-values.md](<./protocols/repository-canon-values.md>) | Markdown | Repository Canon Values | This protocol is the canonical statement of repository-level values for M3E agents. |
 | [protocols/scope-operation-protocol.md](<./protocols/scope-operation-protocol.md>) | Markdown | Scope Operation Protocol | See `docs/03_Spec/Scope_and_Alias.md` for product meaning. |

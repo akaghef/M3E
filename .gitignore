@@ -24,22 +24,28 @@ final/data/backups/
 final/data/conflict-backups/
 beta/test-results/
 beta/tests/e2e/test-results/
+beta/perf-results/
 
 final/node_modules/
 /final/node_modules
 final/dist/
+final/.node_version
 final/.env
 final/data/*.sqlite
 final/data/rapid-sample.json
 final/test-results/
 
+# Share portable project settings; keep machine-local settings ignored.
 .claude/*
+!.claude/settings.json
 !.claude/skills/
 !.claude/agents/
 # Project-local skills are intentional; keep other agent-local state ignored.
 .agents/*
 !.agents/skills/
 !.agents/skills/**
+!.agents/plugins/
+!.agents/plugins/marketplace.json
 .agents/**/.DS_Store
 docs/ideas/user_memo.md
 memo.md
@@ -111,3 +117,5 @@ projects/PJ04_MermaidSystemLangGraph/runtime/checkpoints.sqlite
 # Root-local TLS material (for example Tailscale certificates).
 /*.key
 /*.crt
+
+__pycache__/

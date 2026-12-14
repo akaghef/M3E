@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';import {fileURLToPath} from 'node:url';import{lookup}from'mime-types';
+import runtimeState from './runtime-state.cjs';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),args=process.argv.slice(2);
+const option=k=>{const i=args.indexOf(k);return i<0?undefined:args[i+1];};
+const token=process.env.FLASH_TOKEN||fs.readFileSync(path.join(runtimeState(root),'client-token'),'utf8').trim(),base=process.env.FLASH_URL||'http://127.0.0.1:8790';
+const output=option('--output')?runtimeState.outsideCheckout(option('--output')):undefined;
+async function api(route,body){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','Idempotency-Key':option('--request-id')||crypto.randomUUID()},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json();if(!r.ok)throw new Error(d.error);return d;}
+let id=option('--job');
+if(!id){let source;const file=option('--file');if(file){const stat=fs.statSync(file);if(stat.size>200*1024*1024)throw new Error('file_size_limit');const mime=lookup(file)||'application/octet-stream';source={type:option('--type')||(mime.startsWith('image/')?'image':mime.startsWith('audio/')?'audio':mime.startsWith('video/')?'video':'document'),filename:path.basename(file),mime_type:mime,base64:fs.readFileSync(file).toString('base64')};}else if(option('--url'))source={type:option('--type')||'url',url:option('--url')};else if(option('--topic'))source={type:'topic',text:option('--topic')};else source={type:'text',text:option('--text')||fs.readFileSync(0,'utf8')};const j=await api('/v1/jobs',{source,language:option('--language')||'ja',title:option('--title'),instruction:option('--instruction')});id=j.job_id;if(!args.includes('--wait')){console.log(JSON.stringify(j,null,2));process.exit(0);}console.error('Job '+id);}
+let job=await api('/v1/jobs/'+id);
+const deadline=Date.now()+35*60*1000;
+while(args.includes('--wait')&&job.state==='processing'&&Date.now()<deadline){await new Promise(r=>setTimeout(r,3000));job=await api('/v1/jobs/'+id);}
+if(job.state==='succeeded'){const graph=await api('/v1/jobs/'+id+'/structure');if(output){fs.mkdirSync(output,{recursive:true,mode:0o700});for(const name of ['content.json','structure.json','metadata.json','provenance.json','generated.md']){const r=await fetch(base+'/v1/jobs/'+id+'/artifacts/'+name,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw new Error('download_failed');fs.writeFileSync(path.join(output,name),Buffer.from(await r.arrayBuffer()),{mode:0o600});}fs.writeFileSync(path.join(output,'job.json'),JSON.stringify(job,null,2),{mode:0o600});}console.log(JSON.stringify(graph,null,2));}else{console.log(JSON.stringify(job,null,2));process.exitCode=job.state==='processing'&&args.includes('--wait')?3:job.state==='processing'?0:2;}

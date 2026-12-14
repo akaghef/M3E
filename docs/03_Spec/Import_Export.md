@@ -17,6 +17,16 @@ Git / Obsidian / external provider を canonical source として接続する場
 
 ## フォーマット一覧
 
+### Node Progressive Navigation の部分木出力
+
+選択 node の「出力」から、Surface Progressive Navigation と同じ JSON / `.mm` / Vault の書き出しを使う。
+対象は選択 node 自身と全子孫で、折り畳み・scope 境界で打ち切らない。元の map の親子構造は変更しない。
+
+- JSON は選択 node を親なしの root とし、内部 relation edge と対象内の scope / surface / 注釈 / linear note を保持する。範囲外の node と relation edge は含めず、外部 alias は参照先 ID を保った broken 状態で出力する。
+- `.mm` は既存の FreeMind / Freeplane 変換を使う。alias と relation edge は既存変換の対象外。
+- Vault は現在の編集を保存してから選択 node を既存 exporter に渡す。通常の部分木は Markdown 一つ、Vault folder は既存のフォルダー・ファイル構造で出力する。部分木出力では AI による本文の書き換えを行わない。
+- JSON / `.mm` のファイル名は選択 node の表示名から生成する。
+
 | フォーマット | Import | Export | 状態 |
 |-------------|--------|--------|------|
 | M3E SavedDoc JSON | ✅ | ✅ | 実装済み |
@@ -143,7 +153,7 @@ Freeplane の XML ベースのマインドマップ形式。
 | `richcontent TYPE="NODE"` | `text` | TEXT 属性がない場合のフォールバック |
 | `richcontent TYPE="DETAILS"` | `details` | 詳細テキスト |
 | `richcontent TYPE="NOTE"` | `note` | ノートテキスト |
-| `attribute NAME VALUE` | `attributes[NAME]` | 任意キーバリュー |
+| `node` 直下の `attribute NAME VALUE` | `attributes[NAME]` | 任意キーバリュー（旧 `attributes` wrapper も許容） |
 | 子 `node` 要素 | `children`（再帰） | 順序を維持 |
 
 **取り込まれないフィールド:**
@@ -154,7 +164,7 @@ Freeplane の XML ベースのマインドマップ形式。
 | `CREATED` / `MODIFIED` | M3E の ID に埋め込み済み（`n_<timestamp>_<rand>`） |
 | アイコン | 未対応 |
 | クラウド装飾 | 未対応 |
-| エッジ形状 | 未対応 |
+| parent edge の形状 | 未対応 |
 
 **取り込み後の ID 生成:**
 - Freeplane の元 ID は使用しない
@@ -174,7 +184,7 @@ M3E → `.mm` のエクスポートは未実装。以下は将来の設計方針
 | `link` | `node LINK` 属性 | |
 | `details` | `richcontent TYPE="DETAILS"` | |
 | `note` | `richcontent TYPE="NOTE"` | |
-| `attributes` | `attribute` 要素群 | |
+| `attributes` | `node` 直下の `attribute` 要素群 | 旧 `attributes` wrapper も読み込み可能 |
 | `children` 順序 | 子 `node` 要素の順序 | |
 
 **M3E 固有概念の退避:**
@@ -235,6 +245,6 @@ Linear <-> Tree 変換の詳細方針は `Linear_Tree_Conversion.md` を参照�
 - データモデル不変条件: [./Data_Model.md](./Data_Model.md)
 - Linear <-> Tree 変換仕様: [./Linear_Tree_Conversion.md](./Linear_Tree_Conversion.md)
 - Freeplane マッピング方針: [../competitive_research/freeplane/Freeplane_Data_Model_Mapping.md](../competitive_research/freeplane/Freeplane_Data_Model_Mapping.md)
-- カスタムエンジン採択: [../09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md](../09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md)
+- 描画と操作の仕組みの採択: [../09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md](../09_Decisions/ADR_003_Freeplane_Informed_Custom_Engine.md)
 - SQLite 採択: [../09_Decisions/ADR_004_SQLite_For_Rapid_MVP.md](../09_Decisions/ADR_004_SQLite_For_Rapid_MVP.md)
 - コマンド API: [./Command_Language.md](./Command_Language.md)

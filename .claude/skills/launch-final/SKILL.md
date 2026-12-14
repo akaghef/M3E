@@ -1,383 +1,92 @@
 ---
 name: launch-final
 description: |
-  dev-beta の安定版を final/ へプロモートするローンチスキル。
-  beta → final のコード同期、ビルド検証、差分レビュー、コミット、VM配布検証、
-  人間の確認を経て main マージまでを一貫して扱う。
-  以下の場面でトリガーする:
-  - 「/launch-final」「finalに反映」「finalへローンチ」「final更新」「betaをfinalに」と言われたとき
-  - devM3E の Wrap-up フェーズで final 反映が議題になったとき
-  - 「finalとbetaの差分」「final同期」「migrate」と言われたとき
-  - scripts/final/ のスクリプトについて聞かれたとき
-  final/ への変更は必ずこのスキル経由で行う。直接編集は禁止。
+  M3E の dev-beta の固定した commit を、新しい Final の版（main への merge、vYYMMDD のタグ、
+  Version Registry の行）として昇格させるスキル。docs/06_Operations/Channel_Release_Policy.md の
+  手順1–5（commit の固定 → 独立の release 作業ツリーで final/ を作り直す → 検証 → 明示承認 →
+  公開済みタグを通常の更新経路で入れて端末ごとに記録）に沿って進める。
+  次の場面で必ず使う: 「/launch-final」「/majorupdate」「Final に昇格」「final に反映」「beta を final に」
+  「リリースしたい」「タグを打って main に入れたい」「Final 更新」、または final/ や scripts/final/、
+  Version Registry、main ブランチを変える話になったとき。公開済みのタグを端末に入れ直すだけ
+  （update-and-launch --release）の依頼にも、手順5の部分として使う。
 ---
 
-# launch-final — Beta to Final プロモーション
+# launch-final — Final の昇格
 
-beta/ で検証済みのコードを final/ へ同期し、本番品質で固定するフロー。
+正本は [Beta / Final の運用方針](../../../docs/06_Operations/Channel_Release_Policy.md)。この skill はその手順を実行の形にしたもので、食い違ったら運用方針が勝つ。
 
-```
-差分プレビュー → コピー + ビルド → 既存テスト(tsc, vitest)
-  → コミット(dev-beta) → push(dev-beta)
-    → main マージ(ローカル)
-      → vm_test.bat ──────────┐
-      → 手動確認(ブラウザ等) ──┤ 並行
-                              ↓
-      → ✋「両方OK？origin/main に push する？」
-        → origin/main push → タグ付与 + push
-```
+Final は「明示して選んだ、検証済みの dev-beta の commit」を固定した版である。dev-beta の先頭を流し込むものではない。昇格は公開の操作（main、タグ、GitHub）を含むので、akaghef の明示の承認が要る。承認は手順4の直前に、対象の commit と証拠を添えて一度だけ求める。
 
-## 基本原則
+## 手順1 commit を固定して、何を出すかを示す
 
-- final/ で新機能を先行開発しない。変更は常に beta/ → final/ の一方向
-- 同期は **exclude 方式**: beta/ を丸ごとコピーし、除外リストに該当するものだけ除く
-- ユーザーデータ（SQLite の作業DB）はリポジトリ外。スキーマ変更時のみ migration script を用意する
-- final/ の独自ファイル（`FINAL_POLICY.md` 等）は同期対象外として保護する
-- **リリースゲートは origin/main push 前の1箇所のみ**。VM検証 + 手動確認の両方がOKで通過
+1. `git fetch origin`。dev-beta の対象 commit を一つ選ぶ。既定は CI が green の origin/dev-beta の先頭。`scripts/ops/watch-ci.sh <sha>` か `gh run list --branch dev-beta` で green を確かめる。
+2. 前の公開タグからの変更点、既知の制限、対象 OS、data schema を一覧にする。
+   - data schema は [Version Registry](../../../docs/06_Operations/Version_Registry.md) の履歴から選ぶ。v1 は SQLite、v2 は Neo4j の store。v2 の版は端末に Neo4j が要る。
+   - 既存の workspace の移行は版の導入とは別の作業（`scripts/final/migrate-workspace-to-neo4j.sh`）で、昇格には含めない。
+3. 散らばった作業枝の成果を入れたいときは、ここより前に dev-beta へ統合し、commit を選び直す。
 
----
+## 手順2 独立の release 作業ツリーで final/ を作り直す
 
-## Step 1: 事前チェック
-
-現在の状態を確認する。
+稼働中の checkout（`~/dev/M3E`）や通常 Beta をコピー元・出力先にしない。
 
 ```bash
-git branch --show-current          # dev-beta であること
-git status                         # clean であること
-git log --oneline -5 -- final/     # final/ の最終更新を確認
-```
-
-dev-beta 以外のブランチにいる場合は checkout する。
-uncommitted changes がある場合はユーザーに確認する。
-
----
-
-## Step 2: 差分確認
-
-beta/ と final/ の差分を把握する。何が変わるか先にユーザーに見せる。
-
-```bash
-# ソースの差分サマリー（除外対象を除く）
-diff -rq beta/ final/ \
-  --exclude node_modules --exclude dist \
-  --exclude .env --exclude Beta_Policy.md --exclude FINAL_POLICY.md \
+SHA=<手順1の commit>
+git worktree add -b release/<vYYMMDD> ~/dev/M3E-worktrees/release-<vYYMMDD> "$SHA"
+cd ~/dev/M3E-worktrees/release-<vYYMMDD>
+rsync -a --delete \
+  --exclude node_modules --exclude dist --exclude .env --exclude Beta_Policy.md \
   --exclude prompts --exclude tmp --exclude public \
   --exclude e2e_test_server.js --exclude playwright.e2e.config.js \
-  --exclude backups --exclude audit --exclude conflict-backups \
-  --exclude .m3e-launched --exclude M3E_dataV1.sqlite \
-  | head -40
-```
-
-差分がない場合は「final/ は最新です」と報告して終了。
-
-差分がある場合、変更サマリーをユーザーに提示する:
-
-```
-## Final ローンチ差分
-
-変更ファイル: {n}件
-主な変更:
-- {概要1}
-- {概要2}
-...
-```
-
----
-
-## Step 3: 同期（exclude 方式）
-
-beta/ を丸ごと final/ にコピーし、除外リストに該当するものだけスキップする。
-
-### 除外リスト
-
-| 対象 | 理由 |
-|------|------|
-| `node_modules/` | 再インストールする |
-| `dist/` | 再ビルドする |
-| `.env` | 開発用シークレット |
-| `Beta_Policy.md` | beta 固有ドキュメント |
-| `prompts/` | 開発用プロンプト |
-| `tmp/` | 一時ファイル |
-| `public/` | 開発用アセット |
-| `e2e_test_server.js` | E2Eテスト専用 |
-| `playwright.e2e.config.js` | 同上 |
-| `data/M3E_dataV1.sqlite` | 作業DB（final 側は初期化済み） |
-| `data/backups/` | ランタイム生成物 |
-| `data/audit/` | 同上 |
-| `data/conflict-backups/` | 同上 |
-| `data/.m3e-launched` | 初回起動フラグ |
-
-### 同期コマンド（sh）
-
-```bash
-rsync -a --delete \
-  --exclude node_modules \
-  --exclude dist \
-  --exclude .env \
-  --exclude Beta_Policy.md \
-  --exclude prompts \
-  --exclude tmp \
-  --exclude public \
-  --exclude e2e_test_server.js \
-  --exclude playwright.e2e.config.js \
-  --exclude 'data/M3E_dataV1.sqlite' \
-  --exclude 'data/backups' \
-  --exclude 'data/audit' \
-  --exclude 'data/conflict-backups' \
-  --exclude 'data/.m3e-launched' \
+  --exclude 'data/M3E_dataV1.sqlite' --exclude 'data/backups' --exclude 'data/audit' \
+  --exclude 'data/conflict-backups' --exclude 'data/.m3e-launched' \
   beta/ final/
-
-# final/ 固有ファイルを保護（rsync --delete で消えた場合は復元）
-git checkout -- final/FINAL_POLICY.md 2>/dev/null || true
+git checkout -- final/FINAL_POLICY.md final/README.md
 ```
 
-### 同期コマンド（bat — robocopy）
+- 除外リストの正本は [references/sync_manifest.md](references/sync_manifest.md)。
+- Version Registry に `| vYYMMDD | v<schema> | <日付> | <主な変更> |` の行を足す。リリースノートは `docs/06_Operations/` の慣例に従う。
+- これらを release ブランチに commit する。dev-beta にはまだ入れない。
 
-```bat
-robocopy beta\ final\ /MIR /NFL /NDL /NJH /NJS ^
-  /XD node_modules dist prompts tmp public backups audit conflict-backups ^
-  /XF .env Beta_Policy.md e2e_test_server.js playwright.e2e.config.js ^
-     M3E_dataV1.sqlite .m3e-launched
-REM robocopy returns 0-7 for success
-if %errorlevel% GTR 7 goto :error
-REM Restore final-only files
-git checkout -- final\FINAL_POLICY.md 2>nul
-```
+## 手順3 検証
 
-### final/ 固有ファイルの保護
+release 作業ツリーの中で、本物の Final の workspace や通常 Beta の workspace を使わずに検証する。
 
-以下は final/ にのみ存在し、同期で消えてはいけない:
-- `final/FINAL_POLICY.md`
-- `final/README.md`（final 独自の内容がある場合）
+- `cd final && npm ci && npm run build`、`npx tsc --noEmit`、`npx vitest run`、`node --test scripts/ops/channel-runtime.test.mjs`。
+- 起動の確認: 一時の `M3E_HOME` と `M3E_DATA_DIR`、空いている port で `final/dist/node/start_viewer.js` を動かす。map を開き、編集し、保存し、再読込して残ることを確かめる。
+- データの互換性: Final の workspace の SQLite の複製を一時のディレクトリに置き、新しい版で開く。同じ複製を前の公開タグでも開けるかを確かめる。v2 の版なら、`migrate-workspace-to-neo4j.sh` の試行（`--apply` なし）を、複製と試験用の Neo4j（7688）で通す。
+- 対象 OS ごとに確かめる。Mac の結果を Windows の結果として扱わない。
+- 失敗したら release ブランチで直すか、dev-beta で直して手順1からやり直す。
 
-rsync `--delete` / robocopy `/MIR` で消える可能性があるので、同期後に `git checkout` で復元する。
+## 手順4 承認と公開
 
----
+akaghef に次を一つの質問で示し、明示の承認を得る: 対象の commit、タグ名、data schema、変更点、既知の制限、手順3の証拠（何を実行して何を観察したか）。承認の前に main・タグ・push に触れない。
 
-## Step 4: ビルド検証
+承認の後:
 
 ```bash
-cd final
-npm ci
-npm run build
+git checkout main && git pull --ff-only origin main
+git merge --no-ff release/<vYYMMDD> -m "merge(release): <vYYMMDD> を Final として公開"
+git tag <vYYMMDD>
+git push origin main && git push origin <vYYMMDD>   # pre-push の preflight を通す。--no-verify は使わない
 ```
 
-ビルド失敗時は同期内容を確認し、beta/ 側の問題か同期漏れかを切り分ける。
+- 同じ日のタグがあれば `-2`、`-3` を付ける。
+- release ブランチを dev-beta にも merge して push する。そうしないと、main にしかない commit が残り、次の昇格で食い違う。
+- 衝突したら止めて報告する。force-push や reset で押し通さない。却下されたら、main に触れる前ならそのまま止める。
 
----
-
-## Step 5: 既存テスト
+## 手順5 端末に入れて記録する
 
 ```bash
-cd final
-npx tsc --noEmit
-npx vitest run
+scripts/final/update-and-launch.sh --release <vYYMMDD>    # Windows は .bat
 ```
 
-テスト失敗時は修正してから先へ進む。
-
----
-
-## Step 6: コミット & push（dev-beta）
-
-```bash
-git add final/
-git commit -m "chore(final): sync from beta ({変更の要約})"
-git push origin dev-beta
-```
-
-コミットメッセージは `chore(final): sync from beta` を prefix とし、
-主な変更内容を括弧内に簡潔に記載する。
-
----
-
-## Step 7: main マージ（ローカル）
-
-```bash
-git checkout main
-git merge dev-beta -m "merge: dev-beta → main (beta promotion to final)"
-git checkout dev-beta
-```
-
-マージ方針: **通常マージ**（fast-forward ではなくマージコミットを残す）。
-コンフリクトが発生した場合はユーザーに報告して判断を仰ぐ。
-
-この時点ではまだ push しない。
-
----
-
-## Step 8: VM 配布検証 + 手動確認（並行）
-
-VM テストと手動確認を並行で実施する。
-
-### VM テスト
-
-```bat
-scripts\ops\vm_test.bat
-```
-
-VirtualBox の clean snapshot から配布パッケージを検証する。
-結果は `C:\M3E_test_reports\` に出力される。
-
-### 手動確認
-
-VM テスト実行中に、ローカルでブラウザ確認等を行う。
-- final/ をローカル起動して主要機能の動作確認
-- UI の表示崩れがないか
-- 新機能が意図通り動くか
-
----
-
-## Step 9: リリースゲート ✋
-
-**ここが唯一の人間確認ポイント。**
-
-VM テストの結果と手動確認の結果をユーザーに報告する:
-
-```
-## リリースゲート
-
-VM テスト: {PASS / FAIL}
-  結果: C:\M3E_test_reports\test_*\report.txt
-手動確認: ユーザー判断
-
-origin/main に push してよいですか？
-```
-
-ユーザーが承認 → Step 10 へ
-ユーザーが却下 → main マージを `git reset` で巻き戻し、修正してやり直し
-
----
-
-## Step 10: origin/main push + タグ
-
-```bash
-git checkout main
-git push origin main
-
-# vYYMMDD タグを付与
-TAG="v$(date +%y%m%d)"
-if git tag -l "$TAG" | grep -q .; then
-  N=2
-  while git tag -l "${TAG}-${N}" | grep -q .; do
-    N=$((N + 1))
-  done
-  TAG="${TAG}-${N}"
-fi
-
-git tag "$TAG"
-git push origin "$TAG"
-git checkout dev-beta
-```
-
-### バージョンレジストリ更新
-
-タグ付与後、`docs/06_Operations/Version_Registry.md` を更新する。
-
-```markdown
-| タグ | data schema | 主な変更 |
-|------|-------------|---------|
-| {TAG} | v{N} | {変更サマリー} |
-```
-
-data schema version は `beta/src/shared/types.ts` の `SavedDoc.version` で確認する。
-
----
-
-## Step 11: インストーラービルド + GitHub Release
-
-### 11-1. インストーラービルド
-
-```powershell
-# Inno Setup でインストーラーを生成
-$ISCC = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-& $ISCC install\windows\m3e.iss
-```
-
-成果物: `install\artifacts\M3E-Setup-{version}.exe`
-
-### 11-2. リリースノート生成
-
-`install/description.md`（固定テンプレート）と自動生成の変更ログを結合する。
-
-```bash
-# 前回タグからの変更ログを自動生成
-PREV_TAG=$(git tag --sort=-creatordate | head -2 | tail -1)
-CHANGELOG=$(git log --oneline ${PREV_TAG}..${TAG} -- final/)
-```
-
-リリースノートのドラフトをユーザーに提示して確認を取る:
-
-```
-## Release {TAG}
-
-{install/description.md の内容}
-
----
-
-## 変更点
-
-{自動生成の変更ログ}
-```
-
-### 11-3. GitHub Release 公開
-
-```bash
-gh release create "$TAG" \
-  "install/artifacts/M3E-Setup-${TAG}.exe" \
-  --title "M3E $TAG" \
-  --notes-file <(cat install/description.md && echo -e "\n---\n\n## 変更点\n" && git log --oneline ${PREV_TAG}..${TAG} -- final/)
-```
-
----
-
-## Step 12: データ移行案内
-
-スキーマ変更なし（通常）:
-```
-Final 更新完了。データ移行は不要です。
-起動: scripts/final/launch.bat
-```
-
-スキーマ変更あり:
-```
-Final 更新完了。スキーマ変更があります。
-初回起動前に migration を実行してください:
-  scripts/final/update-and-launch.bat
-```
-
----
-
-## 除外リストの更新
-
-beta/ に新しい開発専用ファイル/ディレクトリが追加された場合:
-
-1. この SKILL.md の Step 3 除外リスト・除外テーブルに追加
-2. `scripts/final/migrate-from-beta.sh` の rsync 除外に追加
-3. `scripts/final/migrate-from-beta.bat` の robocopy 除外に追加
-
-3つの場所を同期させることを忘れないこと。
-
----
-
-## Quick Reference
-
-| やりたいこと | コマンド / Step |
-|-------------|----------------|
-| 差分だけ見たい | Step 2 のみ |
-| フル同期 + リリース | Step 1-12 を順に |
-| ビルド確認だけ | Step 3-4 |
-| VM テストだけ | `scripts\ops\vm_test.bat` |
-| main マージ + タグのみ | Step 7, 10 |
-| ユーザーが手動で同期 | `scripts/final/migrate-from-beta.bat` |
-| 起動のみ | `scripts/final/launch.bat` |
-
----
-
-## devM3E との連携
-
-devM3E Core Loop における位置づけ:
-- **pr-review** で dev-beta への統合が完了した後、Wrap-up フェーズで final 反映を検討
-- final 反映の判断基準: beta で十分な検証が完了しており、ユーザーが「final に入れてよい」と判断した機能
-- 毎回の dev-beta マージで自動的に final へ反映するわけではない。明示的なローンチ判断が必要
-- **普段の開発ループでは既存テスト（tsc, vitest）で回す。VM テストはリリース時のみ**
+- `M3E_HOME/releases/<tag>-<commit>` に組み立てて起動する。元の checkout、旧リリース、個人の DB は上書きしない。
+- v2 の版で Neo4j が無い端末では、何も入れずに止まる。`scripts/neo4j/install.sh --instances main` で入れてから再実行する。
+- 端末ごとに、チャネル、tag と commit、起動先、workspace、配信 hash、確かめた操作を記録する。
+
+## してはいけないこと
+
+- dev-beta の先頭を、固定と検証なしに main へ merge する（旧 `majorupdate` の手順）。
+- 作業中の checkout で `beta/` を `final/` に同期して dev-beta に commit する。
+- 廃止済みの `scripts/final/migrate-from-beta.*`、`sync-beta-to-final.*`、`daily-sync --with-final` を使う。これらは何もせずに終わる。
+- 定期処理や通常の Beta 更新のついでに昇格する。

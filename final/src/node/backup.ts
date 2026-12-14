@@ -3,6 +3,7 @@
 import fs from "fs";
 import path from "path";
 import Database from "better-sqlite3";
+import { activeRecordStore } from "./record_store/active";
 
 /**
  * SQLite snapshot backup module.
@@ -14,6 +15,13 @@ import Database from "better-sqlite3";
  */
 
 const BACKUP_SUFFIX = ".sqlite";
+/** Record store backups are export directories: `M3E_records_<YYYYMMDD_HHmmss>` (a `_<n>` follows when the name is taken). */
+const RECORD_BACKUP_PREFIX = "M3E_records_";
+const RECORD_BACKUP_PATTERN = /^M3E_records_\d{8}_\d{6}(_\d+)?$/;
+/** An export, not a store. Nothing opens this directory as a store. */
+const EXPORT_RECORDS = "records.jsonl";
+const EXPORT_JOURNAL_HEAD = "journal-head.json";
+const RECORD_BACKUP_FILES = new Set([EXPORT_RECORDS, EXPORT_JOURNAL_HEAD]);
 
 const DEFAULT_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 const DEFAULT_MAX_GENERATIONS = 10;
@@ -42,6 +50,11 @@ function ensureDir(dir: string): void {
  * Throws only if both primary and fallback strategies fail.
  */
 export async function createBackup(dbPath: string, backupDir: string): Promise<string> {
+  const store = activeRecordStore();
+  if (store) {
+    // A workspace on Neo4j has no copy in its data directory: the database is backed up outside it.
+    throw new Error("This workspace lives in Neo4j; it is backed up outside the data directory, not by the server.");
+  }
   ensureDir(backupDir);
 
   const timestamp = formatTimestamp(new Date());
@@ -87,6 +100,8 @@ export function pruneOldBackups(backupDir: string, maxGenerations: number): void
     .filter((name) => name.endsWith(BACKUP_SUFFIX) && /^.+_\d{8}_\d{6}\.sqlite$/.test(name))
     .sort(); // lexicographic sort = chronological for YYYYMMDD_HHmmss
 
+  pruneOldRecordBackups(backupDir, maxGenerations);
+
   const excess = files.length - maxGenerations;
   if (excess <= 0) {
     return;
@@ -97,6 +112,34 @@ export function pruneOldBackups(backupDir: string, maxGenerations: number): void
     const fullPath = path.join(backupDir, name);
     try {
       fs.unlinkSync(fullPath);
+      console.log(`[backup] Pruned old backup: ${name}`);
+    } catch (err) {
+      console.error(`[backup] Failed to prune ${name}: ${(err as Error).message}`);
+    }
+  }
+}
+
+/**
+ * The same for record store backups (directories). Only the files a backup is made of are
+ * removed; a directory that holds anything else is left as it is.
+ */
+function pruneOldRecordBackups(backupDir: string, maxGenerations: number): void {
+  const byTime = (name: string): string => name.replace(/^(M3E_records_\d{8}_\d{6})(?:_(\d+))?$/, (_all, stamp: string, n?: string) => `${stamp}_${(n ?? "1").padStart(6, "0")}`);
+  const dirs = fs
+    .readdirSync(backupDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && RECORD_BACKUP_PATTERN.test(entry.name))
+    .map((entry) => entry.name)
+    .sort((a, b) => (byTime(a) < byTime(b) ? -1 : byTime(a) > byTime(b) ? 1 : 0));
+  for (const name of dirs.slice(0, Math.max(0, dirs.length - maxGenerations))) {
+    const fullPath = path.join(backupDir, name);
+    try {
+      const content = fs.readdirSync(fullPath);
+      if (content.some((file) => !RECORD_BACKUP_FILES.has(file))) {
+        console.error(`[backup] Not pruned (holds other files): ${name}`);
+        continue;
+      }
+      for (const file of content) fs.unlinkSync(path.join(fullPath, file));
+      fs.rmdirSync(fullPath);
       console.log(`[backup] Pruned old backup: ${name}`);
     } catch (err) {
       console.error(`[backup] Failed to prune ${name}: ${(err as Error).message}`);

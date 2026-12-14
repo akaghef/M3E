@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted for Phase 0. Neo4j activation remains gated.
+Accepted for Phase 0（局所正本の連邦化）。
+
+**M3E の database は Neo4j で確定している。** Rapid の永続・検査・query・map 表示は [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md) と [DB 仕様書](../03_Spec/Database_Spec.md) に従う。Decision 4 の Demand Gate は cross-source query 用の shadow materialization に適用する。外部 source の canonical owner はそれぞれの所有元にある。
 
 ## Date
 
@@ -10,7 +12,7 @@ Accepted for Phase 0. Neo4j activation remains gated.
 
 ## Context
 
-M3Eの現行Rapid runtimeは、workspace内のSQLiteへmap state、backup、audit、cloud-syncを集約する。この構成はローカル編集には適する一方、repositoryのcode・design document、ObsidianのMarkdown、外部provider stateを同じSQLiteへ正本として取り込むと、各sourceのrevision・復元責任・bot可視性と衝突する。
+2026-07-18 時点の Rapid runtime は、workspace内のSQLiteへmap state、backup、audit、cloud-syncを集約する。この構成はローカル編集には適する一方、repositoryのcode・design document、ObsidianのMarkdown、外部provider stateを同じSQLiteへ正本として取り込むと、各sourceのrevision・復元責任・bot可視性と衝突する。
 
 repository情報をSQLiteへ複製し双方をwrite可能にするとdual-canonになる。逆にNeo4jを全内容の唯一の正本へ昇格すると、Git diff、offline operation、portable recovery、外部provider ownershipを失う。
 
@@ -32,9 +34,9 @@ Neo4jを大域semantic graphの優先adapterとする。Git、Obsidian、provide
 
 proposal、pending assertion、pending transferはjournalをcanonical sourceとする。database内でowner source、record role、owner revision、provenanceを区別し、Neo4jを全contentの一律canonical storeにしない。
 
-M3E-owned accepted record の Recovery Gate は、engine 非依存の portable snapshot と操作履歴である journal の replay だけによる復旧実証を要求する。engine 依存の backup / restore は補助経路として検証してよいが、Gate 通過根拠にはしない。
+M3E-owned accepted record の Recovery Gate は、端末の Neo4j を remote の clone から、remote の Neo4j を定期 export から復旧できることを実証する。snapshot は Neo4j のある seq の状態であり、別の snapshot ファイルは置かない。journal は Neo4j の `Commit` node に置く端末と remote の交換記録とする。
 
-### 4. Neo4j導入はDemand Gateを通す
+### 4. cross-source query 用の shadow materialization は Demand Gate を通す
 
 repository-local semantic sourceをagent・CIがfile readできることを最初のuse caseとする。Neo4j shadowは、日常dogfoodingから実需のcross-source queryを3件以上具体化できた後に開始する。M3E-owned accepted graphのcanonical runtime activationはshadow / recovery検証後に行う。
 
@@ -44,7 +46,7 @@ UI、AI、bot、CIはrecord role未解決のraw writeを行わない。M3E Comma
 
 ### 6. SQLite判断を局所化する
 
-ADR 004のSQLite採用はRapid local persistenceの範囲で継続する。将来server導入時の第一候補を一律PostgreSQLとする部分は本ADRがsupersedeする。collaboration state、local persistence、global graph materializationは別concernとして選定する。
+2026-07-18 時点では ADR 004 の SQLite 採用を Rapid local persistence に限って継続した。Rapid の現行方針は [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md) の Neo4j を適用する。collaboration state、local persistence、global graph materialization は別 concern とする。
 
 ### 7. graph exposureを独立gateにする
 
@@ -77,7 +79,7 @@ source classificationをmaterialization前に評価し、未判定情報はfail 
 
 不採用。relational collaboration stateには適合しうるが、すべてのcanonical ownerとgraph materializationを同じserverへ集約する理由にはならない。
 
-### E. portable sourceだけを作り、graph databaseを導入しない
+### E. Phase 0 / 1 の連邦化を portable source に限る
 
 Phase 0 / 1では許容する。実需queryが不足する間はこの状態を維持する。Neo4j shadow導入はDemand Gate後とし、Phase 0の成功条件にしない。
 
@@ -110,7 +112,7 @@ source-materialized read adapterとしては継続比較する。M3Eのcontract�
 - repository本文が正本なら、repository-local semantic sourceへ本文を複製しない。
 - proposalとpending assertionをNeo4jだけに保存しない。
 - M3E-owned accepted recordはvalidated Commandだけで更新し、portable recovery evidenceを別failure domainに持つ。
-- M3E-owned accepted recordの意味的復旧根拠はportable snapshot + journal replayとし、backupをRecovery Gate根拠として数えない。
+- M3E-owned accepted recordの意味的復旧根拠はsnapshot + journal replayとし、backupをRecovery Gate根拠として数えない。
 - Scopeをstorage / Authority boundaryと同一化しない。
 - migration中も同じconcernのwrite authorityは一箇所にする。
 - graph materializationはsource classificationを通過したrecordだけにする。
@@ -123,11 +125,11 @@ source-materialized read adapterとしては継続比較する。M3Eのcontract�
 4. Exposure Gate:非許可情報がqueryへ出ない
 5. Demand Gate:実需queryが3件以上
 6. Fidelity Gate:旧系とCommand結果・invariantが同値
-7. Recovery Gate: M3E-owned accepted recordをportable snapshot + journal replayのみで復旧可能（backup / restoreは補助検証）
+7. Recovery Gate: M3E-owned accepted recordをsnapshot + journal replayのみで復旧可能（backup / restoreは補助検証）
 
 ## Review triggers
 
-- M3E-owned accepted graph以外へNeo4j canonical範囲を拡張する提案
+- 外部 source が所有する record の canonical owner を M3E に移す提案
 - record role / owner discriminator変更
 - new source kind追加
 - source registryのcanonical storage決定
@@ -139,7 +141,7 @@ source-materialized read adapterとしては継続比較する。M3Eのcontract�
 ## Supersedes
 
 - [ADR_004_SQLite_For_Rapid_MVP.md](./ADR_004_SQLite_For_Rapid_MVP.md) の「将来server導入時の第一候補を一律PostgreSQLとする」部分だけをsupersedeする。
-- ADR 004のRapid local persistenceとしてのSQLite採用は継続する。
+- Rapid local persistence の現行方針は [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md) を参照。
 
 ## References
 

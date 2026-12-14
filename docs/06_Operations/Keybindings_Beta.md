@@ -4,7 +4,35 @@
 > アクションの説明は [Actions_Beta.md](./Actions_Beta.md) を参照。  
 > `—` は未割り当て。
 
+## プラットフォームとモード（2026-09-17）
+
+`Mod` は共通操作用の修飾キーを表す。Mac は **Command**、Windows / Linux は **Control**。
+Mac の Control と Command は同義ではない。Windows の Windows キー（Meta）も Control の代替にしない。
+両方同時押しや未定義の修飾キー組合せは、修飾なしのノード操作へ読み替えない。
+
+| 操作 | Mac | Windows |
+|---|---|---|
+| コピー / カット / 貼り付け | Command+C / X / V | Control+C / X / V |
+| Undo | Command+Z | Control+Z |
+| Redo | Command+Shift+Z | Control+Shift+Z または Control+Y |
+| 全選択 | Command+A | Control+A |
+| 次ノードの編集 | Command+Enter | Control+Enter |
+
+上表の対象はモードで変わる。Navigate ではノード・マップ、Edit では入力中文字列が対象。
+Edit の `Mod+Enter` だけは次ノードへの編集移動となる。
+文字入力・文字選択・文字の Undo・IME はブラウザの入力欄が所有する。
+ホイールのピンチ判定やポインターの修飾キーは、このキーボード変更の対象外。
+
+モード遷移と確定タイミングの正本は [Actions_Beta.md のモード定義](./Actions_Beta.md#edit--navigate-のモード定義2026-09-17)。
+以下の割り当て表は、特記がなければ **Navigate** のもの。
+
 ---
+
+## Grab のキー割り当て（2026-10-16）
+
+[Actions_Beta.md](./Actions_Beta.md) に Grab の要求仕様を追加した。Navigate で M を押している間、方向キーで選択部分木を移動し、M 解放で Navigate へ戻る。
+
+単体 `m` の移動元指定をGrabへ置換することをユーザーが確定。単体 M → P は廃止し、移動元指定は既存の `Mod+M`、親への適用は `P` に残す。`Alt+M` は別の既存操作として維持。Edit 中の M は文字入力。Grab 中は方向キーで移動し、M解放またはフォーカス喪失で1回のUndoとして確定、Escapeで今回の移動を取り消す。
 
 ## 単体キー（a–z）
 
@@ -22,7 +50,7 @@
 | `j` | tree: `navigateRight` / system: `increaseSystemDetail` |
 | `k` | tree: `navigateLeft` / system: `decreaseSystemDetail` |
 | `l` | `markLinkSource` |
-| `m` | `markReparent` |
+| `m` 保持 | `Grab`（Treeの選択部分木を方向キーで移動） |
 | `n` | — |
 | `o` | — |
 | `p` | `applyReparent` |
@@ -39,44 +67,44 @@
 
 ---
 
-## Ctrl / Cmd + キー
+## Mod + キー
 
 | キー | アクション |
 |------|------------|
-| `Ctrl+a` | `selectAll` |
-| `Ctrl+b` | — |
-| `Ctrl+c` | `copy`（部分木と subtree 内 link を structured clipboard にコピー） |
-| `Ctrl+d` | — |
-| `Ctrl+e` | — |
-| `Ctrl+f` | — |
-| `Ctrl+g` | `groupSelected` |
-| `Ctrl+h` | — |
-| `Ctrl+i` | — |
-| `Ctrl+j` | — |
-| `Ctrl+k` | — |
-| `Ctrl+l` | — |
-| `Ctrl+m` | — |
-| `Ctrl+n` | — |
-| `Ctrl+o` | — |
-| `Ctrl+p` | — |
-| `Ctrl+q` | — |
-| `Ctrl+r` | — |
-| `Ctrl+s` | `downloadJson` |
-| `Ctrl+t` | — |
-| `Ctrl+u` | — |
-| `Ctrl+v` | `paste`（同一タブまたは structured clipboard から貼り付け） |
-| `Ctrl+w` | — |
-| `Ctrl+x` | `cut` |
-| `Ctrl+y` | `redo` |
-| `Ctrl+z` | `undo` |
-| `Ctrl+Shift+c` | `copyNodePath` |
-| `Ctrl+Shift+i` | `copyScopeId` |
-| `Ctrl+Shift+z` | `redo` |
-| `Ctrl+Shift+t` | `generateRelatedTopics` |
-| `Ctrl+Shift+l` | `applyMarkedLink` |
-| `Ctrl+Alt+c` | `copyNodePath`（Mac-safe 代替。Option 入力は物理キーで判定） |
-| `Ctrl+Alt+i` | `copyScopeId`（Mac-safe 代替。Option 入力は物理キーで判定） |
-| `Ctrl+0` | `fitAll` |
+| `Mod+a` | `selectAll` |
+| `Mod+b` | — |
+| `Mod+c` | `copy`（部分木と subtree 内 link を structured clipboard にコピー） |
+| `Mod+d` | — |
+| `Mod+e` | — |
+| `Mod+f` | — |
+| `Mod+g` | `groupSelected` |
+| `Mod+h` | — |
+| `Mod+i` | — |
+| `Mod+j` | — |
+| `Mod+k` | — |
+| `Mod+l` | — |
+| `Mod+m` | `toggleReparentSource`（移動元の指定を切替） |
+| `Mod+n` | — |
+| `Mod+o` | `openSelectedHyperlinkNode` |
+| `Mod+p` | — |
+| `Mod+q` | — |
+| `Mod+r` | — |
+| `Mod+s` | `downloadJson` |
+| `Mod+t` | — |
+| `Mod+u` | — |
+| `Mod+v` | `paste`（同一タブまたは structured clipboard から貼り付け） |
+| `Mod+w` | — |
+| `Mod+x` | `cut` |
+| `Ctrl+y`（Windows / Linux のみ） | `redo` |
+| `Mod+z` | `undo` |
+| `Mod+Shift+c` | `copyNodePath` |
+| `Mod+Shift+i` | `copyScopeId` |
+| `Mod+Shift+z` | `redo` |
+| `Mod+Shift+t` | `generateRelatedTopics` |
+| `Shift+l`（Mod なし） | `applyMarkedLink` |
+| `Mod+Alt+c` | `copyNodePath`（Mac-safe 代替。Option 入力は物理キーで判定） |
+| `Mod+Alt+i` | `copyScopeId`（Mac-safe 代替。Option 入力は物理キーで判定） |
+| `Mod+0` | `fitAll` |
 
 ---
 
@@ -86,15 +114,15 @@ M3E が `preventDefault()` していないため、通常のブラウザ操作�
 
 | キー | ブラウザ動作 |
 |------|--------------|
-| `Ctrl+f` | ページ内検索 |
-| `Ctrl+h` | 履歴を開く |
-| `Ctrl+l` | アドレスバーへフォーカス |
-| `Ctrl+r` | 再読み込み |
+| `Mod+f` | ページ内検索 |
+| `Ctrl+h`（Windows） / `Command+y`（Mac） | 履歴を開く |
+| `Mod+l` | アドレスバーへフォーカス |
+| `Mod+r` | 再読み込み |
 | `F5` | 再読み込み |
-| `Ctrl+t` | 新しいタブ |
-| `Ctrl+w` | 現在のタブを閉じる |
+| `Mod+t` | 新しいタブ |
+| `Mod+w` | 現在のタブを閉じる |
 
-補足: `Ctrl+s` は M3E の `downloadJson`、`Ctrl+0` は `fitAll` として扱うためブラウザ標準動作ではない。
+補足: `Mod+s` は M3E の `downloadJson`、`Mod+0` は `fitAll` として扱うためブラウザ標準動作ではない。
 
 ---
 
@@ -121,19 +149,20 @@ M3E が `preventDefault()` していないため、通常のブラウザ操作�
 | `Tab` | `addChild` |
 | `Enter` | `startEditCursorEnd` |
 | `Shift+Enter` | `startEditSelectAll` |
-| `Ctrl+Enter` | `cancelAndEditNext`（`Esc` -> `Down` -> `Enter` と同等） |
+| `Mod+Enter` | `finishAndEditNext`（`Esc` -> `Down` -> `Enter` と同等。編集中の内容は保持） |
 | `Alt+J` | `jumpToAliasTarget` |
 | `Alt+A` | `addAliasAsChild` |
-| `Alt+V` | `cycleView`（focus → fit all のトグル） |
+| `Alt+V` | `cycleView`（graph全体 → 選択ノード＋表示中の子孫 → graph＋linear panel → 選択ノード） |
+| `Alt+Shift+V` | `cycleView` を逆順に巡回 |
 | `Alt+M` | `holdReparent` |
 | `Alt+P` | `toggleFolder`（`F` と同じ） |
-| `F2` | `startEditSelectAll` |
+| `F2` | node選択: `startEditSelectAll`。edge 選択: 選択した edge の label編集（下記参照） |
 | `Space` | `toggleCollapse` |
 | `Delete` | `delete` |
 | `Backspace` | `delete` |
 | `Escape` | `cancelCut` |
 
-| `Ctrl (hold 400ms)` | `showShortcutCheatsheet` |
+| `Mod (hold 400ms)` | `showShortcutCheatsheet` |
 | `Alt (hold 400ms)` | `showShortcutCheatsheet` |
 
 補足: `addSibling` は通常モードでは割り当てず、編集モード中の `Enter` に限定する。
@@ -141,6 +170,32 @@ M3E が `preventDefault()` していないため、通常のブラウザ操作�
 ---
 
 ## 矢印キー
+
+<a id="connection-の選択編集"></a>
+
+### edge の選択・編集
+
+board が入力を持つときの操作。入力欄・IME変換中には適用しない。
+Tree / Axial / System / Disperse / Lane の描画されている対象に共通。
+
+| キー | node 選択中 / edge 選択中の動作 |
+|---|---|
+| `Alt+←` / `Alt+→` | 起点nodeに接続する描画線を逆順 / 正順に巡回 |
+| `Alt+↑` / `Alt+↓` | 親への parent edge / 子への parent edgeを選択 |
+| 矢印 | edge 選択中は、対応する描画端のnodeへ移動。対応しない方向では移動しない |
+| `Esc` | edge 選択前のnodeへ戻る |
+| `F2` | 選択した edge（集約 relation edge を除く）のラベルを編集 |
+| `[` / `]` | 単一relation edgeのsource / target portを right → bottom → left → top で巡回 |
+| `Shift+S` | 単一relation edgeのstyleを default → dashed → soft → emphasis で巡回 |
+| `Shift+B` | 単一relation edgeのdirectionを none → forward → backward → both で巡回 |
+| `Delete` / `Backspace` | 単一relation edgeを削除。parent edgeの削除は禁止 |
+| `Mod+Z` / `Mod+Shift+Z` | 変更をUndo / Redo |
+
+線ラベル入力中はEnter / フォーカス移動で確定、Escで取消。
+前後の空白を除き、空文字ならラベルを解除する。無変更・取消は履歴を追加しない。
+複数relation edgeを表す集約線は件数を表示し、全編集とport操作を拒否する。
+読み取り専用では選択・移動だけを許可する。非描画端への移動は理由を表示して拒否し、
+自動展開やscope変更はしない。edge 選択中のnode変更キーはnodeを選び直すまで拒否する。
 
 ### tree surface
 

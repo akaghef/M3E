@@ -8,8 +8,12 @@ on:
     paths:
       - beta/**
       - final/**
+      - apps/m3e-flash-gateway/**
+      - scripts/ops/check-flash-source.mjs
       - docs/semantic/**
       - .github/workflows/test.yml
+      - scripts/ops/preflight.*
+      - scripts/ops/ci-checks.json
   pull_request:
     branches:
       - dev-beta
@@ -17,8 +21,12 @@ on:
     paths:
       - beta/**
       - final/**
+      - apps/m3e-flash-gateway/**
+      - scripts/ops/check-flash-source.mjs
       - docs/semantic/**
       - .github/workflows/test.yml
+      - scripts/ops/preflight.*
+      - scripts/ops/ci-checks.json
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -28,6 +36,23 @@ jobs:
   beta:
     name: Beta build and test
     runs-on: ubuntu-latest
+
+    # The record store's database. Unit tests make stores of their own names in it.
+    services:
+      neo4j:
+        image: neo4j:2026.10.2-community
+        env:
+          NEO4J_AUTH: none
+        ports:
+          - 7688:7687
+        options: >-
+          --health-cmd "cypher-shell -a bolt://localhost:7687 'RETURN 1'"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
+
+    env:
+      M3E_TEST_NEO4J_BOLT: bolt://127.0.0.1:7688
 
     defaults:
       run:
@@ -49,26 +74,29 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Agent icon validation dependency
+        run: python3 -m pip install Pillow
+
       - name: Typecheck
-        run: npm run typecheck
+        run: bash ../scripts/ops/preflight.sh --check typecheck
 
       - name: Check dependency boundaries
-        run: npm run lint:deps
+        run: bash ../scripts/ops/preflight.sh --check lint-deps
 
       - name: Check source copy drift
-        run: npm run lint:copy
+        run: bash ../scripts/ops/preflight.sh --check lint-copy
 
       # Build node + browser artifacts first. Some unit tests load built browser
       # bundles (dist/browser/*.js); `npm test` only runs build:node, so a clean
       # checkout would be missing them. `npm run build` covers node + browser.
       - name: Build
-        run: npm run build
+        run: bash ../scripts/ops/preflight.sh --check build
 
       - name: Validate repository-local semantic source specimen
-        run: npm run semantic-source:validate -- tests/fixtures/semantic-source/revision-001.json tests/fixtures/semantic-source/revision-002-renamed.json ../docs/semantic/m3e-design.source.json
+        run: bash ../scripts/ops/preflight.sh --check semantic-source
 
       - name: Run tests
-        run: npm test
+        run: bash ../scripts/ops/preflight.sh --check test
 
   final:
     name: Final build
@@ -96,3 +124,23 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  flash-gateway:
+    name: Flash gateway source and tests
+    runs-on: ubuntu-latest
+    env:
+      FLASH_FFMPEG: ffmpeg
+      FLASH_FFPROBE: ffprobe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/m3e-flash-gateway/package-lock.json
+      - run: bash scripts/ops/preflight.sh --check flash-source
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci --ignore-scripts
+        working-directory: apps/m3e-flash-gateway
+      - run: npm test
+        working-directory: apps/m3e-flash-gateway

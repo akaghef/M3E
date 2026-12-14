@@ -324,7 +324,7 @@ Phase 4で M3E-owned accepted graph の Neo4j canonical runtime をactivateす�
 
 ### Equivalence tests
 
-- SQLite Rapid documentとportable source materializationでroot reachability、sibling order、Scope、Alias、GraphLinkが意味同値。
+- SQLite Rapid documentとportable source materializationでroot reachability、sibling order、Scope、Alias、relation edgeが意味同値。
 - owner sourceからrebuildしたgraphがfixture queryに同じentity / relationを返す。
 - Rapid occurrence / Deep entityのentity bindingを外してもRapid本文が変化しない。
 - source-materialized recordとM3E-owned accepted recordを同じqueryで取得してもowner / roleを識別できる。
@@ -338,8 +338,8 @@ Phase 4で M3E-owned accepted graph の Neo4j canonical runtime をactivateす�
 
 ### Recovery tests
 
-- Neo4j directory全削除後、source-materialized recordをowner sourceからrebuildし、M3E-owned accepted recordをportable snapshot + journal replayだけでrecoverする。
-- engine依存backup / restoreも補助経路として検証するが、Recovery Gateの通過根拠には含めない。
+- Neo4j の喪失後、source-materialized record は owner source から rebuild し、M3E-owned accepted record は端末では remote の clone、remote では定期 export から復旧する。
+- Recovery Gate は Neo4j の clone / export による復旧で検証する。snapshot は Neo4j の状態であり、別の snapshot ファイルは置かない。
 - materialization失敗後のretryでowner commitが二重化しない。
 - proposal journalからpending queueを復元する。
 - ownership transferの各中間stateからresumeまたはcompensateする。

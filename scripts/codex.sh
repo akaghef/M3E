@@ -7,6 +7,21 @@
 set -euo pipefail
 export PATH="/opt/homebrew/bin:${PATH}"
 
+# The PATH line above exists only to select the arm64 node runtime. It must not
+# shadow a newer codex binary installed elsewhere: Homebrew's codex lags behind
+# the user-installed one in ~/.local/bin, and an outdated CLI rejects newer
+# models ("requires a newer version of Codex"). Prefer ~/.local/bin when present.
+# The Codex desktop app bundles the CLI it auto-updates; standalone installs
+# drift behind it and the account then rejects the configured model ("model is
+# not supported when using Codex with a ChatGPT account"). Prefer the bundled one.
+CODEX_BIN="codex"
+APP_CODEX="/Applications/Codex.app/Contents/Resources/codex-cli/bin/codex"
+if [[ -x "${APP_CODEX}" ]]; then
+  CODEX_BIN="${APP_CODEX}"
+elif [[ -x "${HOME}/.local/bin/codex" ]]; then
+  CODEX_BIN="${HOME}/.local/bin/codex"
+fi
+
 # For `exec` subcommands, grant write access to Akaghef-Bridge so that
 # a2a / inko skills can deliver packets without permission errors.
 #
@@ -19,7 +34,7 @@ if [[ "${1:-}" == "exec" ]]; then
   shift
   if [[ "${1:-}" == "--final" ]]; then
     shift
-    codex exec --json --add-dir "/Users/nisimoriyuuya/Akaghef-Bridge" "$@" \
+    "$CODEX_BIN" exec --json --add-dir "${HOME}/Akaghef-Bridge" "$@" \
       | python3 -c '
 import sys, json
 # codex exec --json streams events; the final answer arrives as
@@ -43,9 +58,9 @@ print(final)
 '
     exit "${PIPESTATUS[0]}"
   fi
-  exec codex exec \
-    --add-dir "/Users/nisimoriyuuya/Akaghef-Bridge" \
+  exec "$CODEX_BIN" exec \
+    --add-dir "${HOME}/Akaghef-Bridge" \
     "$@"
 fi
 
-exec codex "$@"
+exec "$CODEX_BIN" "$@"

@@ -1,7 +1,7 @@
 # Final 同期マニフェスト
 
 beta/ → final/ の同期方式: **exclude モード**（丸ごとコピー + 除外リスト）。
-このファイル、`SKILL.md` Step 3、`scripts/final/migrate-from-beta.sh|.bat` の3箇所を一致させること。
+除外リストの正本はこのファイル。`SKILL.md` の手順2はこの表を使う。同期は昇格の手順2として、固定した commit から作った独立の release 作業ツリーの中でだけ行う（[運用方針](../../../../docs/06_Operations/Channel_Release_Policy.md)）。
 
 ## 同期方式
 
@@ -48,14 +48,14 @@ rsync `--delete` / robocopy `/MIR` で削除されうるため、同期後に `g
 - `data/rapid-mvp.sqlite` — サンプルデータ
 - `data/*.json`, `data/*.mm` — デモデータ
 
-## 同期スクリプトの所在
+## 同期の実行場所
 
-- **Shell**: `scripts/final/migrate-from-beta.sh`（macOS/Linux） — rsync ベース
-- **Batch**: `scripts/final/migrate-from-beta.bat`（Windows） — robocopy ベース
+`scripts/final/migrate-from-beta.*` と `sync-beta-to-final.*` は廃止済みで、副作用なしで終了する。同期は `SKILL.md` の手順2のコマンドで、release 作業ツリーの中で行う。
 
 ## 更新履歴
 
 | 日付 | 変更 |
 |------|------|
+| 2026-12-14 | 同期は release 作業ツリーの中でだけ行う。廃止済みスクリプトへの参照を外す |
 | 2026-04-11 | exclude モードに移行。include リスト方式を廃止 |
 | 2026-04-08 | 初版作成。既存 migrate-from-beta スクリプトから抽出 |

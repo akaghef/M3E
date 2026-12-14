@@ -13,8 +13,17 @@
 
 ## 試作成果物
 
+- [DAG 専用の View](./261026_dag_dedicated_view.md) — System との重なり、SortedTaskView が定着しなかった理由、System subtype か新しい Surface View かの案。
+
+- [外部スコープ追加中の更新レート低下](./261021_external_scope_append_update_rate.md) — 約20Hzへの低下とスコープ外での約60Hzの利用者報告、投入状況、未検証の原因候補。
+
 - [M3E Ultimate Graphics](./260704_graphics_showcase.html) — 4種類のアニメーションテーマを比較する自己完結型HTML。
 - [MemForest typed graph](./260719_memforest_conversation_to_typed_graph.md) — 会話履歴を型付きグラフとして保持・再利用する構想。
+- [Knowledge Workbench Slice](./260809_knowledge_workbench_slice.md) — 不可視多次元グラフと人間有限スライス作業台の Vision 再定式化。
+- [S16 Neo4j差別化](./260809_s16_neo4j_differentiation.md) — Neo4j Browser / Bloomとの境界から、M3E固有の意味仕事の閉ループと撤退条件を定義する。
+- [Neo4j-backed Team Collaboration と relation edge 参照](./260824_neo4j_team_collaboration_graphlink.md) — 多数PCが中央Neo4j runtimeを共有するときのrelation edge identity、競合、権限、event、復旧要件を収穫する。
+- [一枚絵としてのM3E](./260914_unified_work_graph_multi_pc_resource_ot.md) — 個人multi-PCと常駐hostを最初の協働圏とし、OTのAgent管理sliceをGoal・Knowledge・Resourceへ接続するVision memo。
+- [OT prompt-roleとAgent node](./260914_ot_prompt_role_agent_node_orrery_force.md) — OTのprompt-level roleをexecution adapterとして先行利用し、`agent` node typeと`Disperse / Force / Orrery`を隔離mockから導入する設計。
 
 ## Deferred Strategy へ持ち上げる目安
 

@@ -6,8 +6,8 @@
 
 - Data model: `Data_Model.md`
   - node
-  - edge
-  - GraphLink
+  - parent edge
+  - relation edge
   - alias constraints
   - invariants
 
@@ -22,6 +22,8 @@
   - `/` legacy/API compatibility
   - `\` filesystem-only separator
   - ambiguity rules
+
+- Mindmap Format: [Mindmap_Format.md](./Mindmap_Format.md)
 
 - Layout modes: `map_layout_modes.md`
   - right-tree

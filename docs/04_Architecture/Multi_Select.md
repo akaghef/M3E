@@ -126,6 +126,7 @@ ViewState に追加：
 clipboardState: {
   type: "copy";
   snapshots: SubtreeSnapshot[];   // 部分木の直列化スナップショット
+  links: GraphLink[];             // 両端が範囲の中にある relation edge
 } | {
   type: "cut";
   sourceIds: Set<string>;         // 移動元ノードの ID（reparent に使う）
@@ -138,6 +139,15 @@ interface SubtreeSnapshot {
   details: string;
   note: string;
   attributes: Record<string, string>;
+  collapsed: boolean;
+  nodeType?: "text" | "alias" | "image";
+  alias?: {
+    target: string;               // alias でない node
+    label?: string;
+    access: "read" | "write";
+    snapshotLabel?: string;
+    broken: boolean;
+  };
   children: SubtreeSnapshot[];    // 再帰
 }
 ```
@@ -150,14 +160,18 @@ interface SubtreeSnapshot {
 
 1. `selectedNodeIds` の selection root を取得
 2. 各 root の部分木を `SubtreeSnapshot` として深くシリアライズ
-3. `clipboardState = { type: "copy", snapshots }` をセット
+3. `clipboardState = { type: "copy", snapshots, links }` をセット。`links` は、両端が範囲の中にある relation edge である
 4. カット状態（`type: "cut"`）があれば上書きして解除
 5. システムクリップボードにはノードのテキストラベルを改行区切りでコピー（テキストエディタへの貼り付けを容易にするため）
 
-**コピーされないもの：**
+**写すもの**（[Database_Spec](../03_Spec/Database_Spec.md) 12.8 節）：
+- 範囲の中の alias は、alias のまま写す。参照先の実体も同じ範囲で写したときは、写した先の実体を指す。参照先が範囲の外にあるときは、元の実体を指したままにする
+- 範囲の中で両端が閉じた relation edge と、その付随情報
+- `collapsed` 状態
+
+**写さないもの：**
 - ノード ID（貼り付け時に新規発行）
-- alias / link のメタデータ（MVP では割愛。コピー先では通常テキストノードになる）
-- `collapsed` 状態（貼り付け時は展開状態とする）
+- 範囲の外へまたがる relation edge
 
 ---
 
@@ -183,6 +197,8 @@ interface SubtreeSnapshot {
 3. 複数 snapshot がある場合、全クローンが primary ノードの子として順番に追加
 4. ペースト後の選択: クローンされた最初のノードを選択
 5. `clipboardState` はそのまま維持（連続ペースト可能）
+
+貼り付けた node の ID はすべて新しい。alias は、参照先の実体も同じ範囲で写したときは写した先の実体を指し、そうでなければ元の実体を指したまま作る。範囲の中で閉じた relation edge は、貼り付けた node の間に、label、relationType、direction、style、attribute を保って作る。`collapsed` は保つ。範囲の外へまたがる relation edge は作らない。
 
 #### カット後のペースト（`type: "cut"`）
 
@@ -241,12 +257,6 @@ root ノードを選択してペーストすると「root の兄弟」になり�
 `rapid_mvp.ts` のモデルは全操作が個別にスナップショットを pushHistory するため、
 multi-delete / multi-reparent / group はそれぞれ N 回の undo ステップになる。
 まとめて一手で戻すには `model.beginBatch()` / `endBatch()` API が必要（別タスク）。
-
-### コピー・ペーストで alias / link が失われる
-
-`SubtreeSnapshot` は alias / link メタデータを含まない（MVP の割愛）。
-コピーした alias ノードは通常のテキストノードとしてペーストされる。
-alias / link を保持したコピーは将来拡張として対応する。
 
 ### Ctrl+V は複数回ペーストで ID が重複しない
 

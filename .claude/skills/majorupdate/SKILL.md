@@ -1,33 +1,13 @@
 ---
 name: majorupdate
-description: Promote dev-beta to main (final) with a date-based version tag. Merges dev-beta into main with a merge commit, tags it as vYYMMDD (e.g. v260402), pushes both, then returns to dev-beta. Use when the user says /majorupdate or wants to release / promote beta to final.
+description: |
+  「/majorupdate」「メジャーアップデート」「dev-beta を main に入れてタグを打つ」と言われたときの入口。
+  M3E の Final 昇格は launch-final スキルの手順（運用方針 Channel_Release_Policy.md の手順1–5）で行うので、
+  このスキルは launch-final を読んでその手順に従うよう案内するだけ。
 ---
 
-# Major Update Skill
+# majorupdate
 
-Promote the current `dev-beta` branch to `main` (final release) with a date-based version tag.
+Final への昇格は [launch-final](../launch-final/SKILL.md) の手順で行う。今すぐ launch-final を読み、その手順1から進める。
 
-## Version format
-
-Tag name: `v` + YYMMDD of today's date (e.g. `v260402` for 2026-04-02).
-Derive the date from the current date at the time of execution.
-
-## Steps
-
-Execute the following sequence in order:
-
-1. **Confirm** with the user before proceeding (this modifies `main`)
-2. Determine today's version tag: `vYYMMDD`
-3. `git checkout main`
-4. `git merge dev-beta --no-ff -m "merge: dev-beta → main (beta promotion to final)"`
-5. `git tag <vYYMMDD> main`
-6. `git push origin main`
-7. `git push origin <vYYMMDD>`
-8. `git checkout dev-beta` — return to the working branch
-
-## Notes
-
-- If there are merge conflicts, stop and report them to the user before proceeding
-- If the tag already exists (same-day re-launch), ask the user whether to overwrite or use a suffix (e.g. `v260402-2`)
-- Report the commit range pushed and the tag name on completion
-- Do not force-push or rewrite history
+dev-beta の先頭をそのまま main に merge してタグを打つ旧手順は使わない。そうすると、検証していない commit が公開され、Version Registry の行も `final/` の作り直しも無いまま残るからである。この状態のタグは更新経路で拒否されるか、古い `final/` を入れてしまう。

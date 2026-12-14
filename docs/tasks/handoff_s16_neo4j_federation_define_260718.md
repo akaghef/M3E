@@ -8,6 +8,8 @@
 
 ---
 
+> **2026-07-18 の引き継ぎ記録。** M3E の database は Neo4j で確定している。現行の判断は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) と [DB 仕様書](../03_Spec/Database_Spec.md) を参照。S16 の Demand Gate は cross-source query 用の shadow materialization に適用する。
+
 ## 1. レビュー総評
 
 S16 の中核命題「局所正本の連邦化＋再構築可能な materialized global graph＋write authority の owner routing」は M3E 思想（P1/P4/P6/P7、repository-canon-values）と整合し、採用に値する。ただし merge 前修正 6 点（MP2〜MP7）、最重要の見落としは **大域 graph 自体がアクセス制御の抜け穴になる問題**（MP3）と **UX 摩擦起点の dual-canon 退行**（IS-B）。
@@ -15,7 +17,7 @@ S16 の中核命題「局所正本の連邦化＋再構築可能な materialized
 ### AA〜AI 短答
 
 - **AA（思想整合）**: 整合。最大の緊張は P1 個人オフラインファースト vs DB サーバー運用。破綻条件は「単一 viewer 面に複数 authority を mount した状態での日常編集」（undo・reparent の分散問題化）。
-- **AB（Neo4j 正本領域）**: Neo4j を正本にすべき entity/assertion は存在しない。境界は正しい。唯一の危険は proposal 領域の正本欠落（MP2）。
+- **AB（Neo4j 正本領域、7 月 18 日のレビュー見解）**: 当時は Neo4j の役割を materialization に限定する見解だった。局所正本の連邦化は [7 月 19 日の追補](#75-追補2026-07-19-確定)、M3E の database は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) に従う。
 - **AC（Rapid/Deep 分離）**: 分離は健全。壊れるのは ①occurrence 編集による binding の意味 drift ②entity merge（redirect/tombstone 方式必須、現状言及ゼロ）③binding 所有の二重化リスク。
 - **AD（Scope/Authority）**: 概念矛盾なし。ただし「cross-authority reparent Command は拒否して transfer workflow へ変換」の不変条件が未明文。最小 transfer 契約は §3 Follow-up 参照。
 - **AE（多主体モデル）**: 骨格は良い。不足: Command の base-revision 必須化（CAS）、bot echo 抑止、registry 正本、「Obsidian ネイティブ編集は Command 境界を通らず indexing で到着する」事実の明示。
@@ -120,10 +122,10 @@ S16 の中核命題「局所正本の連邦化＋再構築可能な materialized
 
 ## 7.5 追補（2026-07-19 確定）
 
-- **JD1 確定**: ADR_008 Decision 3（M3E-owned accepted Deep graph の Gate 後 canonical runtime）を記載どおり承認。activation は Recovery Gate（portable snapshot + journal replay での復旧実証。backup は gate 根拠にしない）で拘束。
+- **JD1 確定**: ADR_008 Decision 3（M3E-owned accepted Deep graph の Gate 後 canonical runtime）を記載どおり承認。activation は Recovery Gate（snapshot + journal replay での復旧実証。backup は gate 根拠にしない）で拘束。
 - **JD2 処理済み**: 指針原文は `docs/ideas/260718_llm_graph_protocol_directive_original.md` へ退避。PR #75 版が正本。
 - **PR #75 merge 済み**（squash c743cf3）。
-- **復旧語彙の定義**: journal = 操作の歴史（replay）/ backup = 物理複製（restore、エンジン依存）/ portable snapshot = 論理直列化（rebuild、エンジン非依存）。意味的保証は snapshot + journal。Rebuild Gate = 他者の正本から rebuild、Recovery Gate = 自己の復旧根拠から recover。
+- **復旧語彙の定義**: journal = Neo4j の `Commit` node に置く端末と remote の確定順の交換記録 / backup = remote の Neo4j 全体の定期 export / snapshot = ある seq の時点の Neo4j の状態。Rebuild Gate = canonical owner source から rebuild、Recovery Gate = 端末は remote の clone、remote は定期 export から復旧する実証。
 - **データ精錬度軸 D0〜D3**: D0 生data / D1 集計 / D2 傾向 / D3 法則・主張。各 Dn+1 は Dn の materialization（変換 + provenance 必須）。graph へ入るのは D3 と選ばれた D2 のみ。D0/D1 は identity 参照。
 - **操作 3 平面**: 読み = openCypher / ISO GQL 語彙（独自 query 言語禁止）/ 書き = Command intent / 精錬 = materialize・aggregate・derive。
 - **数学オントロジー命題**: `docs/ideas/260719_math_ontology_graphdb_thesis.md`。Neo4j は本命 use case 確定済みの遅延採用。Demand Gate query は数学コンテンツ運用からも採取。relationType 語彙は数学関係型を第一検証対象。

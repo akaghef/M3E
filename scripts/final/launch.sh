@@ -10,6 +10,13 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PA
 # ============================================================
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+POLICY_NODE=node
+if [[ -x "$ROOT_DIR/install2/node/bin/node" ]]; then
+  POLICY_NODE="$ROOT_DIR/install2/node/bin/node"
+elif [[ -x "$ROOT_DIR/install/node/bin/node" ]]; then
+  POLICY_NODE="$ROOT_DIR/install/node/bin/node"
+fi
+"$POLICY_NODE" "$ROOT_DIR/scripts/ops/channel-runtime.mjs" build-final "$ROOT_DIR"
 
 if [[ -z "${M3E_HOME:-}" ]]; then
   if [[ "$(uname -s)" == "Darwin" ]]; then
@@ -41,7 +48,8 @@ load_config() {
       M3E_PORT|M3E_LAUNCH_MODE|M3E_REMOTE_BASE_URL|M3E_REMOTE_WORKSPACE_ID|\
       M3E_REMOTE_MAP_ID|M3E_CLOUD_SYNC|M3E_CLOUD_TRANSPORT|M3E_CLOUD_DIR|\
       M3E_SUPABASE_URL|M3E_SUPABASE_ANON_KEY|M3E_AUTO_SYNC|\
-      M3E_AUTO_SYNC_INTERVAL_MS)
+      M3E_AUTO_SYNC_INTERVAL_MS|M3E_RECORD_STORE|M3E_SYNC_REMOTE|\
+      M3E_NEO4J_BOLT|M3E_NEO4J_USER|M3E_NEO4J_PASSWORD_FILE|M3E_NEO4J_DATABASE)
         current="${!key:-}"
         if [[ -z "$current" ]]; then
           export "$key=$value"
@@ -117,6 +125,16 @@ rebuild_final() {
 }
 
 load_config
+
+# The device's Neo4j (loopback only). A workspace opens from it only when it names a store:
+# M3E_RECORD_STORE (set in m3e.conf by scripts/final/migrate-workspace-to-neo4j.sh), the data
+# directory's neo4j-store.json, or local mode. Otherwise the workspace stays on SQLite.
+# Only the password file's path is passed, so no secret appears in the environment.
+set_default M3E_NEO4J_BOLT "bolt://127.0.0.1:7687"
+set_default M3E_NEO4J_USER "neo4j"
+if [[ -z "${M3E_NEO4J_PASSWORD_FILE:-}" && -z "${M3E_NEO4J_PASSWORD:-}" && -f "$M3E_HOME/secrets/neo4j-password" ]]; then
+  export M3E_NEO4J_PASSWORD_FILE="$M3E_HOME/secrets/neo4j-password"
+fi
 
 set_default M3E_LAUNCH_MODE "personal"
 set_default M3E_SEED_DB_PATH "$M3E_HOME/seeds/core-seed.sqlite"

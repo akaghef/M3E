@@ -9,6 +9,8 @@ Required before every map operation.
 - Resolve map label/id.
 - Resolve canonical path, node id, or current scope.
 - Reject ambiguous name matches unless the handoff explicitly permits a choice.
+- Separate Content, explicit Topology / Layout / Style constraints, proposals,
+  and display intent using the [input/output contract](./README.md#content--topology--layout--style-の入出力契約).
 
 ## G1 Product / Operation Split
 
@@ -36,10 +38,12 @@ involved.
 
 Required when a relation is created or changed.
 
-- Use `edge` for tree ownership.
-- Use `GraphLink` for non-tree map relation.
+- Use `parent edge` for tree ownership.
+- Use `relation edge` for non-tree map relation.
 - Use node-level `link` for an external URL/attribute.
 - Use `alias` for cross-scope visibility without ownership move.
+- Preserve the Content relation meaning and explicit Topology constraints.
+  A Content relation alone does not mandate a parent edge.
 
 ## G4 Projection
 
@@ -56,16 +60,24 @@ request format.
 Required before assigning to a worker.
 
 - Worker gets a bounded target and explicit allowed changes.
-- Worker does not decide storage, scope, layout, alias-vs-move, or cross-facet
-  relations.
-- Worker does not write M3E maps via direct API, SQLite, or runtime files unless
-  the handoff explicitly delegates an authorized `m3e-map` execution path.
+- Worker does not decide storage, scope, Layout / Style, alias-vs-move, or
+  cross-facet relations outside the handoff.
+- Preserve explicit input constraints; identify worker suggestions as proposals.
+- Worker executes authorized map changes through the MCP semantic Tools and
+  Core validation, following [MCP map operations](../mcp-map-operations.md).
+  Direct SQLite, runtime-file replacement, or generated full-state REST scripts
+  are not the normal execution route.
 
 ## G6 Verification
 
 Required after mutation.
 
-- Re-read target path/scope.
-- Verify tree invariants and relation endpoints.
+- Use authoritative MCP results and change events for normal completion;
+  re-read only when necessary context is missing, stale, or notifications were
+  lost. A visible-result acceptance requires actual rendered observation.
+- Require Core validation of tree invariants and relation endpoints.
 - Verify scope/display intent was preserved.
+- Verify Content / provenance and explicit Topology / Layout / Style constraints
+  against the received input, not only against the generated map.
+- Distinguish collapse of the visible graph from persistent Topology changes.
 - Report unresolved ambiguity instead of silently normalizing it.

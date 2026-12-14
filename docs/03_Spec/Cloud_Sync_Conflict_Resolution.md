@@ -66,7 +66,7 @@ M3E の sync コマンドは Git のワークフローに対応させる。
 
 ---
 
-## 2. 3-Way Diff エンジン
+## 2. 3-Way Diff による差分の計算
 
 ### 2.1 Base Snapshot 管理
 
@@ -126,7 +126,7 @@ Merge Mode は通常のマップ編集とは異なる専用モードである。
 - 突入条件: `sync pull` or `sync push` で競合検出時
 - 退出条件: `sync resolve`（全競合解決後）or `sync abort`
 - Merge Mode 中はノードの編集・追加・削除を禁止する（read-only + 選択のみ）
-- ステータスバーに `MERGING (n/m resolved)` を常時表示
+- status bar に `MERGING (n/m resolved)` を常時表示
 
 ### 3.2 マップ上のビジュアル表現
 
@@ -321,7 +321,7 @@ IndexedDB `m3e-conflict-backups` に保存。直近 N 件保持。
 ### Phase 1: 基盤（最小 diff + snapshot）
 
 - [ ] Base snapshot の IndexedDB 保存（sync 成功時）
-- [ ] 3-way diff エンジン（node 単位の変更検出）
+- [ ] 3-way diff による差分の計算（node 単位の変更検出）
 - [ ] `sync fetch` API 追加
 - [ ] MergeSession のライフサイクル管理
 

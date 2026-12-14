@@ -3,7 +3,7 @@
 最終更新: 2026-06-25
 
 > M3E の開発を「壊さず・独立に作って・統合する」ための体制を定義する。
-> `CLAUDE.md`（root）が拘束契約、`Director_Playbook.md` が how-to、本書は
+> root の `AGENTS.md` が拘束契約（`CLAUDE.md` はこれを import するだけ）、`Director_Playbook.md` が how-to、本書は
 > **なぜこの体制なのか（診断と原理）と、当面の進め方の決定**を保持する。
 > 関連: `Director_Playbook.md` / `AI_Instruction_Routing.md` / `Worktree_Separation_Rules.md` / `../09_Decisions/`
 
@@ -70,7 +70,7 @@ seam を彫る spec には必ず2点を入れる:
 
 > **検証対象は components × logic の直積で増える。乗算は仕様レベルでは消せないが、コストレベルでは型付き port が加算に落とす。「検証がむずかしい」のは乗算自体の性質ではなく、seam 不在の症状である。**
 
-（2026-07-18、akaghef の UI 分解マップ: logic = {style, layout} × components = {surface, graph, edge, node, link} = 10 セル。akaghef 指摘「component ごとに logic の検証が必要。乗算。」より言語化）
+（2026-07-18、akaghef の UI 分解マップ: logic = {style, layout} × components = {surface, graph, parent edge, node, link} = 10 セル。akaghef 指摘「component ごとに logic の検証が必要。乗算。」より言語化）
 
 - **素朴な形**: 各セルが viewer.ts 内の統合テストとしてしか検証できない → 検証コスト = |components| × |logic| 本の手書き E2E。軸が増えるたび掛け算で爆発する。
 - **seam 化した形**: 検証コスト = |logic| 本の契約テスト + |components| 本の adapter 適合テスト + 直積セルの **table-driven golden 表**。
@@ -78,7 +78,7 @@ seam を彫る spec には必ず2点を入れる:
   - 各 component は logic を型付き port 経由で消費し、検証は「port 入出力への適合」の薄いテストのみ。
   - 直積セルは手書きテストでなく golden sample の**行**になる（例: `(node, style)` セル = NodeStyleAttrs 入力 → SVG fragment 出力の golden 一致）。機械的に列挙・実行できる。
   - 目視は全セルではなく、リスクセルのサンプリングを lab で akaghef が承認する（§3.4 G-GUI と接続）。
-- **隠れた第3軸**: Surface View（Tree / Axial / Radial / Disperse / System）が layout 検証にさらに乗算される。過去の PN / scatter 破綻は `layout × surface` セルの未検証が原因（§2.3 の実例と同根）。純関数 + golden 表方式なら第3軸の追加は表の行が増えるだけで、手書きテスト数は増えない。
+- **隠れた第3軸**: Surface View（Tree / Axial / Radial / Disperse / System / Lane）が layout 検証にさらに乗算される。過去の PN / scatter 破綻は `layout × surface` セルの未検証が原因（§2.3 の実例と同根）。純関数 + golden 表方式なら第3軸の追加は表の行が増えるだけで、手書きテスト数は増えない。
 - **第3軸の剪定（Decision_Pool 2026-07-18-002）**: 第3軸は優先度で剪定する — **Tree = 最優先（ほぼ完成、仕上げ）、Disperse = 次点（最大エフォート）、Axial / Radial / System = 凍結（non-regression のみ）**。golden 表・lab・目視ゲートの展開対象は Tree / Disperse 行のみ。凍結セルは台帳上 `frozen` と明示し、未着手の空欄と区別する。乗算→加算の分解は「軸を剪定してから加算に落とす」の二段で効かせる。
 - **soft-goal 化**: 「検証乗算を O(N+M) に潰す」は GOA ゴールツリーで seam 体制 soft-goal 直下の測定可能ゴールとして扱う。
 
@@ -175,7 +175,7 @@ Codex 実装
 - **EN5 composition test（実際に動くか）**。実データ → 全パイプライン → snapshot を fixture(14174) でなく実 `start_viewer.ts` で。Codex が起票・実行、昇格 gate。
 - **G-GUI 独立 GUI 検証ゲート**（§3.4）。EN1-5 は CI 決定論 gate だが、視覚 lab は computer-use を要するため CI 化できない。よって第三者 Codex が GUI を駆動する手続き＋必須 PASS artifact で強制（人間承認・PR マージの前段）。EN 系を補完する agent-procedural gate。
 
-これらは durable rule-system（checked-in guard / CI workflow）として着地させる。chat 約束で済ませない（root `CLAUDE.md` の persistent-rule gate）。
+これらは durable rule-system（checked-in guard / CI workflow）として着地させる。chat 約束で済ませない（root `AGENTS.md` の persistent-rule gate）。
 
 ### 5.1 効かせ方は ratchet（壁でなく爪車）
 

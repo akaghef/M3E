@@ -1,6 +1,6 @@
 # Strategy
 
-最終更新: 2026-07-18
+最終更新: 2026-09-14
 
 この文書は M3E の `Planning Hierarchy` における Strategy 層の入口。
 Strategy は「いま何を攻め、何を後回しにするか」を置く。判断と優先度はここで扱う。
@@ -37,11 +37,13 @@ Discord / Email / Calendar などの複数チャネルを joint で fetch / noti
 M3E の知識ネットワークを参照して文脈理解・返信 draft・通知整理を行うことで、
 **思考と判断の中枢を M3E に寄せる**ことを S1 の具体像とする。
 
-### S2. Team Collaboration を最優先の突破口にする
+### S2. Team Collaboration の一般解を保留する
 
 Refs: `V1`, `V2`, `V4`
 
-複数主体が同じ構造を共有しながら安全に収束できることを、今の最重要ギャップとして扱う。scope lock、push/pull、競合処理、状態共有を優先的に詰める。
+複数主体が同じ構造を共有しながら安全に収束することは、引き続き重要な長期課題である。ただし、複数人 Team Collaboration の一般解は現在の主戦場から外す。
+
+先に `S17` で、Akaghef 個人の複数 PC・常駐 mac mini・human / AI agent 群を一つの内部協働圏として成立させる。そこで identity、authority、同期、conflict、observability、recovery を実証した後、複数人利用へ一般化する。
 
 ### S3. 便利機能より保存・同期・復元の信頼性を先に固める
 
@@ -123,6 +125,8 @@ Refs: `V1`, `V2`, `V3`, `V4`
 
 ### S16. 局所正本を連邦化し、Neo4j で大域 semantic graph を再構築する
 
+**M3E の database は Neo4j で確定している。** Rapid の永続・検査・query・map 表示は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) と [DB 仕様書](../03_Spec/Database_Spec.md) に従う。S16 の Demand Gate の対象は外部 source と横断する query 用の shadow materialization である。
+
 Refs: `V1`, `V2`, `V3`, `V4`, `V5`
 
 単一 SQLite に map・設計情報・共有状態を集約する構成から、**情報を所有者の近くに局所化し、その意味関係を大域 graph として統合する構成**へ移る。Git repository、Obsidian vault、M3E local data、外部 service は、それぞれが得意な正本を所有する。M3E はそれらの identity、scope、typed relation、authority、validation を接続し、Neo4j は concern ごとの ownership metadata を持つ大域 semantic graph を保持する。
@@ -148,13 +152,13 @@ S16 の最初の価値は、Neo4j server を起動することではない。**r
 | 単一 SQLite を恒久的な全情報正本として拡張する | 不採用 |
 | 各 repository に SQLite を複製する | 不採用 |
 | Neo4j binary store を repository に配置して Git 管理する | 不採用 |
-| Neo4j を全内容の唯一の正本にする | 不採用 |
+| 外部 source の正本を一律で Neo4j に移す | 不採用 |
 | 局所正本を所有単位ごとに置き、Neo4j を大域 materialized graph にする | 採用 |
 | M3E-owned accepted Deep graph の canonical runtime を Gate 後に Neo4j とする | 採用 |
 | M3E semantics を Cypher schema に直接定義させる | 不採用 |
 | M3E Semantic Core を storage から分離する | 採用 |
 
-Neo4j は `Node`、`Relationship`、`Label`、`Property` を第一級に扱う property graph database であり、Deep の横断探索・経路探索・依存解析に適合する。一方、物理的には専用 binary store、index、transaction log、page cache を持つ database engine であり、Git diff 可能な semantic source ではない。したがって semantics は **Neo4j-defined ではなく Neo4j-backed** とし、canonical runtime にする M3E-owned record も portable recovery evidence を別 failure domain に持つ。
+Neo4j は `Node`、`Relationship`、`Label`、`Property` を第一級に扱う property graph database であり、Deep の横断探索・経路探索・依存解析に適合する。一方、物理的には専用 binary store、index、transaction log、page cache を持つ database database であり、Git diff 可能な semantic source ではない。したがって semantics は **Neo4j-defined ではなく Neo4j-backed** とし、canonical runtime にする M3E-owned record も portable recovery evidence を別 failure domain に持つ。
 
 #### S16.2 現構造が限界に達した理由
 
@@ -354,12 +358,12 @@ proposal 領域も例外にしない。AI / bot が提案した未確定 relatio
 
 M3E relation の意味は既存の区別を維持する。
 
-- `edge`: 親子の主構造。layout に参加する。
-- `GraphLink`: 非木構造の map relation。overlay であり ownership を変えない。
+- `parent edge`: 親子の主構造。layout に参加する。
+- `relation edge`: 非木構造の map relation。overlay であり ownership を変えない。
 - `alias`: 他 scope の実体を見る参照窓。実体を移動・複製しない。
 - node-level `link`: 外部 URL / attribute。graph relation ではない。
 
-Neo4j の `Relationship` は保存上の器であり、それだけでは M3E の `edge` / `GraphLink` / `alias` の意味を決めない。
+Neo4j の `Relationship` は保存上の器であり、それだけでは M3E の `parent edge` / `relation edge` / `alias` の意味を決めない。
 
 #### S16.8 scope と write authority の分離
 
@@ -381,7 +385,7 @@ owner と write route を明示的に切り替える root を `authority root` �
 | 子孫 node | 最近傍 authority root から authority を継承 |
 | nested authority root | 明示された場合だけ authority を上書き |
 | alias | alias 自身は配置先 authority、target は参照先 authority |
-| GraphLink | relation assertion の owner と endpoint の owner を分ける |
+| relation edge | relation assertion の owner と endpoint の owner を分ける |
 
 ```mermaid
 flowchart TB
@@ -450,15 +454,7 @@ Git 同期 bot、CI、AI agent、M3E UI は同じ authority resolution と Comma
 
 #### S16.11 SQLite の残る役割
 
-Neo4j 化は SQLite の即時廃止を意味しない。SQLite は段階移行中および局所 runtime で次の役割を持ちうる。
-
-- 現行 Rapid map の write authority
-- local source / cache
-- offline snapshot
-- migration comparison の旧系
-- Neo4j 不在時の限定 runtime
-
-ただし、SQLite に全 source の canonical content と cross-source relation を再集約してはならない。局所 cacheとして使う場合も、owner source・revision・rebuild contract を明示する。
+Rapid の database は Neo4j とし、SQLite は export format の一つとする。移行・稼働状況の確認先は [DB 仕様書](../03_Spec/Database_Spec.md) の「現在の運用状態」と実機である。外部 source の局所 cache は owner source・revision・rebuild contract を明示する。
 
 #### S16.12 移行段階
 
@@ -471,7 +467,7 @@ Neo4j 化は SQLite の即時廃止を意味しない。SQLite は段階移行�
 - scope と authority の分離を仕様化する。
 - semantic equivalence と rollback 条件を定義する。
 
-**Phase 1 — Storage port の分離**
+**Phase 1 — Storage port の分離（2026 年 7 月時点の移行計画）**
 
 ```text
 UI / bot / agent
@@ -481,7 +477,7 @@ UI / bot / agent
 → SQLite
 ```
 
-- 現行 SQLite を唯一の write authority のまま維持する。
+- 当時の計画では、この Phase の write authority を SQLite に置く。Rapid の現行方針は ADR 014 を参照。
 - UI、bot、sync が storage へ直接依存する経路を減らす。
 - Command と validation の同値性 test を作る。
 
@@ -509,7 +505,7 @@ owner source ──→ indexer ──→ Neo4j
 
 - `M3E-owned accepted` と `source-materialized` の record role を混同しない schema / query contract を固定する。
 - graph operation を Command へ正規化し、M3E-owned accepted graph の owner adapter だけが Neo4j canonical record を更新する。
-- canonical subgraph の backup、audit、portable snapshot からの recoveryを維持する。
+- canonical subgraph の backup、audit、snapshot からの recoveryを維持する。
 - SQLite の削除条件と rollback 経路を先に定義する。
 
 #### S16.13 移行中の単一 write authority
@@ -552,7 +548,7 @@ SQLite と Neo4j の双方を自由に更新可能にする双方向同期は禁
 - parent-child と sibling order
 - scope 導出結果
 - alias target と broken state
-- GraphLink endpoint と relation semantics
+- relation edge endpoint と relation semantics
 - 同じ Command に対する結果または拒否
 - authority resolution と write route
 - history の解釈
@@ -569,12 +565,12 @@ Neo4j 導入を段階的に進めるため、次を gate とする。
 | Canon Gate | concern ごとの canonical owner が一意 |
 | Identity Gate | source rename・path変更後も identity を追跡可能 |
 | Scope Gate | scope が storage / authority と暗黙に同一化されていない |
-| Relation Gate | edge / GraphLink / alias / external link の区別を保持 |
+| Relation Gate | parent edge / relation edge / alias / external link の区別を保持 |
 | Write Gate | 同じ concern の write authority が一箇所 |
-| Rebuild Gate | derived record は owner source 群から再構築でき、M3E-owned canonical record は独立 backup / journal / portable snapshot から復旧可能 |
+| Rebuild Gate | derived record は owner source 群から再構築でき、M3E-owned canonical record は独立 backup / journal / snapshot から復旧可能 |
 | Fidelity Gate | Command result と invariant が旧系と同値 |
 | Failure Gate | stale・missing・inaccessible・部分失敗を識別可能 |
-| Recovery Gate | backup、journal、portable snapshot から復旧可能 |
+| Recovery Gate | backup、journal、snapshot から復旧可能 |
 | Exposure Gate | source classification と閲覧権限を保った情報だけが materialize され、権限外 query が拒否される |
 | Demand Gate | Neo4j を必要とする実需 query が 3 件以上あり、SQLite / file index だけでは不足する理由を説明可能 |
 | Strategic Gate | storage対応より semantic layer 開発へ集中できる |
@@ -607,7 +603,7 @@ Neo4j 導入を段階的に進めるため、次を gate とする。
 - Neo4j binary store を Git 管理しない。
 - ViewState、巨大 artifact、runtime trace、secret を global graphへ押し込まない。
 - migration 中に SQLite と Neo4j の双方向自由更新を作らない。
-- Neo4j の canonical 範囲を M3E-owned accepted Deep graph より広げない。
+- 外部 source が所有する record の canonical owner は、その source に置く。
 
 #### S16.18 完了の定義
 
@@ -626,13 +622,9 @@ S16 は Neo4j server が起動した時点では完了しない。次を満た�
 
 #### 既存正典との関係
 
-S16 は、Rapid standalone map に対する SQLite / JSON の現行正本性を直ちに廃止しない。一方、全 source を単一 database へ集約する将来像と、server database の第一候補を一律 PostgreSQL とする旧方針は supersede 対象とする。
+Rapid の永続・検査・query・map 表示は [ADR 014](../09_Decisions/ADR_014_Journal_Canonical_And_Neo4j_Engine.md) に従う。ADR 004 は Rapid MVP の判断記録である。JSON は push / pull / clone の wire format と export に用いる。
 
-- `Data_Model.md` と ADR 004 の SQLite 判断は **Rapid local persistence の範囲**で継続する。
-- `Import_Export.md` と `Model_State_And_Schema_V2.md` の JSON / PersistedDocument 正本は **M3E-native Rapid document の範囲**で継続する。
-- `Storage_And_Collab_Overview.md` の保存モード表は、source ごとの canonical owner と derived cache を示す形へ更新する。
-- PostgreSQL、Neo4j、embedded graph database は同じ役割の単純な代替候補ではない。storage port、collaboration state、global graph materialization の concern ごとに ADR で選定する。
-- 正式な正本再割当と Neo4j の採否・edition・deployment は新 ADR で記録し、ADR 004 は履歴として残す。
+外部 source の canonical owner、owner への write route、graph exposure は [ADR 008](../09_Decisions/ADR_008_Federated_Canonical_Sources.md) に従う。
 
 #### S16.19 現在の優先順位との関係
 
@@ -646,7 +638,7 @@ S16 は新しい Current Strategy だが、直ちに `Current_Status.md` の数�
 - `S13`: Neo4j や cloud provider へ閉じ込められない portable source と復元経路を維持する。
 - `S14`: Git、Obsidian、外部 service を単なる import/export 先ではなく、それぞれの正本所有者として統合する。
 
-直近は `S2` / `S3` を継続しながら Phase 0 の canon・authority・equivalence を固定する。Neo4j 実装を先行させない。
+現在の進行状況は [Current Status](../00_Home/Current_Status.md) の S3 と S16 を参照する。
 
 #### S16.20 未決事項
 
@@ -684,6 +676,117 @@ S16 は新しい Current Strategy だが、直ちに `Current_Status.md` の数�
 - Neo4j store formats: <https://neo4j.com/docs/operations-manual/current/database-internals/store-formats/>
 - Neo4j Change Data Capture: <https://neo4j.com/docs/cdc/current/>
 - Neo4j fine-grained access control: <https://neo4j.com/docs/operations-manual/current/tutorial/access-control/>
+
+### S17. OT を合併吸収し、個人ツールとしての一枚絵運用を主戦場にする
+
+Refs: `V2`, `V3`, `V5`, `V1`
+
+**現在の主戦場を Team Collaboration（`S2`）から、OT（ORRERY Telemetry / Agent 管理 slice）の合併吸収へ切り替える。** 複数人 Team Collaboration の一般解を先に解かない。まず **Akaghef 個人にとって最良のツール**を作り切ることを最上位に置く。
+
+本 Strategy で `OT` と呼ぶ対象は、gyroid が配布する外部 repository **[`gyroid-eth/orrery-telemetry`](https://github.com/gyroid-eth/orrery-telemetry)** に限る。Akaghef が過去に自作した `playground/agent-orrery` prototype は別物であり、合併吸収の実装根拠・品質基準・upstream contract として扱わない。ADR_011 は外部 OT の仕様書ではなく、OT を受け入れる **M3E 側の意味境界**としてのみ参照する。
+
+#### S17.1 なぜ今これを主戦場にするか
+
+`S2` は複数主体の収束を最重要ギャップとして立てたが、現実には Akaghef 自身の複数 PC 間ですら満足な共有が成立していない。一般的な team 収束問題を先に解くのは、検証できない要件を先に設計することになる。
+
+一方で 2 つの前提が揃った。
+
+1. **mac mini server の追加**により、常駐する active host を仮定できるようになった（このセッションの PC ではないが、通常運転では常駐machineが存在する）。
+2. **外部 OT repository が配布可能な source と backend を持つ**Agent 管理 slice を提供しており、ORRERY Mail、launcher、hooks、provider integration、dashboard API を一つの運用系として実装している。
+
+したがって、抽象的な team 問題ではなく、**稼働中の OT を M3E の一枚絵へ合併吸収する**という、上流に正解がある具体的な統合を主戦場にする。
+
+#### S17.2 OT の位置づけ — 完成度の高い部分系
+
+OT の開発者は「タスク管理ツールの一部を切り出した」と説明している。つまり OT が公開しているのは全体 system ではなく、**A-sys 相当のうち Agent 管理面を切り出した slice** である。範囲は強いが狭い。
+
+```text
+OT = Agent 管理 slice
+  ├─ runtime observation
+  ├─ spawn lineage
+  ├─ communication
+  ├─ history / replay
+  └─ agent operations
+
+M3E が一枚絵で管理したい全体
+  ├─ Why:       intent / Goal
+  ├─ What:      Task / artifact / knowledge
+  ├─ Who:       human / AI agent / Role
+  ├─ Now:       runtime / Telemetry / attention
+  └─ With-what: money / machine / time / authority / Resource
+```
+
+OT を別 dashboard として併用するだけでは、指示・観測・知識・Resource・判断が別の面に残り、最遠目標 RQ5（指示と観測が同じ面で起きる）に届かない。Akaghef の目標は全体を一枚絵で管理することであり、OT はその中の完成度の高い部分系として吸収対象になる。
+
+#### S17.3 「合併吸収」の定義 — 複製ではない
+
+合併吸収は、OT の画面を M3E 内に再現することでも、OT backend を無条件に M3E の正本にすることでもない。取り込む対象を 4 層に分解する。
+
+1. **外部 OT の backend / observation contract** — ORRERY Mail、runtime event、session / lineage / state / history / replay の実データ経路。契約は `gyroid-eth/orrery-telemetry` の versioned schema と API から抽出し、自作 prototype の payload や推測から定義しない。
+2. **interaction grammar** — node hover、edge から mail 履歴を開く、Deck / Network、time replay、detail card。
+3. **node type ごとの解釈** — Agent Card / Task / Role / Resource が、それぞれ schema・見た目・色・操作を所有する（node type が解釈権限を持つ）。
+4. **M3E semantic graph への binding** — OT 由来の Agent / Runtime を、Goal・Task・Knowledge・Resource・human attention へ typed edge で接続する。
+
+OT の完成部分は再発明せず利用・抽出する一方、M3E の canon・scope・Role / Actor Instance / Telemetry 分離（ADR_011 DC3）・field ownership（DC21）・attention routing（DC13）を OT 側の都合へ縮退させない。
+
+#### S17.4 個人ツールとしての最良形を基準にする
+
+成功条件は「複数人が使えること」ではなく、**Akaghef の注意 1 単位あたりに成立する仕事量**（最遠目標の価値関数）である。
+
+- 最初の team は複数人ではなく、**Akaghef 所有の複数 PC + 常駐 mac mini + そこで動く human / AI agent 群**。
+- Resource も一枚絵に載せる。最初の実証は `お金` node を置き、agent / Task / Goal と typed edge で結ぶこと。会計等が数値の canonical owner なら明細を複製せず、owner / 参照 / 配分 / 制約 / provenance を分離する（`S16` に従う）。
+- 常駐 host は運転の中心を与えるが、復旧不能な単一障害点を正当化しない（`S3` / `S13` に従う）。
+
+#### S17.5 最初の thin slice
+
+```text
+Goal / Task ── assignment ── Agent
+     │                         │
+     └──── resource-use ── お金 / machine
+```
+
+Agent 管理 slice だけを先に閉じず、Goal / Task / Agent / Resource を同一 PJ graph で結ぶ最小 slice を最初の成果とする。実装前に authority・Command・event catch-up・Resource canonical owner の 4 契約を確定する。
+
+#### S17.6 保留するもの
+
+- 複数人の Team Collaboration の一般解（`S2` の当初範囲）。個人 multi-PC が成立してから再評価する。
+- OT にない全自動化。RQ6 は注意をゼロするのではなく、向けるべき場所を正確にすること。
+- OT 画面の忠実な移植。interaction grammar は抽出するが、dashboard 化（最遠目標 RK4）へ縮退させない。
+
+#### S17.7 既存 Strategy との関係
+
+S17 は既存 Strategy を廃止せず、主戦場を張り替える。
+
+| Strategy | S17 における役割 |
+|---|---|
+| `S2` Team Collaboration | 主戦場から外す。個人 multi-PC を最初の実証段階として吸収し、複数人一般解は保留 |
+| `S3` 保存・同期・復元 | 常駐 host 導入時の安全条件。省略して central server 依存へ進まない |
+| `S13` 外部依存の回避 | OT / 常駐 host / provider へ lock-in しない portable 経路を維持 |
+| `S1` M3E を中枢に | agent 通信・task 通知・判断要求を OT 別画面でなく M3E へ集約 |
+| `S11` / `S12` agent 運用 | OT が実行観測面、M3E attention routing が人間の判断面を担う |
+| `S14` ツール統合 | OT を外部連携でなく一つの運用系へ吸収 |
+| `S16` federated semantic graph | Agent slice を Goal / Knowledge / Resource へ typed relation で接続する architecture 基盤 |
+
+攻略上の主語は S17、全体 architecture は `S16`、価値実現は `S1` / `S11`、信頼性条件は `S3` / `S13`。
+
+#### S17.8 完了の定義
+
+S17 は OT を起動して眺められた時点では完了しない。次を満たした時に成果が出たと判断する。
+
+1. OT の observation contract が M3E connector seam を通り、実データで運転される。
+2. OT 由来の Agent / Runtime が、M3E map 上の Goal / Task / Role へ typed edge で接続される。
+3. `お金` を最初の Resource node として置き、canonical owner と semantic relation を混同せずに俯瞰できる。
+4. 複数 PC + 常駐 mac mini が同一 PJ / Task / agent state を矛盾なく共有する。
+5. 指示と観測が同じ map 面で起きる（別 dashboard を併用しない）。
+6. OT / 常駐 host が不適合でも portable source と adapter が残り、撤退できる。
+
+#### S17.9 参照
+
+- [一枚絵としての M3E](../ideas/260914_unified_work_graph_multi_pc_resource_ot.md)
+- [gyroid-eth/orrery-telemetry](https://github.com/gyroid-eth/orrery-telemetry) — 合併吸収対象となる外部 OT の正本
+- [最遠の目標](../../.kiro/steering/farthest_goal.md) — RQ1 / RQ3 / RQ4 / RQ5 / RQ6
+- [ADR_011: Agent Orrery を M3E の map として実装する](../09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md) — 外部 OT の説明ではなく、M3E 側の DC2 / DC3 / DC13 / DC15 / DC21 を参照
+- [S16 局所正本の連邦化と Neo4j 大域 graph](#s16-局所正本を連邦化しneo4j-で大域-semantic-graph-を再構築する)
 
 ---
 

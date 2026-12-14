@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## 4. Context projection
 
-ここでいう **context projection** は task 固有の一時表現であり、Glossary の無修飾な `射影（Deep → Rapid）` とは別概念である。
+ここでいう **context projection** は task 固有の一時表現であり、Glossary の無修飾な `射影（Deep → Rapid）` とは別概念である。MCP で木を読むときの既定形式と形式指定は [Mindmap Format](../03_Spec/Mindmap_Format.md) に従う。本節の Mermaid と TOON の組み合わせは task 固有の context bundle の構成を定める。
 
 ### 4.1 Mermaid
 
@@ -146,11 +146,11 @@ invalid operation は部分適用せず、operation 単位または batch 単位
 Neo4j が M3E-owned accepted graph の canonical runtime になった後も、単一 failure domain にしない。
 
 - source-materialized record: owner source revision から再構築
-- M3E-owned accepted record: portable snapshot + journal replayのみで意味的に復旧
+- M3E-owned accepted record: 端末の Neo4j は remote の clone、remote の Neo4j は定期 export から復旧
 - proposal / pending state: proposal / transfer journal から復旧
 - Mermaid / TOON: canonical recovery source に使わず、必要時に再生成
 
-portable snapshot と journal は常時 write authority を持つ第二正本ではない。Recovery Gate では、この2つだけからの semantic recovery を実証する。Neo4j backup / restore はengine依存の補助経路として別途検証してよいが、Gate通過根拠にしない。
+M3E-owned accepted record の永続と semantic authority は Neo4j が担う。snapshot はある seq の Neo4j の状態で、journal は `Commit` node に置く端末と remote の交換記録である。Recovery Gate では、端末の remote からの clone と、remote の定期 export からの復旧を実証する。
 
 ## 9. Security
 
