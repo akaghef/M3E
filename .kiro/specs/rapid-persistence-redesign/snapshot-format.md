@@ -76,7 +76,7 @@
 
 - parent edge: `parentId` を持つ node ごとに一つ。`source` は親、`target` は子。
   - `scopeId`: parent edge が載る scope（record-schema DA59）。親から祖先へたどり、最初に出会う map の root または `folder` の node の scope。今の画面の見え方（scope の root の子は全部その scope の中）と一致する。
-  - `ord`: 同じ親の `children` の並び順に、文字列として厳密に増加するキー。使う文字は `0-9a-z`。末尾が `0` のキーは作らない。同じ親の下でキーは重複しない。
+  - `ord`: 同じ親の `children` の並び順に、文字列として（code unit の順で）厳密に増加するキー。形は [DB 仕様書](../../../docs/03_Spec/Database_Spec.md) 3.4 のとおり `fractional-indexing` の base62 の key（`0-9A-Za-z`。整数部の長さを表す頭文字に小数部が続き、小数部の末尾は `0` にならない。最初の key は `a0`）。同じ親の下でキーは重複しない。
   - 親の `children` に載っていない子（`parentId` はあるが配列に無い）は、配列の後ろに、ID の文字列順で並べる。`children` にあるが実在しない ID は捨てる。
 - relation edge: `links` の各要素。`sourceNodeId` → `source`、`targetNodeId` → `target`。`sourcePort`・`targetPort` が `auto` なら書かない。ほかの欄はそのまま。型定義に無い欄は `attributes` ではなく `extra` に入れる。
 

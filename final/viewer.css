@@ -605,7 +605,8 @@
         border: 1px solid #dfdfdf;
         border-radius: 14px;
         background: #ffffff55;
-        overflow: hidden;
+        overflow: clip;
+        overflow-anchor: none;
         cursor: grab;
         user-select: none;
         touch-action: none;
@@ -1077,6 +1078,24 @@
         pointer-events: auto;
       }
 
+      #canvas[hidden] {
+        display: none;
+      }
+
+      #webgl-canvas {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+        cursor: inherit;
+      }
+
+      #webgl-canvas[hidden] {
+        display: none;
+      }
+
       @media (max-width: 900px) {
         .overlay-ui {
           inset: 0;
@@ -1237,6 +1256,58 @@
         stroke-width: 2;
       }
 
+      .webgl-link-port-controls {
+        position: absolute;
+        inset: 0;
+        z-index: 22;
+        pointer-events: none;
+      }
+
+      .webgl-link-port-handle,
+      .webgl-link-port-dot {
+        position: absolute;
+        box-sizing: border-box;
+        padding: 0;
+        transform: translate(-50%, -50%);
+        pointer-events: auto;
+      }
+
+      .webgl-link-port-handle {
+        width: 14px;
+        height: 14px;
+        border: 2.5px solid #4463ff;
+        border-radius: 50%;
+        background: #ffffff;
+        cursor: grab;
+        filter: drop-shadow(0 2px 5px rgba(27, 37, 83, 0.22));
+      }
+
+      .webgl-link-port-handle-source {
+        border-color: #7c3cff;
+      }
+
+      .webgl-link-port-handle-target {
+        border-color: #e64980;
+      }
+
+      .webgl-link-port-handle:active {
+        cursor: grabbing;
+      }
+
+      .webgl-link-port-dot {
+        width: 9px;
+        height: 9px;
+        border: 1.7px solid rgba(68, 99, 255, 0.48);
+        border-radius: 50%;
+        background: #ffffff;
+        cursor: pointer;
+      }
+
+      .webgl-link-port-dot.is-active {
+        border: 2px solid #ffffff;
+        background: #4463ff;
+      }
+
       .link-mini-toolbar {
         fill: rgba(255, 255, 255, 0.96);
         stroke: rgba(44, 52, 81, 0.16);
@@ -1264,14 +1335,13 @@
         pointer-events: none;
       }
 
-      body.scatter-surface-active .app {
-        background-color: #0a0a12;
-        background-image: none;
-      }
-
-      body.scatter-surface-active .board {
-        border-color: rgba(148, 163, 184, 0.18);
-        background: #0a0a12;
+      .disperse-group {
+        fill: rgba(95, 127, 173, 0.06);
+        stroke: #5f7fad;
+        stroke-width: 1.5;
+        stroke-dasharray: 6 4;
+        vector-effect: non-scaling-stroke;
+        pointer-events: none;
       }
 
       body.scatter-surface-active .scatter-guide {
@@ -1603,12 +1673,6 @@
   stroke-dasharray: 10 6;
   pointer-events: none;
 }
-
-      body.scatter-surface-active .scatter-label {
-        fill: #cbd5e1;
-        stroke: #0a0a12;
-        stroke-width: 4px;
-      }
 
       .label-root {
         font-size: 42px;
@@ -3154,7 +3218,7 @@
       .markdown-preview-panel {
         position: absolute;
         top: 60px;
-        right: 14px;
+        right: 326px;
         z-index: 13;
         width: 420px;
         max-width: calc(100vw - 40px);
@@ -3192,6 +3256,19 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      .markdown-preview-panel[data-preview-mode="pinned"] .markdown-preview-title::after {
+        content: "PINNED";
+        display: inline-block;
+        margin-left: 8px;
+        padding: 2px 5px;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-size: 9px;
+        line-height: 1;
+        letter-spacing: 0.08em;
+        vertical-align: 1px;
       }
 
       .markdown-preview-close {
@@ -3295,6 +3372,12 @@
         height: auto;
       }
 
+      @media (max-width: 980px) {
+        .markdown-preview-panel {
+          right: 14px;
+        }
+      }
+
       .markdown-mermaid-fallback,
       .markdown-mermaid-error {
         text-align: left;
@@ -3310,7 +3393,6 @@
         margin: 0;
         background: #fafafa;
         color: var(--ink);
-        font-family: inherit;
         min-height: 100vh;
         overflow: auto;
       }
@@ -3733,7 +3815,6 @@
         margin: 0;
         background: #fafafa;
         color: var(--ink);
-        font-family: inherit;
         min-height: 100vh;
         overflow: auto;
       }
@@ -4230,6 +4311,11 @@
         stroke: rgba(167, 139, 250, 0.46);
       }
 
+      :root[data-theme="dark"] .disperse-group {
+        fill: rgba(95, 127, 173, 0.1);
+        stroke: rgba(147, 197, 253, 0.72);
+      }
+
       :root[data-theme="dark"] .node-visual-box.selected,
       :root[data-theme="dark"] .node-visual-box.multi-selected,
       :root[data-theme="dark"] .node-visual-box.primary-selected,
@@ -4664,3 +4750,79 @@
           animation: none;
         }
       }
+
+/* Screen-sized affordance; its position follows the Surface camera. */
+.node-resize-handle {
+  position: absolute; z-index: 21; width: 14px; height: 14px;
+  padding: 0; border: 2px solid #7a35ff; border-radius: 3px;
+  background: white; cursor: nwse-resize; touch-action: none;
+}
+.node-resize-handle[hidden] { display: none; }
+.inline-node-editor { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Lane reuses the SVG scene: visible relationships never consume pointer input. */
+.lane-visible-links, .lane-visible-links * { pointer-events: none !important; }
+.board[data-lane-state="failed"] #canvas { pointer-events: none; }
+.lane-boundary { fill: #ffffff; stroke: #e3e5ea; stroke-width: 1; stroke-dasharray: none; opacity: 0.92; }
+.lane-boundary.lane-alternate { fill: #f8f9fb; }
+.lane-heading { fill: #24242a; font-size: 36px; font-weight: 700; }
+.lane-title { fill: #5d6170; font-size: 28px; font-weight: 800; }
+.lane-heading, .lane-title { cursor: pointer; }
+.lane-heading.selected, .lane-title.selected { fill: #6f39ff; text-decoration: underline; }
+.lane-count { fill: #8a8e9a; font-size: 20px; font-weight: 500; }
+.lane-summary { font-size: 20px; }
+
+/* Transient parent-child edge / GraphLink selection; never a multi-node selection. */
+.edge.relation-selected, .graph-link.relation-selected {
+  stroke: var(--accent, #2563eb) !important;
+  stroke-width: 4px !important;
+}
+.lane-boundary.relation-selected, .disperse-group.relation-selected {
+  stroke: var(--accent, #2563eb) !important;
+  stroke-width: 3px !important;
+}
+[data-lane-header].relation-endpoint, [data-lane-header].relation-selected {
+  fill: var(--accent, #2563eb) !important;
+  text-decoration: underline;
+  font-weight: 700;
+}
+.node-shape.relation-endpoint, .scatter-node-circle.relation-endpoint {
+  stroke: var(--accent, #2563eb) !important;
+  stroke-width: 3px !important;
+}
+:root[data-theme="dark"] .lane-heading,
+:root[data-theme="dark"] .lane-title { fill: var(--ink); }
+:root[data-theme="dark"] .lane-count { fill: var(--status-ink); }
+:root[data-theme="dark"] .lane-heading.selected,
+:root[data-theme="dark"] .lane-title.selected { fill: var(--accent); }
+
+.meeting-card {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 16px;
+  border: 1px solid #cbd4e2;
+  border-radius: 12px;
+  background: white;
+  color: #172340;
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.meeting-card header { display: flex; align-items: center; gap: 6px; color: #67758a; }
+.meeting-card header small:last-child { margin-left: auto; }
+.meeting-pill { border-radius: 5px; padding: 2px 7px; background: #eff1f5; color: #546378; font-weight: 650; }
+.meeting-pill[data-value="判断"] { background: #edf0ff; color: #5269ba; }
+.meeting-pill[data-value="相談"] { background: #eef6fc; color: #427ba1; }
+.meeting-pill[data-value="保留"] { background: #fff3df; color: #925d19; }
+.meeting-pill[data-value="未決"], .meeting-pill[data-value="要確認"] { background: #fff0ed; color: #a34e40; }
+.meeting-pill[data-value="決定候補"] { background: #eaf5f1; color: #187664; }
+.meeting-card strong, .meeting-card p { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.meeting-card strong { -webkit-line-clamp: 2; font-size: 16px; line-height: 1.35; }
+.meeting-card p { -webkit-line-clamp: 3; margin: 0; color: #52627a; }
+.meeting-card footer { margin-top: auto; padding-top: 4px; border-top: 1px solid #e4e9ef; color: #5b6a82; font-size: 11px; }
+.node-hit.meeting-card-hit.selected, .node-hit.meeting-card-hit.primary-selected {
+  stroke: #5473c4;
+  stroke-width: 2;
+}
