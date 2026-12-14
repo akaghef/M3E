@@ -1,8 +1,9 @@
+import type { AgentCardRenderInput } from "./agent_node";
 import type { LayoutNodePosition } from "./layout_port";
 
-export type SurfaceViewName = "Tree" | "Axial" | "Radial" | "Disperse" | "System";
+export type SurfaceViewName = "Tree" | "Axial" | "Radial" | "Disperse" | "System" | "Lane";
 export type NodeDrawKind = "root" | "plain" | "folder" | "latex" | "status";
-export type NodeDrawType = "text" | "image" | "folder" | "alias";
+export type NodeDrawType = "text" | "image" | "folder" | "alias" | "meeting-card";
 export type AliasDrawState = "none" | "read" | "write" | "broken";
 export type ScopeLockDrawState = "none" | "self" | "other";
 export type NodeDrawShape = "rect" | "rounded" | "pill" | "diamond";
@@ -63,6 +64,8 @@ export interface NodeDrawSurface {
 }
 
 export type NodeDrawContent =
+  | { kind: "meeting-card"; category: string; status: string; area: string; priority: string; summary: string; footer: string }
+  | { kind: "agent"; agent: AgentCardRenderInput }
   | { kind: "plainLabel"; labelLines: string[]; fontSize?: number; textAnchor?: "start" | "middle" }
   | { kind: "latexHtml"; html: string; displayMode: boolean };
 
@@ -99,6 +102,8 @@ export interface RawNodeDrawStyleInput {
   styleJson?: string;
   legacy?: Record<string, string | undefined>;
   surfaceShape?: NodeDrawShape | "rounded" | null;
+  /** The node's certainty: 0 to 100, or -1 / absent when unset (Database_Spec 3.2). */
+  certainty?: number;
 }
 
 const VALID_STATUSES = new Set<NodeDrawStatus>([
@@ -131,7 +136,9 @@ export function normalizeNodeDrawStyle(raw: RawNodeDrawStyleInput): NodeDrawStyl
     shape: raw.surfaceShape ?? sanitizeShape(legacy["m3e:shape"]),
     icon: sanitizeIcon(legacy["m3e:icon"]),
     status: sanitizeStatus(parsed.status) ?? sanitizeStatus(legacy["m3e:status"]),
-    confidence: sanitizeNumeric(legacy["m3e:confidence"], 0, 1),
+    confidence: typeof raw.certainty === "number" && Number.isInteger(raw.certainty) && raw.certainty >= 0 && raw.certainty <= 100
+      ? raw.certainty / 100
+      : undefined,
     urgency,
     importance,
     band: sanitizeBand(legacy["m3e:band"]),
@@ -155,13 +162,15 @@ export function canonicalSurfaceViewName(raw: string | undefined | null): Surfac
     case "timeline":
     case "axial":
       return "Axial";
+    case "radial":
+      return "Radial";
     case "scatter":
     case "disperse":
       return "Disperse";
+    case "lane":
+      return "Lane";
     case "system":
       return "System";
-    case "radial":
-      return "Radial";
     case "tree":
     case "mindmap":
     case "logic-chart":

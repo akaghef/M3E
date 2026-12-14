@@ -1,11 +1,11 @@
-export type NodeType = "text" | "image" | "folder" | "alias";
+export type NodeType = "text" | "image" | "folder" | "alias" | "meeting-card";
 export type AliasAccess = "read" | "write";
 export type LinkDirection = "none" | "forward" | "backward" | "both";
 export type LinkStyle = "default" | "dashed" | "soft" | "emphasis";
 export type LinkPort = "auto" | "left" | "right" | "top" | "bottom";
 export type MapNodeClass = "entity" | "scope";
-export type SurfaceKind = "tree" | "system" | "scatter" | "mindmap" | "logic-chart" | "timeline";
-export type SurfaceLayout = "tree" | "flow-lr" | "scatter" | "mindmap" | "logic-chart" | "timeline";
+export type SurfaceKind = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane" | "mindmap";
+export type SurfaceLayout = "tree" | "flow-lr" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane" | "mindmap";
 
 export interface TreeNode {
   id: string;
@@ -13,6 +13,15 @@ export interface TreeNode {
   children: string[];
   nodeType?: NodeType;
   scopeId?: string;
+  /**
+   * True when the parent is a scope root and the edge from it lies outside the parent's
+   * scope, on the scope the parent itself lies on (the child stays beside the scope entry).
+   * Relative on purpose: it stays right when an ancestor is scoped or unscoped.
+   * Absent: the edge lies on the parent's scope. See shared/scope_plane.ts.
+   */
+  edgeOutsideScope?: boolean;
+  /** Stable sibling order of the incoming parent edge; Command compare-and-set token. */
+  edgeOrder?: string;
   text: string;
   collapsed: boolean;
   details: string;
@@ -24,6 +33,20 @@ export interface TreeNode {
   access?: AliasAccess;
   targetSnapshotLabel?: string;
   isBroken?: boolean;
+  /** Extensions on this node: `name@version`. Omitted when empty. */
+  extensions?: string[];
+  /** `relationType` of the parent edge that points at this node. */
+  edgeRelationType?: string;
+  /** Attributes of the parent edge that points at this node. */
+  edgeAttributes?: Record<string, unknown>;
+  /** Extensions of the parent edge that points at this node. */
+  edgeExtensions?: string[];
+  /** Entity validity. Absent means the entity has no period. */
+  valid?: { from?: string; to?: string };
+  /** Copy provenance of this node (source, commit seq, arguments, id map). */
+  /** 0 to 100 as a percentage, -1 unset. Omitted in client state means -1 (Database_Spec 3.2). */
+  certainty?: number;
+  copyOf?: { source: string; mapId?: string; seq: number; mode: string; ids: Record<string, string> };
 }
 
 export interface GraphLink {
@@ -37,6 +60,9 @@ export interface GraphLink {
   color?: string;
   sourcePort?: LinkPort;
   targetPort?: LinkPort;
+  attributes?: Record<string, string>;
+  /** Extensions on this relation edge: `name@version`. Omitted when empty. */
+  extensions?: string[];
 }
 
 export interface SurfaceNodeView {
@@ -48,6 +74,7 @@ export interface SurfaceNodeView {
 }
 
 export interface MapSurface {
+  surfaceView?: { direction: "left/right" | "left" | "right" | "up/down" | "up" | "down"; space: "tight" | "normal" | "loose" };
   id: string;
   scopeId: string;
   kind: SurfaceKind;
@@ -61,6 +88,17 @@ export interface MapScope {
   rootNodeIds: string[];
   relationIds: string[];
   primarySurfaceId?: string;
+  /** Absent reads as rapid. A scope with a projection is never deep. */
+  band?: "rapid" | "deep";
+  projection?: {
+    mode: "observe" | "work";
+    from: { scopeId: string } | { relationType: string };
+    range: { root: string; depth?: number } | { entities: string[] };
+    baseSeq?: number;
+    dissolved?: Array<{ parent: string; child: string }>;
+  };
+  /** Absent ms reads as 30 days. */
+  retention?: { ms?: number; bytes?: number };
 }
 
 export interface PenPoint {
@@ -106,6 +144,32 @@ export interface AppState {
   linearNotesByScope?: Record<string, string>;
   linearTextFontScale?: number;
   linearPanelWidth?: number;
+  /**
+   * Workspace extensionDef records. When present, the array is the whole set.
+   * When absent, a save leaves the stored definitions as they are.
+   */
+  extensionDefs?: Array<Record<string, unknown>>;
+  /**
+   * Locks, keyed by the target record key. When present, the object is the whole set
+   * (an empty object unlocks every occurrence). When absent, a save leaves stored locks.
+   */
+  locks?: Record<string, { target: string }>;
+  /**
+   * Grants, keyed by id. When present, the object is the whole set.
+   * When absent, a save leaves stored grants.
+   */
+  grants?: Record<string, {
+    scopeId: string;
+    principal: { account: string };
+    capability: string;
+    grantedBy: string;
+    expiresAt?: string;
+  }>;
+  /**
+   * Named portable snapshots, keyed by id. When present, the object is the whole set.
+   * When absent, a save leaves stored named snapshots.
+   */
+  namedSnapshots?: Record<string, { name: string; seq: number; scopeId: string; reason: string }>;
 }
 
 export interface SavedMap {
@@ -252,6 +316,8 @@ export interface VaultExportOptions {
 }
 
 export interface VaultExportRequest {
+  /** View selection for subtree output; not part of persisted map storage. */
+  concretenessLevel?: number;
   mapId: string;
   vaultPath: string;
   nodeId?: string;
