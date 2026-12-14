@@ -21,7 +21,26 @@ import sqlite3
 import sys
 
 ID_OK = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
-ORD_OK = re.compile(r"^[0-9a-z]+$")
+# Database_Spec 3.4: an ord is a base62 key of the fractional-indexing library. Its head character
+# gives the length of the integer part (a..z: 2..27, A..Z: 27..2); the fractional part that follows
+# never ends in "0". Checked here independently of the converter.
+ORD_CHARS = re.compile(r"^[0-9A-Za-z]+$")
+SNAPSHOT_FORMAT = 3
+
+
+def ord_ok(key) -> bool:
+    if not isinstance(key, str) or not ORD_CHARS.match(key):
+        return False
+    head = key[0]
+    if "a" <= head <= "z":
+        integer = ord(head) - ord("a") + 2
+    elif "A" <= head <= "Z":
+        integer = ord("Z") - ord(head) + 2
+    else:
+        return False
+    if len(key) < integer:
+        return False
+    return not key[integer:].endswith("0")
 NODE_KNOWN = {
     "id", "parentId", "children", "nodeType", "scopeId", "text", "collapsed",
     "details", "note", "attributes", "link", "targetNodeId", "aliasLabel",
@@ -115,7 +134,7 @@ def judge(ws: str, maps: list[dict], snap: dict[str, list[dict]], problems: Prob
     stats = collections.Counter()
 
     header = snap.get("snapshot", [])
-    if len(header) != 1 or header[0].get("format") != 1 or header[0].get("workspaceId") != ws:
+    if len(header) != 1 or header[0].get("format") != SNAPSHOT_FORMAT or header[0].get("workspaceId") != ws:
         problems.add("file.header", "snapshot", json.dumps(header)[:200])
 
     # ---- expected id mapping (rule 3.1), computed independently ----
@@ -315,7 +334,7 @@ def judge(ws: str, maps: list[dict], snap: dict[str, list[dict]], problems: Prob
                     if "relationType" in edge:
                         problems.add("edge.relationType.unexpected", where)
                     ord_key = edge.get("ord")
-                    if not isinstance(ord_key, str) or not ORD_OK.match(ord_key) or ord_key.endswith("0"):
+                    if not ord_ok(ord_key):
                         problems.add("edge.ord.form", where, repr(ord_key))
                     # The scope the edge lies on (record-schema DA59): walk up from the parent to the
                     # nearest node that is the map root or a folder; the edge lies on that node's scope.

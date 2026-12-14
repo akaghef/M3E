@@ -13,6 +13,7 @@ Final の昇格（[Beta / Final の運用方針](Channel_Release_Policy.md) の�
 | v260419 | v1 | 2026-04-19 | sub-pj の plan/do ハーネス、PJ02 runtime、team collab 導線の初回反映 |
 | v260419-2 | v1 | 2026-04-19 | final の generic cloud sync packaging、Supabase team cloud 導線、cloud sync 診断、self-conflict 緩和 |
 | v261214 | v2 | 2026-12-14 | Neo4j の record store と local mode、同期の修正、Lane View・Radial・会議 scope、表示規則、Agent Pane、MCP の出力と Cypher（[Release Notes](Release_Notes_v261214.md)） |
+| v261214-2 | v2 | 2026-12-14 | v261214 の修正版。`final/public/`（アイコンと KaTeX）を含める（[Release Notes](Release_Notes_v261214-2.md)） |
 
 ## Data Schema Version 履歴
 

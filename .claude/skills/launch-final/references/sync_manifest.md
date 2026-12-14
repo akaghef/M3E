@@ -18,7 +18,6 @@ beta/ を丸ごと final/ にコピーし、除外リストに該当するもの
 | `Beta_Policy.md` | beta 固有ドキュメント | 開発専用 |
 | `prompts/` | 開発用プロンプト | 開発専用 |
 | `tmp/` | 一時ファイル | 開発専用 |
-| `public/` | 開発用アセット | 開発専用 |
 | `e2e_test_server.js` | E2Eテスト専用 | 開発専用 |
 | `playwright.e2e.config.js` | E2Eテスト専用 | 開発専用 |
 | `data/M3E_dataV1.sqlite` | 作業DB（final側は初期化済み12KB） | データ保護 |
@@ -41,6 +40,7 @@ rsync `--delete` / robocopy `/MIR` で削除されうるため、同期後に `g
 - `tests/` — テストファイル
 - `legacy/` — レガシー互換
 - `viewer.html`, `viewer.css` — メインUI
+- `public/` — viewer・home が読む本番の資産（アプリのアイコン、KaTeX）
 - `package.json`, `package-lock.json` — 依存定義
 - `tsconfig.*.json` — TS設定
 - `playwright.config.js`, `test_server.js` — テスト設定
@@ -56,6 +56,6 @@ rsync `--delete` / robocopy `/MIR` で削除されうるため、同期後に `g
 
 | 日付 | 変更 |
 |------|------|
-| 2026-12-14 | 同期は release 作業ツリーの中でだけ行う。廃止済みスクリプトへの参照を外す |
+| 2026-12-14 | `public/` を除外から外す（viewer の KaTeX とアイコンが Final で 404 になっていた）。同期は release 作業ツリーの中でだけ行う。廃止済みスクリプトへの参照を外す |
 | 2026-04-11 | exclude モードに移行。include リスト方式を廃止 |
 | 2026-04-08 | 初版作成。既存 migrate-from-beta スクリプトから抽出 |

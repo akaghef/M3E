@@ -28,19 +28,24 @@ def new_id(prefix, ws, map_id, kind, seed):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
-    parser.add_argument("--snapshot", required=True, help="used only for its idMap records")
+    parser.add_argument("--snapshot", required=True, help="used only for its idMap records and the ord of each parent edge")
     parser.add_argument("--restored", required=True, help="JSON written by the restore step")
     parser.add_argument("--workspace", required=True)
     args = parser.parse_args()
     ws = args.workspace
 
     idmap = collections.defaultdict(dict)
+    # The ord of the parent edge into each node (snapshot format 3): a restored node carries it as
+    # `edgeOrder` (Database_Spec 3.4). Read here from the snapshot, never from the restore step.
+    edge_ord: dict[tuple[str, str], str] = {}
     with open(args.snapshot, encoding="utf-8") as handle:
         for line in handle:
-            if '"idMap"' in line:
+            if '"idMap"' in line or '"connection"' in line:
                 rec = json.loads(line)
                 if rec.get("kind") == "idMap":
                     idmap[(rec["recordKind"], rec["mapId"])][rec["oldId"]] = rec["newId"]
+                elif rec.get("kind") == "connection" and rec.get("type") == "edge":
+                    edge_ord[(rec["mapId"], rec["target"])] = rec.get("ord")
 
     restored_doc = json.load(open(args.restored, encoding="utf-8"))
     restored = {row["id"]: row for row in restored_doc["rows"]}
@@ -113,6 +118,9 @@ def main() -> int:
                 want.pop("isBroken")
             for key, default in (("collapsed", False), ("details", ""), ("note", ""), ("link", ""), ("text", "")):
                 want.setdefault(key, default)
+            # A node with a parent carries the ord of its parent edge; the root carries none.
+            if "parentId" in want:
+                want["edgeOrder"] = edge_ord.get((map_id, nid(old)))
             g_cmp = dict(g)
             if g_cmp.get("parentId") is None:
                 g_cmp.pop("parentId", None)
