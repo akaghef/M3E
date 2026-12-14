@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted. 一部を [ADR_011](./ADR_011_Agent_Orrery_As_M3E_Map.md) が更新（2026-08-26）:
-§2 の `Agent = Session 1:1` は **観測層の粒度**に限定され、map の node 粒度は「役割」となった。
-§4 の「live 観測 runtime は別 lane」は解消され、観測が本線スコープに入った。
+Accepted（一部更新）。ADR 011 が §2・§4 を更新し、ADR 014 が §5 の Neo4j 不採用を置き換えた。
+
+- [ADR 011](./ADR_011_Agent_Orrery_As_M3E_Map.md)（2026-08-26）により、§2 の `Agent = Session 1:1` は **観測層の粒度**に限定され、map の node 粒度は「役割」となった。§4 の観測は本線スコープに入った。
+- [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md#supersedes--amends)（2026-11-16 採用、2026-11-27 に責務を確定）により、§5 と Consequences の Neo4j 採用保留を置き換えた。M3E の database は Neo4j であり、永続する現在状態・検査・query・map の表示を担う。
 
 ## Date
 
@@ -40,6 +41,8 @@ Hermes db / Claude jsonl / Codex rollout の live 観測 adapter 群は本決定
 
 ### 5. Neo4j は正本採用しない。用語法・クエリ仕様の整合は維持する
 
+> **Neo4j の採否は [ADR 014 Decision 1・2](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md#1-永続検査問い合わせは-neo4j) により置き換え済み。** 以下は 2026-07-19 時点の記録。現行の database の仕様は [DB 仕様書 §1](../03_Spec/Database_Spec.md#1-全体の構成) を参照。
+
 ADR_008 の gate を維持し、この段階で Neo4j を canonical store に昇格しない。ただし relation 語彙(大文字動詞)、graph 意味論、query 形状は Neo4j / Cypher 互換に寄せ続け、将来の採用が「projection 生成元の差し替え」で済む状態を保つ。runtime 層で新造された語彙(MESSAGE / CONNECTED_TO、正規化イベント 8 種)は組込み前に Glossary / Command_Language 対応表へ登録する。
 
 ### 6. 実行境界: 仕様 = Claude、実装 = Codex。PDCA の D/C は一括単位、目視確認まで Codex
@@ -48,7 +51,7 @@ ADR_008 の gate を維持し、この段階で Neo4j を canonical store に昇
 
 ## Consequences
 
-- Track D pilot handoff のうち「Neo4j canonical runtime の初適用」は本 ADR により保留。語彙・policy 整合部分のみ有効
+- **当時の判断（採用保留は [ADR 014](./ADR_014_Journal_Canonical_And_Neo4j_Engine.md#supersedes--amends) により置き換え済み）。** Track D pilot handoff のうち「Neo4j canonical runtime の初適用」は本 ADR により保留。語彙・policy 整合部分のみ有効
 - Track U seam は計画平面・実行平面の両 projection を受ける共通表示面となる(U4 の合流設計と同一線上)
 - Orrery 相当の M3E 組込みは Codex への実装 handoff とし、D/C 一括 + 目視確認込みの新実行境界を初適用する
 - 二平面の join(mailbox ラベル ↔ Session)は cross-plane edge として後続スライスで扱う
