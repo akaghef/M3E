@@ -27,6 +27,7 @@ scripts/final/update-and-launch.sh --release v261214
 
 ## 既知の制限
 
+- `final/public/`（アプリのアイコンと数式表示の KaTeX）が抜けている。`beta/` から `final/` を作るときの古い除外リストが `public/` を除いていたため。数式は描画されず、アイコンも出ない。データには影響しない。
 - 確かめた OS は macOS だけ。Windows の起動・更新は未確認。
 - workspace を Neo4j に移す移行スクリプトは、独立判定器（`scripts/migration/judge_snapshot.py`、`judge_restore.py`）が snapshot format 3 に追いついていないため、正しい変換でも判定器で止まる。判定器を直すまで、移行は実行できない（実装ログ 2026-12-14）。
 - `workspaces/` を Syncthing などで他の端末と共有している場合、移した workspace への他の端末からの変更は届かなくなる。
