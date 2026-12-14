@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // Checks that run the agent icon gate (directly, or through the Vite build).
 const ICON_PYTHON_CHECKS = new Set(['build', 'agent-icon-tests', 'agent-icons']);
+const DOCUMENT_CHECKS = ['personal-path', 'windows-filenames', 'persistent-rule', 'delivery-policy', 'docs-index'];
 const args = process.argv.slice(2);
 // Git hooks export repository selectors; cwd alone cannot isolate child Git calls.
 // The record store tests run against a disposable Neo4j, never the instance with real data (port 7687).
@@ -48,10 +49,26 @@ const reportCommandFailure = (label, result) => {
   throw new Error(`${label} failed${result.status === null ? '' : ` (exit ${result.status})`}`);
 };
 
-function commitPreflight(revision) {
-  const resolved = command('git', ['rev-parse', '--verify', `${revision}^{commit}`], {cwd: root});
-  if (resolved.status !== 0) reportCommandFailure('Resolve commit', resolved);
-  const sha = resolved.stdout.trim();
+function isDocumentationUpdate(base, sha) {
+  // The remote's actual old tip covers the entire push, including merge commits.
+  if (!base || /^0+$/.test(base)) return false;
+  const ancestor = command('git', ['merge-base', '--is-ancestor', base, sha], {cwd: root});
+  if (ancestor.status !== 0) return false;
+
+  const diff = command('git', ['diff', '--raw', '-z', '--no-renames', '--no-ext-diff', base, sha, '--'], {cwd: root});
+  if (diff.status !== 0 || !diff.stdout) return false;
+  const entries = diff.stdout.split('\0');
+  entries.pop(); // Git terminates every path with NUL.
+  for (let index = 0; index < entries.length; index += 2) {
+    const [metadata, path] = [entries[index], entries[index + 1]];
+    if (!/^:(000000|100644) (000000|100644) [\da-f]+ [\da-f]+ [ADM]$/.test(metadata)) return false;
+    if (path === 'README.md') continue;
+    if (!/^(?:docs|\.kiro)\/.+\.md$/.test(path) || path.startsWith('docs/semantic/')) return false;
+  }
+  return true;
+}
+
+function productDependencies(sha) {
   const sourceLock = command('git', ['hash-object', 'beta/package-lock.json'], {cwd: root});
   if (sourceLock.status !== 0) reportCommandFailure('Read source lockfile', sourceLock);
   const commitLock = command('git', ['rev-parse', `${sha}:beta/package-lock.json`], {cwd: root});
@@ -63,6 +80,15 @@ function commitPreflight(revision) {
   if (!fs.statSync(sourceModules, {throwIfNoEntry: false})?.isDirectory()) {
     throw new Error('beta/node_modules is missing in the push source checkout. Run npm --prefix beta ci, then retry.');
   }
+  return sourceModules;
+}
+
+function commitPreflight(revision, base) {
+  const resolved = command('git', ['rev-parse', '--verify', `${revision}^{commit}`], {cwd: root});
+  if (resolved.status !== 0) reportCommandFailure('Resolve commit', resolved);
+  const sha = resolved.stdout.trim();
+  const docsOnly = isDocumentationUpdate(base, sha);
+  const sourceModules = docsOnly ? null : productDependencies(sha);
 
   const temporaryRoot = fs.mkdtempSync(join(os.tmpdir(), 'm3e-preflight-'));
   const worktree = join(temporaryRoot, 'worktree');
@@ -75,14 +101,17 @@ function commitPreflight(revision) {
   try {
     const add = command('git', ['worktree', 'add', '--detach', worktree, sha], {cwd: root, stdio: 'inherit'});
     if (add.status !== 0) reportCommandFailure('Create commit worktree', add);
-    const modulesTarget = join(worktree, 'beta/node_modules');
-    if (process.platform === 'darwin') {
-      const clone = command('/bin/cp', ['-cR', sourceModules, modulesTarget], {cwd: root, stdio: 'inherit'});
-      if (clone.status !== 0) reportCommandFailure('Clone beta/node_modules', clone);
-    } else {
-      fs.cpSync(sourceModules, modulesTarget, {recursive: true, dereference: true});
+    if (sourceModules) {
+      const modulesTarget = join(worktree, 'beta/node_modules');
+      if (process.platform === 'darwin') {
+        const clone = command('/bin/cp', ['-cR', sourceModules, modulesTarget], {cwd: root, stdio: 'inherit'});
+        if (clone.status !== 0) reportCommandFailure('Clone beta/node_modules', clone);
+      } else {
+        fs.cpSync(sourceModules, modulesTarget, {recursive: true, dereference: true});
+      }
     }
-    result = command(process.execPath, [join(worktree, 'scripts/ops/preflight.mjs')], {cwd: worktree, stdio: 'inherit'});
+    const options = docsOnly ? ['--docs'] : [];
+    result = command(process.execPath, [join(worktree, 'scripts/ops/preflight.mjs'), ...options], {cwd: worktree, stdio: 'inherit'});
   } catch (error) {
     cleanupError = error;
   } finally {
@@ -111,18 +140,21 @@ function commitPreflight(revision) {
 
 const commitMode = args[0] === '--commit';
 if (commitMode) {
-  if (args.length !== 2 || !args[1]) {
-    console.error('Usage: preflight.sh --commit <sha>'); process.exitCode = 1;
+  const hasBase = args.length === 4 && args[2] === '--base' && /^[\da-f]{40}(?:[\da-f]{24})?$/.test(args[3]);
+  if (!args[1] || (args.length !== 2 && !hasBase)) {
+    console.error('Usage: preflight.sh --commit <sha> [--base <remote-sha>]'); process.exitCode = 1;
   } else {
-    try { commitPreflight(args[1]); }
+    try { commitPreflight(args[1], args[3]); }
     catch (error) { console.error(`FAIL commit preflight: ${error.message}`); process.exitCode = 1; }
   }
 } else {
   const checks = JSON.parse(fs.readFileSync(new URL('ci-checks.json', import.meta.url)));
-  if (args.length && (args.length !== 2 || args[0] !== '--check' || !checks[args[1]])) {
-    console.error('Usage: preflight.sh [--check <name>]'); process.exitCode = 1;
+  const docsMode = args.length === 1 && args[0] === '--docs';
+  if (docsMode) checks['docs-index'] = ['.', 'node scripts/ops/check-docs-index.mjs --check'];
+  if (args.length && !docsMode && (args.length !== 2 || args[0] !== '--check' || !checks[args[1]])) {
+    console.error('Usage: preflight.sh [--docs | --check <name>]'); process.exitCode = 1;
   } else {
-    const selected = args.length ? [args[1]] : Object.keys(checks);
+    const selected = docsMode ? DOCUMENT_CHECKS : args.length ? [args[1]] : Object.keys(checks);
     let iconPythonError = '';
     // Same Python choice as the Beta build: M3E_AGENT_ICON_PYTHON, else the first python3 on PATH that imports PIL.
     if (process.platform !== 'win32' && selected.some(name => ICON_PYTHON_CHECKS.has(name))) {
