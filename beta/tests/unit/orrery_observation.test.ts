@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { normalizeCodexAppSnapshot as normalize, mergeOrrerySnapshots, markOrrerySourceUnavailable } from '../../src/shared/orrery_observation';
+import { normalizeCodexAppSnapshot as normalize, mergeOrrerySnapshots, markOrrerySourceUnavailable, formatOrreryDisplayTime, orreryMessageText } from '../../src/shared/orrery_observation';
 export const time = '2026-09-22T00:00:00Z';
 export const source = { id: 'src', hostId: 'host' };
 export function payload(state = 'thinking') { return { schema_version: 1, generated_at: time, runtimes: ['a','b'].map(id => ({ external_id:id, session_id:id, agent_name:'same', program:'codex', state, last_seen_at:time, capabilities:[] })) }; }
@@ -34,4 +34,14 @@ it('reconciles portable disappearance and source loss without inferring completi
  const b=reconcileOrrerySnapshot(next,a);expect(b.actors).toHaveLength(2);expect(b.actors[0].observationState).toBe('unobservable');
  const missing=reconcileOrrerySnapshot(emptyOrrerySnapshot(),a);expect(missing.sources[0].state).toBe('unobservable');expect(missing.actors).toHaveLength(2);
  const old={...a,sources:a.sources.map(s=>({...s,observedAt:'2026-09-21T00:00:00Z'}))};expect(()=>reconcileOrrerySnapshot(old,a)).toThrow('stale_snapshot');
+});
+it('drops a leading routing header and leaves a body without one unchanged', () => {
+  expect(orreryMessageText("[to win:exchange/beta from mac]\nfirst")).toBe("first");
+  expect(orreryMessageText("fields only")).toBe("fields only");
+  expect(orreryMessageText("[to mac:exchange/alpha from win]")).toBe("");
+});
+it('formats a time in a fixed zone, with the date only on another day', () => {
+  const clock = { now: new Date("2026-12-18T03:00:00.000Z"), timeZone: "Asia/Tokyo" };
+  expect(formatOrreryDisplayTime("2026-12-18T00:00:00.000Z", clock)).toBe("09:00:00.000");
+  expect(formatOrreryDisplayTime("2026-12-17T14:30:09.250Z", clock)).toBe("2026-12-17 23:30:09.250");
 });

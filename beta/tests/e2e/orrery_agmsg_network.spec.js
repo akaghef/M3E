@@ -5,6 +5,11 @@ const net = require("node:net");
 const { spawn } = require("node:child_process");
 const { test, expect } = require("@playwright/test");
 const { writeFakeAgmsg } = require("../helpers/fake_agmsg.cjs");
+const { formatOrreryDisplayTime } = require("../../dist/shared/orrery_observation");
+
+test.use({ timezoneId: "Asia/Tokyo" });
+const displayClock = { timeZone: "Asia/Tokyo" };
+const shown = (iso) => formatOrreryDisplayTime(iso, displayClock);
 
 const beta = path.join(__dirname, "../..");
 const worktree = path.join(beta, "..");
@@ -119,7 +124,10 @@ test("connector snapshot reaches NETWORK with one boundary per device and a hand
       ...(await page.locator(".graph-link-label").allInnerTexts()),
       await page.locator("#orrery-network-detail").innerText(),
     ].join("\n");
-    for (const raw of RAW_IDS) expect(await visible(), raw).not.toContain(raw);
+    const board = await visible();
+    for (const raw of RAW_IDS) expect(board, raw).not.toContain(raw);
+    expect(board).not.toContain("[to ");
+    expect(board).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     fs.mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: path.join(shots, "three-device-overview.png") });
     const relation = runtime.relations.find((item) => item.evidenceIds.length === 2);
@@ -127,24 +135,30 @@ test("connector snapshot reaches NETWORK with one boundary per device and a hand
     const label = page.locator(`#canvas .graph-link-label[data-link-id="${linkId}"]`);
     await expect(label).toContainText("3.0s");
     await expect(label).toContainText("2 messages");
+    await expect(label).toContainText(shown("2026-12-18T00:00:02.000Z"));
     const link = page.locator(`#canvas .graph-link-hit[data-link-id="${linkId}"]`);
     await expect(link).toHaveCount(1);
     await link.dispatchEvent("pointerdown", { pointerId: 21, button: 1 });
     const detail = page.locator("#orrery-network-detail");
-    await expect(detail).toContainText("sent 2026-12-18T00:00:00.000Z");
+    await expect(detail).toContainText(`sent ${shown("2026-12-18T00:00:00.000Z")}`);
     await expect(detail).toContainText("hand-off 5.0s");
     await expect(detail).toContainText("hand-off 3.0s");
+    await expect(detail).toContainText("first");
+    await expect(detail).toContainText("second");
+    await expect(detail).not.toContainText("[to ");
     const text = await detail.innerText();
-    expect(text.indexOf("sent 2026-12-18T00:00:00.000Z")).toBeLessThan(text.indexOf("sent 2026-12-18T00:00:02.000Z"));
+    expect(text.indexOf(`sent ${shown("2026-12-18T00:00:00.000Z")}`)).toBeLessThan(text.indexOf(`sent ${shown("2026-12-18T00:00:02.000Z")}`));
     expect(text.indexOf("hand-off 5.0s")).toBeLessThan(text.indexOf("hand-off 3.0s"));
     expect(text).not.toContain("arrived");
+    expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     for (const raw of RAW_IDS) expect(text, raw).not.toContain(raw);
     await page.screenshot({ path: path.join(shots, "three-device-relation.png") });
     const readRelation = runtime.relations.find((item) => item.evidenceIds.includes("agmsg:exchange:m4"));
     const readLink = page.locator(`#canvas .graph-link-hit[data-link-id="${`orrery-relation:${encodeURIComponent(readRelation.id)}`}"]`);
     await readLink.dispatchEvent("pointerdown", { pointerId: 22, button: 1 });
-    await expect(detail).toContainText("arrived 2026-12-18T00:00:07.000Z");
-    await expect(detail).toContainText("read 2026-12-18T00:00:08.000Z");
+    await expect(detail).toContainText(`arrived ${shown("2026-12-18T00:00:07.000Z")}`);
+    await expect(detail).toContainText(`read ${shown("2026-12-18T00:00:08.000Z")}`);
+    expect(await detail.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     fs.appendFileSync(messagesPath, `${JSON.stringify({ id: "flow1", team: "exchange", from: "alpha", to: "beta", at: "2026-12-18T00:00:20.000Z", body: "[to win:exchange/beta from mac]\nflow", type: "message_sent" })}\n`);
     fs.writeFileSync(path.join(storeDir, "wake"), "1");
     await expect(page.locator(".orrery-flow-mark")).toHaveCount(1, { timeout: 15_000 });

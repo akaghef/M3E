@@ -270,28 +270,84 @@ export function formatOrreryHandoff(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** Edge label: how many messages the relation carries, the latest sentAt, and the latest hand-off. No raw identifiers. */
-export function formatOrreryRelationEdgeLabel(snapshot: OrrerySnapshot, relation: OrreryRelation): string {
+/** Clock for displayed times. Defaults are the viewer's local zone and the current instant. */
+export interface OrreryDisplayClock {
+  now?: Date;
+  timeZone?: string;
+}
+
+const ROUTE_HEADER = /^\[to [A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+ from [A-Za-z0-9_.-]+\][ \t]*(?:\r?\n)?/;
+
+/** Message text for display. Drops a leading routing header line. The stored body is not modified. */
+export function orreryMessageText(body: string): string {
+  return body.replace(ROUTE_HEADER, "");
+}
+
+function displayZone(clock?: OrreryDisplayClock): string {
+  return clock?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function zonedClock(instant: Date, timeZone: string): { day: string; clock: string } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instant);
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
+  const hour = value("hour") === "24" ? "00" : value("hour");
+  return {
+    day: `${value("year")}-${value("month")}-${value("day")}`,
+    clock: `${hour}:${value("minute")}:${value("second")}.${String(instant.getMilliseconds()).padStart(3, "0")}`,
+  };
+}
+
+/** Local `HH:MM:SS.mmm`. The calendar date is prefixed only when it is not today in that zone. */
+export function formatOrreryDisplayTime(iso: string, clock?: OrreryDisplayClock): string {
+  const instant = new Date(iso);
+  if (!Number.isFinite(instant.getTime())) return "";
+  const timeZone = displayZone(clock);
+  const shown = zonedClock(instant, timeZone);
+  const today = zonedClock(clock?.now ?? new Date(), timeZone);
+  return shown.day === today.day ? shown.clock : `${shown.day} ${shown.clock}`;
+}
+
+function displayStamp(iso: string | undefined, clock?: OrreryDisplayClock): string {
+  return iso ? formatOrreryDisplayTime(iso, clock) : "";
+}
+
+/** Edge label: how many messages the relation carries, the latest sent time, and the latest hand-off. No raw identifiers. */
+export function formatOrreryRelationEdgeLabel(snapshot: OrrerySnapshot, relation: OrreryRelation, clock?: OrreryDisplayClock): string {
   const rows = orreryRelationEvidenceInTimeOrder(snapshot, relation);
   const latest = rows[rows.length - 1];
   const handoff = [...rows].reverse().find((row) => row.handoffMs !== undefined);
   const parts = [`${rows.length} ${rows.length === 1 ? "message" : "messages"}`];
-  if (latest) parts.push(`latest ${latest.evidence.sentAt}`);
+  const latestAt = latest ? displayStamp(latest.evidence.sentAt, clock) : "";
+  if (latestAt) parts.push(`latest ${latestAt}`);
   if (handoff?.handoffMs !== undefined) parts.push(formatOrreryHandoff(handoff.handoffMs));
   return parts.join(" · ");
 }
 
 /** Evidence section of a relation detail. Times that the record does not state are omitted. Names, devices, times, and message text only. */
-export function formatOrreryRelationEvidence(snapshot: OrrerySnapshot, relation: OrreryRelation): string {
+export function formatOrreryRelationEvidence(snapshot: OrrerySnapshot, relation: OrreryRelation, clock?: OrreryDisplayClock): string {
   const rows = orreryRelationEvidenceInTimeOrder(snapshot, relation);
   if (!rows.length) return "No transport evidence is available.";
   return rows.map(({ evidence, handoffMs }) => {
-    const lines = [`sent ${evidence.sentAt}`];
-    if (evidence.arrivedAt) lines.push(`arrived ${evidence.arrivedAt}`);
-    if (evidence.readAt) lines.push(`read ${evidence.readAt}`);
+    const lines: string[] = [];
+    const sent = displayStamp(evidence.sentAt, clock);
+    const arrived = displayStamp(evidence.arrivedAt, clock);
+    const read = displayStamp(evidence.readAt, clock);
+    if (sent) lines.push(`sent ${sent}`);
+    if (arrived) lines.push(`arrived ${arrived}`);
+    if (read) lines.push(`read ${read}`);
     if (handoffMs !== undefined) lines.push(`hand-off ${formatOrreryHandoff(handoffMs)}`);
     if (evidence.subject) lines.push(evidence.subject);
-    if (evidence.body) lines.push(evidence.body);
+    const text = evidence.body ? orreryMessageText(evidence.body) : "";
+    if (text) lines.push(text);
     return lines.join("\n");
   }).join("\n\n");
 }

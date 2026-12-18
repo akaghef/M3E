@@ -121,3 +121,6 @@ snapshot の更新で新しい message evidence が入ったとき、その rela
 色は正常の青である。
 
 カード、edge のラベル、detail の既定の文には、message id、session id、hash を出さない。出すのは名前、装置、時刻、message の本文である。
+
+本文の先頭行が `[to <device>:<team>/<agent> from <device>]` であるときは、その行を除いた本文だけを detail、tooltip、label に出す。evidence に保存した body は変えない。
+時刻は viewer のローカルタイムゾーンで `HH:MM:SS.mmm` と出す。その日付が今日でないときだけ、前に `YYYY-MM-DD` を付ける。既定の画面に ISO の時刻文字列は出さない。

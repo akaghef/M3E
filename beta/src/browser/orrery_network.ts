@@ -1,7 +1,7 @@
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
-import { formatOrreryRelationEvidence, validateOrrerySnapshot } from "../shared/orrery_observation";
+import { formatOrreryDisplayTime, formatOrreryRelationEvidence, orreryMessageText, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrrerySnapshot, OrreryTransportEvidence } from "../shared/orrery_seam_interface";
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
@@ -298,9 +298,10 @@ export class OrreryNetwork {
   drawCard(id: string, position: LayoutNodePosition): string | null {
     const actor = this.projection?.actorByNodeId[id];
     if (!actor) return null;
+    const message = orreryMessageText(actor.message ?? "");
     const output = renderAgentCard({ card: {
       id, agentKind: actor.kind, icon: "", realm: actor.provenance.hostId, name: actor.name,
-      title: actor.title ?? "", message: actor.message ?? "", model: actor.model ?? actor.backend,
+      title: actor.title ?? "", message, model: actor.model ?? actor.backend,
       lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
       lastActiveAt: actor.lastActiveAt, attention: Boolean(this.snapshot?.attention.some(a => a.actorId === actor.id && a.state === "open")), actorCount: 1,
     }, width: position.w, lod: "near", displayAt: this.snapshot!.generatedAt });
@@ -309,7 +310,7 @@ export class OrreryNetwork {
     // Boundary and flow stay siblings of the card. A child rect would enlarge the
     // card's hit box, so a drag aimed at the card would miss it.
     const chrome = this.deviceBoundary(id, actor.provenance.hostId, position) + this.flowMarkup(id, originX, originY);
-    return `${chrome}<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${originX},${originY})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${actor.message ?? ""}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
+    return `${chrome}<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${originX},${originY})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${message}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
   }
 
   private pointer(event: Event): void {
@@ -441,7 +442,8 @@ export class OrreryNetwork {
     const relation = this.projection?.relationByLinkId[this.selected ?? ""];
     if (actor) {
       const attention = this.snapshot?.attention.filter(a => a.actorId === actor.id && a.state === "open") ?? [];
-      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, actor.message, `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, `Observed: ${actor.provenance.observedAt}`, ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
+      const observed = formatOrreryDisplayTime(actor.provenance.observedAt);
+      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, orreryMessageText(actor.message ?? ""), `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, observed ? `Observed: ${observed}` : "", ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
     } else if (relation && this.snapshot) {
       const evidence = formatOrreryRelationEvidence(this.snapshot, relation);
       this.detail.textContent = [`Relation: ${relation.type}`, evidence, evidence === "No transport evidence is available." ? "" : "Delivery evidence is not verified completion."].filter(Boolean).join("\n\n");
