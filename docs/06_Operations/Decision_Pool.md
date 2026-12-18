@@ -5,6 +5,53 @@
 
 ---
 
+## 2026-12-19-001
+
+- Date: 2026-12-19
+- Topic: 画面全体を SVG で組む処理を今なくす。node type は node 単位の処理、全体の配置と合成は WebGL
+- Status: accepted
+- Decision:
+  - **画面全体を SVG の scene として組み、それを WebGL に写す処理を今なくす。** 2026-11-22 に止めた描画トラックを再開する。2026-12-18-001 の Open は下のとおり決める。
+  - **役割の分担。** node type（[Database_Spec.md](../03_Spec/Database_Spec.md) §10）は node 1 個の処理（measure と draw）だけを持つ。全体の配置は layout、配置した node・edge・選択などの合成と表示は WebGL が持つ。
+  - **node type の draw の出力は、描画に依らない描画命令（`PaintCommand`）にする。** SVG 文字列や DOM を返さない。
+  - **画面の描画は WebGL だけにする。** SVG は書き出し専用とし、描画命令から作る。
+  - **当たり判定は、layout が返す形から計算する。** DOM・SVG 要素に問い合わせない。
+  - **部品の描き方は、中身で分ける。**
+    - 文字・四角・画像（アイコン）は、描画命令を直接作る。
+    - 数式は MathJax の path 出力を描画命令の `path` にする。KaTeX の HTML は使わない。
+    - `meeting-card` は、用意した部品の組み合わせ（§10.6）に置き換え、HTML を使わない。
+    - 部品で表せない HTML は、部品 1 個ずつ画像にして使い回す（SVG の `foreignObject` を画像化の材料として使うのはこの場合だけ）。ページに差し込む SVG の scene は作らない。
+  - **画像にした部品は、数式・部品の中身と倍率の段階の組ごとに 1 回だけ作り、使い回す。** パンでは作り直さない。倍率の段階が変わったときと中身が変わったときだけ作り直す。
+  - **`agent-icon` を node type として足す。** データは §10 の拡張（`m3e:nodeType:agent-icon@1`、欄 `avatar` など）とし、描画は登録した measure / draw の pure function で行う。中核の `NodeType` の値にはしない。`meeting-card` の追加経路をまねない。
+  - **近傍の強調（選んだ node につながる edge と node の強調）は on/off の 2 値。** 強調は共通の描画の側が持ち、node type は触れない（§10.6）。
+- Open（agent の推奨を併記）:
+  - WebGL が使えない環境の扱い。推奨: SVG に戻さず、同じタイル（2D canvas で描いたもの）を 2D canvas で並べて表示する。描画の実装は一つのまま。
+  - HTML を画像にした canvas を WebGL に渡せるか（ブラウザが外部の内容を含むものとして扱わないか）。M3E を動かすブラウザで最初に確かめる。
+  - Circular を Disperse の subtype にするか、配置戦略にするか。推奨: subtype。
+  - 近傍の強調の on/off を置く場所。推奨: Surface View の option として保存する。
+- Supersedes: [.kiro/specs/node-draw-seam](../../.kiro/specs/node-draw-seam/requirements.md) の「node を SVG/DOM fragment に描く」出力。[Incremental_Viewer_Updates.md](../03_Spec/Incremental_Viewer_Updates.md) の「WebGL 非対応時にも SVG 側の更新を維持する」。
+- Why: 画面全体の SVG の scene を組む処理と WebGL へ写す処理が二度手間で、647 node の scope でそれぞれ約 170〜250 ms と約 135 ms かかる。描画機能ごとに SVG と WebGL の二つの実装が要る。node type を用意したのは、node 単位の処理を差し込めるようにし、全体の配置と表示を WebGL に任せるためである。
+- Source: 2026-12-19 akaghef「FO1　ずーーっと俺無駄って言ってるのに改善されないよなー。今潰すぞ(決定)」「nodeTypeを用意したのは、ノード単位で処理し、全体配置などはwebGLに任せるためだ」「色々意見に同意する」。2026-12-18 akaghef「`agent-icon`ノードとしてデータ構造および描画ロジックを追加する」「on/off　でいいよ」。
+- Promoted: [Render_Pipeline.md](../03_Spec/Render_Pipeline.md)、[Database_Spec.md](../03_Spec/Database_Spec.md) §10.6
+
+## 2026-12-18-001
+
+- Date: 2026-12-18（方針は 2026-08-26 に表明済み。記録が漏れていた）
+- Topic: 描画の本筋は WebGL。SVG を元にして WebGL に写す作りをやめる
+- Status: accepted（方針）。Open は 2026-12-19-001 で決めた
+- Decision:
+  - **WebGL を描画の本筋にする。代替経路ではない。** 新しい描画機能は WebGL の経路で作り、SVG 経路に先に作って写すことをしない。
+  - 今の作り（SVG の scene を組んでから `buildWebGLRenderSnapshot` で WebGL に写す projection。2026-08-23-002 の「既存の自前 WebGL projection を使う」）は移行の途中の形であり、目標ではない。
+  - [ideas/40_data/performance_scale/02_rendering_strategies.md](../ideas/40_data/performance_scale/02_rendering_strategies.md) §15 の「長期は Canvas+SVG 併用が本命、WebGL は不採用でも構わない」は、この決定で置き換える。
+- Why: SVG の scene を組む処理と WebGL へ写す処理が二度手間で、647 node の scope ではそれぞれ約 170〜250 ms と約 135 ms の long task になり、scope の出入りの fps を落としている（[render-track-pause-note.md](../../.kiro/specs/node-draw-seam/render-track-pause-note.md)）。描画機能ごとに SVG と WebGL の二つの実装が要り、片方だけ直る食い違いも生む。
+- Open（agent の推奨を併記。決まったら Decision に移す）:
+  - SVG の扱い。推奨: 画面の描画は WebGL のみ。SVG は書き出し専用。WebGL が使えない環境の予備として残すと、二つの描画の保守が続く。
+  - node type の draw（[Database_Spec.md](../03_Spec/Database_Spec.md) §10.6）の出力。推奨: SVG 文字列ではなく、描画に依らない描画命令（今の `PaintCommand` / `PaintScene`）にする。WebGL と SVG の書き出しはそこから作る。
+  - 当たり判定。推奨: DOM ではなく layout の形から計算する。
+  - HTML を含む node（`meeting-card`、tabular、KaTeX の LaTeX）と agent カード・NETWORK は今 SVG の `foreignObject` に頼り、WebGL を外す理由になっている。DOM の重ね表示にするか、画像にして貼るかを決める。
+  - 2026-11-22 に止めた描画トラックを再開するか。止めた条件は「データ構造が固まるまで」で、§10 は 2026-11-19 に freeze v1 になった。
+- Source: 2026-08-26 akaghef「WebGLは描画の代替経路ではなく、本筋にしたい」。2026-08-24「昨日、WebGLに実装をかえることをした」、2026-09-15「描画ロジックをwebGL使って改善したはずなのに今の開発版はそれが反映されてない」、2026-12-18「SVGが重いからwebGLにしようかな、と思ってたんだけど、なんでずっとその意図がないのか？」。2026-08-26 の表明が Decision_Pool に入らなかったため、その後の作業は 2026-08-23-002 の projection を前提にし続けた。
+
 ## 2026-11-28-001
 
 - Date: 2026-11-28
