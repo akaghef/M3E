@@ -7,11 +7,7 @@ on:
       - 'beta/src/shared/pet_sprite.ts'
       - 'scripts/ops/*agent-node-icons.py'
       - '.github/workflows/agent-node-icons.yml'
-  push:
-    branches: [dev-beta]
-    paths:
-      - 'beta/src/labs/node/**'
-      - 'scripts/ops/*agent-node-icons.py'
+  # dev-beta pushes are checked by the local pre-push preflight only (2026-12-18, akaghef); pull requests still run this check.
 jobs:
   validate:
     runs-on: ubuntu-latest

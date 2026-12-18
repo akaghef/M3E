@@ -1,5 +1,9 @@
 name: Personal Path Check
-on: [push, pull_request]
+on:
+  # dev-beta pushes are checked by the local pre-push preflight only (2026-12-18, akaghef); push CI runs on main.
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   personal-path-check:
     runs-on: ubuntu-latest

@@ -215,3 +215,34 @@ test('dev-beta push checks Markdown edits without product dependencies and keeps
   assert.equal(git(fixture.bare,['rev-parse','refs/heads/dev-beta']),revised);
   assert.equal(fixture.worktrees(),1,'all preflight worktrees are cleaned up');
 });
+
+test('dev-beta push runs only the checks of the changed areas, and the full preflight for a file outside every area', t=>{
+  const fixture=commitPreflightFixture(t);
+  const checks={...JSON.parse(fixture.files['scripts/ops/ci-checks.json']),'area-a':['.','echo AREA_A_RAN'],'area-b':['.','echo AREA_B_RAN']};
+  const areaFiles={
+    'scripts/ops/ci-checks.json':JSON.stringify(checks),
+    'scripts/ops/ci-areas.json':JSON.stringify({always:['personal-path'],areas:[
+      {name:'A',paths:['tools/a/**'],checks:['area-a']},
+      {name:'B',paths:['tools/b/**'],checks:['area-b']},
+    ]}),
+  };
+  const base=fixture.commitFiles(areaFiles);
+  git(fixture.repo,['push',fixture.bare,base+':refs/heads/seed']);
+  git(fixture.bare,['update-ref','refs/heads/dev-beta',base]);
+  fs.renameSync(path.join(fixture.repo,'beta/node_modules'),path.join(fixture.dir,'saved-node-modules'));
+
+  const inA=fixture.commitFiles({...areaFiles,'tools/a/x.txt':'changed\n'},base);
+  const area=fixture.push(inA);
+  assert.equal(area.status,0,area.stdout+area.stderr);
+  assert.match(area.stdout,/AREA_A_RAN/);
+  assert.match(area.stdout,/\[preflight\] personal-path/);
+  assert.doesNotMatch(area.stdout,/AREA_B_RAN|copied-dependencies/);
+
+  const outside=fixture.commitFiles({...areaFiles,'tools/a/x.txt':'changed\n','elsewhere.txt':'no area\n'},inA);
+  const full=fixture.push(outside);
+  assert.notEqual(full.status,0);
+  assert.match(full.stdout,/full run: changed files outside every area: elsewhere\.txt/);
+  assert.match(full.stderr,/beta\/node_modules is missing/);
+  assert.equal(git(fixture.bare,['rev-parse','refs/heads/dev-beta']),inA);
+  assert.equal(fixture.worktrees(),1,'all preflight worktrees are cleaned up');
+});
