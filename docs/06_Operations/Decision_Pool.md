@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-18-002
+
+- Date: 2026-12-18
+- Topic: money node type と Σ（集計値）を Final に入れ、Swingby のチーム workspace で使う
+- Status: accepted
+- Decision:
+  - money を Final に実装し、Swingby として使えるようにする。実装は Grok（fast）に任せる。
+  - 描画は今回に限り、meeting-card と同じ SVG の `foreignObject` で出す。2026-12-18-001 への例外であり負債として扱う。2026-12-18-001 の Open（draw の出力、当たり判定、HTML を含む node）が決まったら WebGL に移す（2026-12-18 akaghef「OF1で、今回は例外として出して」）。
+  - 公開の範囲は dev-beta の全体（origin/main より先の 17 件を含む）。money だけを切り出さない（2026-12-18 akaghef「取り込む」。OG1 money だけ／OG2 dev-beta 全部 の問いへの答え）。
+  - 中身は branch `codex/money-node-mock` の試作に従う。money は拡張 `m3e:nodeType:money`（Database_Spec 10.9【提案】）、合計は Σ 値（9.1【提案】。正本に保存しない）。
+- Open（agent の推奨を併記）:
+  - 9 節・9.1 を【決定】にするか（あかげふの判断）。
+- Source: 2026-12-18 akaghef「finalでswingbyとして使えるように実装して。 grok fastで」
+
 ## 2026-11-28-001
 
 - Date: 2026-11-28

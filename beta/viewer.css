@@ -4822,6 +4822,45 @@
 .meeting-card strong { -webkit-line-clamp: 2; font-size: 16px; line-height: 1.35; }
 .meeting-card p { -webkit-line-clamp: 3; margin: 0; color: #52627a; }
 .meeting-card footer { margin-top: auto; padding-top: 4px; border-top: 1px solid #e4e9ef; color: #5b6a82; font-size: 11px; }
+.money-card {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 10px 4px 10px;
+  border: 1px solid #cfd8e3;
+  border-left: 4px solid #c2564b;
+  border-radius: 8px;
+  background: white;
+  color: #172340;
+  font: 12px/1.3 system-ui, sans-serif;
+}
+.money-card[data-flow="入金"] { border-left-color: #2f8a5b; }
+.money-card[data-money-kind="区分"] { background: #f6f8fb; border-style: dashed; border-left-style: solid; }
+.money-card[data-money-kind="集計"] { background: #fbf8f1; }
+.money-row { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
+.money-pill { flex: none; border-radius: 4px; padding: 0 5px; background: #eff1f5; color: #546378; font-weight: 650; font-size: 10.5px; }
+.money-pill.money-kind[data-value="区分"] { background: #e9edf3; color: #46566e; }
+.money-pill.money-kind[data-value="集計"] { background: #f6ecd7; color: #8a5a12; }
+.money-pill.money-kind[data-value="明細"] { background: #e8f0fb; color: #2f5d98; }
+.money-pill.money-status[data-value="確定"] { background: #e6f4ec; color: #1f7148; }
+.money-pill.money-status[data-value="見込み"] { background: #eef3fb; color: #3d6799; }
+.money-pill.money-status[data-value="試算"] { background: #fff3df; color: #925d19; }
+.money-pill.money-status[data-value="不明"] { background: #fff0ed; color: #a34e40; }
+.money-card strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.money-wallet { flex: none; color: #67758a; font-weight: 600; }
+.money-amount { flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: #20304d; }
+.money-stated { flex: none; font-size: 11px; color: #5b6a82; }
+.money-stated[data-gap="over"], .money-stated[data-gap="under"] { color: #b2412f; font-weight: 650; }
+.money-stated[data-gap="match"] { color: #1f7148; }
+.money-footer { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; color: #7a879b; font-size: 10.5px; }
+.node-hit.money-card-hit.selected, .node-hit.money-card-hit.primary-selected {
+  stroke: #5473c4;
+  stroke-width: 2;
+}
 .node-hit.meeting-card-hit.selected, .node-hit.meeting-card-hit.primary-selected {
   stroke: #5473c4;
   stroke-width: 2;

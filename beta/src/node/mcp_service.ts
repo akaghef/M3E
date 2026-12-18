@@ -24,6 +24,9 @@ import { readMcpCypher } from "./mcp_cypher_read";
 import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
 import { EDGE_LABEL_ATTRIBUTE } from "../shared/record_model/to_snapshot";
 import { MINDMAP_PROPERTIES, type MindmapProperty } from "./mindmap_output";
+import { extensionsListError } from "../shared/record_model/extensions";
+import { SigmaContext, evaluateDerived, type SigmaTypeDef } from "../shared/derived_values";
+import { BUILTIN_SIGMA_TYPES } from "../shared/money_card";
 import { selectLaneSurface } from "../shared/lane_view";
 import { MCP_SURFACE_VIEWS, surfaceLayoutForKind } from "../shared/surface_layout";
 import { MAX_EXPORT_BYTES, McpExports } from "./mcp_exports";
@@ -173,6 +176,18 @@ function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null 
 }
 const LINK_DIRECTIONS = ["none", "forward", "backward", "both"];
 const CONTENT_FIELDS = ["text", "attributes", "certainty", "style", "edge_label"];
+
+/** Σ values (Database_Spec 9.1) are read-only: computed from the state, never written. */
+function sigmaContextOf(state: AppState): SigmaContext {
+  const workspace = (state.extensionDefs ?? []) as unknown as SigmaTypeDef[];
+  const known = new Set(workspace.map((def) => `${def.name}@${def.version}`));
+  return new SigmaContext([...workspace, ...BUILTIN_SIGMA_TYPES.filter((def) => !known.has(`${def.name}@${def.version}`))]);
+}
+
+function derivedOf(state: AppState, id: string): { derived?: ReturnType<typeof evaluateDerived> } {
+  const derived = evaluateDerived(state, sigmaContextOf(state), id);
+  return Object.keys(derived).length ? { derived } : {};
+}
 function refFor(mapId: string, state: AppState, nodeId: string, kind?: Ref["kind"], withAncestors = true): Ref {
   const node = state.nodes[nodeId];
   if (!node) fail("TARGET_NOT_FOUND", "The requested node no longer exists.");
@@ -905,6 +920,8 @@ export class M3eMcpService {
             case "details": case "note": case "link": value = node[property] ?? ""; break;
             case "collapsed": value = node.collapsed ?? false; break;
             case "attributes": value = node.attributes ?? {}; break;
+            case "extensions": value = node.extensions; break;
+            case "derived": { const derived = evaluateDerived(state, sigmaContextOf(state), id); value = Object.keys(derived).length ? derived : undefined; break; }
           }
           if (value !== undefined) fields[property] = value;
         }
@@ -927,6 +944,8 @@ export class M3eMcpService {
           JSON.stringify(node.attributes ?? {}) !== JSON.stringify(attributes),
         children: children.slice(0, 100).map((child) => readRef(child)?.uri), child_count: children.length,
         ...(node.targetNodeId ? { target_uri: `${mapUri(ref.mapId)}/nodes/${encodeURIComponent(node.targetNodeId)}`, alias_access: node.access ?? "read", is_broken: Boolean(node.isBroken) } : {}),
+        ...(node.extensions?.length ? { extensions: node.extensions } : {}),
+        ...derivedOf(state, id),
       };
     }, !detailed);
     const links = Object.values(state.links ?? {}).filter((link) => (!detailed || stopAtCollapsed)
@@ -1146,6 +1165,11 @@ export class M3eMcpService {
             if (n.node_type !== "meeting-card" && n.node_type !== "text") fail("INVALID_STRUCTURE", "Unsupported imported node type.");
             if (sourceParent === null && n.node_type !== "text") fail("INVALID_STRUCTURE", "The import root becomes a scope.");
             node.nodeType = n.node_type;
+          }
+          if (n.extensions !== undefined) {
+            const problem = extensionsListError(n.extensions);
+            if (problem) fail("INVALID_STRUCTURE", problem);
+            node.extensions = (n.extensions as string[]).slice();
           }
           if (n.collapsed !== undefined) {
             if (typeof n.collapsed !== "boolean") fail("INVALID_STRUCTURE", "collapsed must be a boolean.");
