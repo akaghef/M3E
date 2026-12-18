@@ -1,0 +1,83 @@
+import type { DirectTheme } from "./paint_factory";
+import type { DirectSurface } from "./node_draw_registry";
+
+export interface DirectBox { x: number; y: number; w: number; h: number }
+
+export interface DirectNode {
+  id: string;
+  text: string;
+  body: string;
+  nodeType: string;
+  extensions: string[];
+  attributes: Record<string, string | undefined>;
+  labelLines: string[];
+  fontSize: number;
+  visual: DirectBox;
+  hit: DirectBox & { shape: "rect" | "circle" };
+  surface: DirectSurface;
+  isRoot: boolean;
+  selected: boolean;
+  primary: boolean;
+  relationEndpoint: boolean;
+  alias: "none" | "read" | "write" | "broken";
+  lock: "none" | "self" | "other";
+  dropTarget: boolean;
+  collapsedCount?: number;
+  theme: DirectTheme;
+}
+
+export interface DirectEdge {
+  id: string;
+  kind: "edge" | "graph-link";
+  d: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  color: string;
+  width: number;
+  label?: string;
+  labelX?: number;
+  labelY?: number;
+  direction?: "none" | "forward" | "backward" | "both";
+  dash?: number[];
+  opacity?: number;
+  selected?: boolean;
+}
+
+export interface DirectGroup {
+  id: string;
+  memberIds: string[];
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  selected?: boolean;
+}
+
+export interface DirectAnnotation {
+  id: string;
+  kind: "pen" | "text";
+  d?: string;
+  text?: string;
+  x?: number;
+  y?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  opacity?: number;
+  fill?: string;
+  fontSize?: number;
+}
+
+export interface DirectGuide { x1: number; y1: number; x2: number; y2: number }
+
+export interface DirectSceneRequest {
+  surface: DirectSurface;
+  nodes: DirectNode[];
+  edges: DirectEdge[];
+  groups: DirectGroup[];
+  annotations: DirectAnnotation[];
+  guide: DirectGuide | null;
+  theme: DirectTheme;
+  /** World size used when the layout has no nodes. */
+  width: number;
+  height: number;
+}

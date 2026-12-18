@@ -1,10 +1,13 @@
 import { logicalSvgRoot } from './svg_viewport';
 import RBush from "rbush";
 import { PaintSlots } from "./paint_slots";
+import { imageBitmap } from "./image_bitmaps";
 /**
  * Retained vector paint commands, rasterized only for the camera's working set.
- * SVG is the appearance authority, not a bitmap stretched over the whole map.
- * Paths keep their original Bezier commands; hit geometry is a separate concern.
+ * Tree and Disperse build these commands directly. Other surfaces still capture
+ * an SVG scene. Paths keep their original Bezier commands; hit geometry is separate.
+ * Image bitmaps live in a side cache: the command stores only the key, so a
+ * decode can repaint tiles without changing command identity.
  */
 export interface PaintBounds { x: number; y: number; width: number; height: number }
 export type PaintMatrix = [number, number, number, number, number, number];
@@ -28,11 +31,16 @@ export interface PaintCommand {
   editorBody?: boolean;
   sourceNodeId?: string;
   targetNodeId?: string;
-  kind: "path" | "text";
+  kind: "path" | "text" | "image";
   path?: string;
   text?: string;
   x?: number; y?: number;
   font?: string; fontSize?: number; decoration?: string; letterSpacing?: string;
+  /** Cache key (sanitized URL). The bitmap is not part of the command. */
+  imageKey?: string;
+  clip?: "rect" | "circle";
+  imageW?: number;
+  imageH?: number;
 }
 export interface PaintScene { commands: PaintCommand[] }
 export interface TileCamera { x: number; y: number; zoom: number }
@@ -378,6 +386,25 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
 }
 
 function paint(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
+  if (command.kind === "image") {
+    const bitmap = imageBitmap(command.imageKey);
+    const imageW = command.imageW || 0;
+    const imageH = command.imageH || 0;
+    if (!bitmap || imageW <= 0 || imageH <= 0) return;
+    context.save();
+    context.transform(...command.matrix);
+    context.globalAlpha = command.style.opacity;
+    if (command.clip === "circle") {
+      const cx = (command.x || 0) + imageW / 2;
+      const cy = (command.y || 0) + imageH / 2;
+      context.beginPath();
+      context.arc(cx, cy, Math.min(imageW, imageH) / 2, 0, Math.PI * 2);
+      context.clip();
+    }
+    context.drawImage(bitmap, command.x || 0, command.y || 0, imageW, imageH);
+    context.restore();
+    return;
+  }
   const s = command.style;
   context.save();
   context.transform(...command.matrix);
@@ -503,6 +530,13 @@ export class WebGLSceneTiles {
     });
     this.invalidateBounds(dirty);
     return this.scene;
+  }
+  /** Drop tiles that show an image whose bitmap just arrived. The command JSON is unchanged. */
+  invalidateImage(imageKey: string): void {
+    const dirty = this.slots.commands
+      .filter((command) => command.kind === "image" && command.imageKey === imageKey)
+      .map((command) => command.bounds);
+    if (dirty.length) this.invalidateBounds(dirty);
   }
   private invalidateBounds(dirty: PaintBounds[]): void {
     this.tiles.forEach((tile,key) => {

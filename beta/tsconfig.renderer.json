@@ -26,6 +26,16 @@
     "src/browser/viewer_delta_alias.ts",
     "src/browser/viewer_delta_state.ts",
     "src/browser/viewer_delta_broadcast.ts",
-    "src/browser/scope_view_client.ts"
+    "src/browser/scope_view_client.ts",
+    "src/browser/direct_surface.ts",
+    "src/rendering/paint_factory.ts",
+    "src/rendering/node_draw_registry.ts",
+    "src/rendering/builtin_node_draw.ts",
+    "src/rendering/agent_icon.ts",
+    "src/rendering/image_bitmaps.ts",
+    "src/rendering/common_scene_paint.ts",
+    "src/rendering/direct_types.ts",
+    "src/rendering/direct_scene.ts",
+    "src/rendering/scene_hit.ts"
   ]
 }

@@ -521,6 +521,12 @@ export class WebGLRenderingProjection implements RenderingProjection {
     if (this.active) this.frame.invalidate();
   }
 
+  /** A decoded image is ready. Tiles that reference its key are painted again. */
+  repaintImage(imageKey: string): void {
+    this.sceneTiles?.invalidateImage(imageKey);
+    if (this.active) this.frame.invalidate();
+  }
+
   updateNodePaint(paint: PaintScene, ids: Set<string>): PaintScene | undefined {
     if (!this.snapshot || !this.sceneTiles) return;
     const scene = this.sceneTiles.updateNodePaint(paint, ids);
