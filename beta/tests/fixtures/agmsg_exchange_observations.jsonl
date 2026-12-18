@@ -1,0 +1,5 @@
+{"id":"m1","from_device":"mac","to_device":"win","arrived_at":"2026-12-18T00:00:00.500Z","read_at":"2026-12-18T00:00:00.800Z"}
+{"id":"m2","from_device":"mac","to_device":"win","arrived_at":"2026-12-18T00:00:03.000Z","read_at":"2026-12-18T00:00:04.000Z"}
+{"id":"m3","from_device":"win","to_device":"mac","arrived_at":"2026-12-18T00:00:05.400Z","read_at":null}
+{"id":"m4","from_device":"mini","to_device":"mac","arrived_at":"2026-12-18T00:00:07.000Z","read_at":"2026-12-18T00:00:08.000Z"}
+{"id":"01a28672-f022-7000-8000-000000000006","from_device":"win","to_device":"mini","arrived_at":"2026-12-18T00:00:09.400Z","read_at":"2026-12-18T00:00:09.500Z"}

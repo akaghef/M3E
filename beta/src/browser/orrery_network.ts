@@ -2,7 +2,7 @@ import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
 import { formatOrreryRelationEvidence, validateOrrerySnapshot } from "../shared/orrery_observation";
-import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
+import type { OrrerySnapshot, OrreryTransportEvidence } from "../shared/orrery_seam_interface";
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
 import type { ForceSimulation, ForceParameters } from "../shared/force_seam_interface";
@@ -38,6 +38,9 @@ export class OrreryNetwork {
   private pending: OrrerySnapshot | null = null;
   private transport = "disabled";
   private parameters: Partial<ForceParameters> = {};
+  private flowReady = false;
+  private flows: Array<{ linkId: string; t0: number }> = [];
+  private flowFrame = 0;
   private readonly toggle = document.createElement("button");
   private readonly panel = document.createElement("aside");
   private readonly status = document.createElement("span");
@@ -114,6 +117,11 @@ export class OrreryNetwork {
       [data-orrery-node-id] .agent-card-rule{stroke:#9aa9bc}
       [data-orrery-node-id] .agent-card-pet-placeholder{fill:#e8edf5;stroke:#9aa9bc}
       [data-orrery-node-id] .agent-card-semantic-dot{fill:#8297b3}
+      .orrery-device-boundary{--agent-normal:#3978d4;--agent-unset:#ffffff;pointer-events:none}
+      .orrery-device-boundary rect{fill:none;stroke:var(--agent-normal);stroke-width:1.6}
+      .orrery-device-boundary[data-orrery-semantic="unset"] rect{stroke:var(--agent-unset);filter:drop-shadow(0 0 .8px #687181)}
+      .orrery-device-boundary text{fill:#243044;font:600 13px system-ui}
+      .orrery-flow-mark{fill:var(--agent-normal,#3978d4);stroke:#245ca8;stroke-width:1;pointer-events:none}
     `;
     document.head.append(style);
     // Capture before legacy authoring listeners. The runtime owner never hands its IDs to them.
@@ -208,7 +216,8 @@ export class OrreryNetwork {
 
   private disconnect(): void {
     this.generation++; this.abort?.abort(); this.abort = null; this.pending = null;
-    this.stream?.close(); this.stream = null; this.stopFrame();
+    this.stream?.close(); this.stream = null; this.stopFrame(); this.stopFlow();
+    this.flowReady = false; this.flows = [];
     this.observationAvailable = false;
     this.host.observe?.(null);
     if (this.drag) this.endDrag();
@@ -222,11 +231,14 @@ export class OrreryNetwork {
     );
     if (Date.parse(next.generatedAt) < newestAt) return;
     if (this.drag) { this.pending = next; return; }
+    const previous = new Set(this.snapshot?.evidence.map(evidence => evidence.id) ?? []);
     this.snapshot = next;
     this.observationAvailable = true;
     this.transport = next.sources.map(source => `${source.hostId}: ${source.state}`).join(" · ") || "no observation source";
     if (this.canvasObservation) this.host.observe?.(next);
-    if (this.enabled) { this.host.render(); this.updateDetail(); }
+    if (this.flowReady) this.queueFlows(next.evidence.filter(evidence => !previous.has(evidence.id)));
+    this.flowReady = true;
+    if (this.enabled) { this.host.render(); this.updateDetail(); this.pumpFlow(); }
   }
 
   readView(authoring: AppState): AppState {
@@ -257,9 +269,17 @@ export class OrreryNetwork {
         const p = base.pos[id];
         return { id, label: id, x: p.x + p.w / 2, y: p.y, w: Math.max(1, p.w), h: Math.max(1, p.h), pinned: true };
       });
-      ids.forEach((id, i) => {
-        const saved = this.positions.get(id);
-        nodes.push({ id, label: this.projection!.actorByNodeId[id].name, x: saved?.x ?? Math.max(280, base.totalWidth + 200) + (i % 3) * 340, y: saved?.y ?? 160 + Math.floor(i / 3) * 200, w: 320, h: 160, pinned: saved?.pinned ?? false });
+      const byHost = new Map<string, string[]>();
+      for (const id of ids) {
+        const hostId = this.projection!.actorByNodeId[id].provenance.hostId;
+        byHost.set(hostId, [...(byHost.get(hostId) ?? []), id]);
+      }
+      const originX = Math.max(280, base.totalWidth + 200);
+      [...byHost.keys()].sort().forEach((hostId, column) => {
+        byHost.get(hostId)!.sort().forEach((id, row) => {
+          const saved = this.positions.get(id);
+          nodes.push({ id, label: this.projection!.actorByNodeId[id].name, x: saved?.x ?? originX + column * 420, y: saved?.y ?? 160 + row * 220, w: 320, h: 160, pinned: saved?.pinned ?? true });
+        });
       });
       const links = Object.entries(this.projection.state.links ?? {}).filter(([, link]) => nodes.some(n => n.id === link.sourceNodeId) && nodes.some(n => n.id === link.targetNodeId)).map(([id, link]) => ({ id, source: link.sourceNodeId, target: link.targetNodeId }));
       this.simulation = createOtForce({ nodes, links });
@@ -284,7 +304,12 @@ export class OrreryNetwork {
       lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
       lastActiveAt: actor.lastActiveAt, attention: Boolean(this.snapshot?.attention.some(a => a.actorId === actor.id && a.state === "open")), actorCount: 1,
     }, width: position.w, lod: "near", displayAt: this.snapshot!.generatedAt });
-    return `<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${position.x},${position.y - position.h / 2})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${actor.message ?? ""}\n${actor.rawState}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
+    const originX = position.x;
+    const originY = position.y - position.h / 2;
+    // Boundary and flow stay siblings of the card. A child rect would enlarge the
+    // card's hit box, so a drag aimed at the card would miss it.
+    const chrome = this.deviceBoundary(id, actor.provenance.hostId, position) + this.flowMarkup(id, originX, originY);
+    return `${chrome}<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${originX},${originY})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${actor.message ?? ""}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
   }
 
   private pointer(event: Event): void {
@@ -338,16 +363,88 @@ export class OrreryNetwork {
       if (state.status === "running") this.wake();
     });
   }
+  private deviceBoundary(id: string, hostId: string, position: LayoutNodePosition): string {
+    const projection = this.projection;
+    const nodes = this.simulation?.snapshot().nodes;
+    if (!projection || !nodes) return "";
+    const peers = projection.runtimeNodeIds.filter(nodeId => projection.actorByNodeId[nodeId].provenance.hostId === hostId).sort();
+    if (peers[0] !== id) return "";
+    const selfLeft = position.x;
+    const selfTop = position.y - position.h / 2;
+    let left = selfLeft, top = selfTop, right = selfLeft + position.w, bottom = selfTop + position.h;
+    for (const peerId of peers) {
+      if (peerId === id) continue;
+      const node = nodes.find(item => item.id === peerId);
+      if (!node) continue;
+      const peerLeft = node.x - node.w / 2;
+      const peerTop = node.y - node.h / 2;
+      left = Math.min(left, peerLeft); top = Math.min(top, peerTop);
+      right = Math.max(right, peerLeft + node.w); bottom = Math.max(bottom, peerTop + node.h);
+    }
+    const pad = 28;
+    const header = 22;
+    const x = left - pad;
+    const y = top - pad - header;
+    const semantic = hostId === "unknown" ? "unset" : "normal";
+    return `<g class="orrery-device-boundary" data-orrery-device="${escape(hostId)}" data-orrery-semantic="${semantic}"><rect x="${x}" y="${y}" width="${right - left + pad * 2}" height="${bottom - top + pad * 2 + header}" rx="16"></rect><text class="orrery-device-label" x="${x + 12}" y="${y + 16}">${escape(hostId)}</text></g>`;
+  }
+  private queueFlows(fresh: readonly OrreryTransportEvidence[]): void {
+    if (!fresh.length || !this.projection) return;
+    const now = performance.now();
+    for (const evidence of fresh) {
+      const relation = this.snapshot?.relations.find(item => item.sourceActorId === evidence.sourceActorId && item.targetActorId === evidence.targetActorId && item.evidenceIds.includes(evidence.id));
+      if (!relation) continue;
+      this.flows.push({ linkId: `orrery-relation:${encodeURIComponent(relation.id)}`, t0: now });
+    }
+  }
+  private flowMarkup(id: string, originX: number, originY: number): string {
+    const first = this.projection?.runtimeNodeIds.slice().sort()[0];
+    if (!this.flows.length || id !== first) return "";
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now = performance.now();
+    const marks = this.flows.filter(flow => now - flow.t0 < 8000).map(flow => {
+      const t = reduce ? 1 : Math.min(1, (now - flow.t0) / 1100);
+      const point = this.edgePoint(flow.linkId, t) ?? { x: originX, y: originY };
+      return `<circle class="orrery-flow-mark" data-orrery-flow="1" r="6" cx="${point.x}" cy="${point.y}"></circle>`;
+    });
+    return marks.join("");
+  }
+  private edgePoint(linkId: string, t: number): { x: number; y: number } | null {
+    const edge = this.host.canvas.querySelector<SVGGraphicsElement>(`.graph-link[data-link-id="${CSS.escape(linkId)}"]`);
+    if (!edge) return null;
+    if (edge instanceof SVGLineElement) {
+      const x1 = edge.x1.baseVal.value, y1 = edge.y1.baseVal.value, x2 = edge.x2.baseVal.value, y2 = edge.y2.baseVal.value;
+      return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
+    }
+    const geometry = edge as SVGGeometryElement;
+    if (typeof geometry.getTotalLength !== "function") return null;
+    const length = geometry.getTotalLength();
+    if (!length) return null;
+    const point = geometry.getPointAtLength(length * t);
+    return { x: point.x, y: point.y };
+  }
+  private stopFlow(): void { if (this.flowFrame) cancelAnimationFrame(this.flowFrame); this.flowFrame = 0; }
+  private pumpFlow(): void {
+    if (this.flowFrame || !this.flows.length || !this.enabled) return;
+    this.flowFrame = requestAnimationFrame(() => {
+      this.flowFrame = 0;
+      const now = performance.now();
+      this.flows = this.flows.filter(flow => now - flow.t0 < 8000);
+      if (!this.flows.length || !this.enabled) return;
+      this.host.render();
+      this.pumpFlow();
+    });
+  }
   private updateDetail(): void {
     this.status.textContent = `NETWORK · ${this.transport}`;
     const actor = this.projection?.actorByNodeId[this.selected ?? ""];
     const relation = this.projection?.relationByLinkId[this.selected ?? ""];
     if (actor) {
       const attention = this.snapshot?.attention.filter(a => a.actorId === actor.id && a.state === "open") ?? [];
-      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, actor.message, `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, `Source: ${actor.provenance.sourceId} / ${actor.provenance.hostId}`, `Identity: ${actor.externalId}`, `Observed: ${actor.provenance.observedAt}`, ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
+      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, actor.message, `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, `Observed: ${actor.provenance.observedAt}`, ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
     } else if (relation && this.snapshot) {
       const evidence = formatOrreryRelationEvidence(this.snapshot, relation);
-      this.detail.textContent = [`Relation: ${relation.type}`, `Source: ${relation.provenance.sourceId} / ${relation.provenance.hostId}`, evidence, evidence === "No transport evidence is available." ? "" : "Delivery evidence is not verified completion."].filter(Boolean).join("\n\n");
+      this.detail.textContent = [`Relation: ${relation.type}`, evidence, evidence === "No transport evidence is available." ? "" : "Delivery evidence is not verified completion."].filter(Boolean).join("\n\n");
     } else this.detail.textContent = "Select a runtime card or relation for observation and evidence. Authoring content remains independently editable.";
   }
 }

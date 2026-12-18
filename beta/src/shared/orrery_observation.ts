@@ -236,52 +236,62 @@ export function reconcileOrrerySnapshot(next: OrrerySnapshot, previous?: OrreryS
 
 export interface OrreryEvidenceTiming {
   evidence: OrreryTransportEvidence;
-  /** Milliseconds from this sentAt to the earliest later reverse transport evidence. */
-  replyIntervalMs?: number;
+  /**
+   * sentAt of the next message sent by the recipient, minus sentAt of this message.
+   * The two values come from the two senders' clocks. Clocks on different devices
+   * can differ by about 0.1s; the difference is not corrected.
+   */
+  handoffMs?: number;
 }
 
 function evidenceTimeOrder(a: OrreryTransportEvidence, b: OrreryTransportEvidence): number {
   return Date.parse(a.sentAt) - Date.parse(b.sentAt) || a.id.localeCompare(b.id);
 }
 
-/** Transport evidence of one relation edge, oldest sentAt first, with the interval to the reply that followed. */
+/** Transport evidence of one relation edge, oldest sentAt first, with the hand-off to the recipient's next send. */
 export function orreryRelationEvidenceInTimeOrder(snapshot: OrrerySnapshot, relation: OrreryRelation): OrreryEvidenceTiming[] {
   const byId = new Map(snapshot.evidence.map((evidence) => [evidence.id, evidence]));
   const mine = relation.evidenceIds.map((id) => byId.get(id)).filter((evidence): evidence is OrreryTransportEvidence => Boolean(evidence));
   mine.sort(evidenceTimeOrder);
-  const replies = snapshot.evidence
-    .filter((evidence) => evidence.sourceActorId === relation.targetActorId && evidence.targetActorId === relation.sourceActorId)
+  const recipientSends = snapshot.evidence
+    .filter((evidence) => evidence.sourceActorId === relation.targetActorId)
     .slice()
     .sort(evidenceTimeOrder);
   return mine.map((evidence) => {
     const sent = Date.parse(evidence.sentAt);
-    const reply = replies.find((item) => Date.parse(item.sentAt) > sent);
-    if (!reply) return { evidence };
-    return { evidence, replyIntervalMs: Date.parse(reply.sentAt) - sent };
+    const next = recipientSends.find((item) => Date.parse(item.sentAt) > sent);
+    if (!next) return { evidence };
+    return { evidence, handoffMs: Date.parse(next.sentAt) - sent };
   });
 }
 
-export function formatOrreryReplyInterval(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  if (ms % 1000 === 0 && ms < 60_000) return `${ms / 1000}s`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const minutes = Math.floor(ms / 60_000);
-  const rest = Math.round((ms % 60_000) / 1000);
-  return `${minutes}m${rest}s`;
+/** Hand-off duration in seconds with one decimal. */
+export function formatOrreryHandoff(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** Evidence section of a relation detail. Times that the record does not state are omitted. */
+/** Edge label: how many messages the relation carries, the latest sentAt, and the latest hand-off. No raw identifiers. */
+export function formatOrreryRelationEdgeLabel(snapshot: OrrerySnapshot, relation: OrreryRelation): string {
+  const rows = orreryRelationEvidenceInTimeOrder(snapshot, relation);
+  const latest = rows[rows.length - 1];
+  const handoff = [...rows].reverse().find((row) => row.handoffMs !== undefined);
+  const parts = [`${rows.length} ${rows.length === 1 ? "message" : "messages"}`];
+  if (latest) parts.push(`latest ${latest.evidence.sentAt}`);
+  if (handoff?.handoffMs !== undefined) parts.push(formatOrreryHandoff(handoff.handoffMs));
+  return parts.join(" · ");
+}
+
+/** Evidence section of a relation detail. Times that the record does not state are omitted. Names, devices, times, and message text only. */
 export function formatOrreryRelationEvidence(snapshot: OrrerySnapshot, relation: OrreryRelation): string {
   const rows = orreryRelationEvidenceInTimeOrder(snapshot, relation);
   if (!rows.length) return "No transport evidence is available.";
-  return rows.map(({ evidence, replyIntervalMs }) => {
-    const lines = [`sent ${evidence.sentAt} · ${evidence.deliveryState ?? "unknown delivery"}`];
+  return rows.map(({ evidence, handoffMs }) => {
+    const lines = [`sent ${evidence.sentAt}`];
     if (evidence.arrivedAt) lines.push(`arrived ${evidence.arrivedAt}`);
     if (evidence.readAt) lines.push(`read ${evidence.readAt}`);
-    if (replyIntervalMs !== undefined) lines.push(`reply interval ${formatOrreryReplyInterval(replyIntervalMs)}`);
+    if (handoffMs !== undefined) lines.push(`hand-off ${formatOrreryHandoff(handoffMs)}`);
     if (evidence.subject) lines.push(evidence.subject);
     if (evidence.body) lines.push(evidence.body);
-    lines.push(`Evidence: ${evidence.id}`);
     return lines.join("\n");
   }).join("\n\n");
 }

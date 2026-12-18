@@ -1,6 +1,6 @@
 import type { AppState, GraphLink, TreeNode } from "./types";
 import type { OrreryActor, OrreryMapBinding, OrreryRelation, OrrerySnapshot } from "./orrery_seam_interface";
-import { validateOrrerySnapshot } from "./orrery_observation";
+import { formatOrreryRelationEdgeLabel, validateOrrerySnapshot } from "./orrery_observation";
 
 const hasOwn = (object: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(object, key);
 
@@ -58,16 +58,19 @@ export function projectOrreryMap(
     result.actorNodeIds.push(nodeId);
     result.actorByNodeId[nodeId] = actor;
   }
-  function addLink(id: string, sourceNodeId: string, targetNodeId: string, type: string): void {
+  function addLink(id: string, sourceNodeId: string, targetNodeId: string, type: string, label = type): void {
     if (state.links && hasOwn(state.links, id)) throw new Error("orrery_runtime_id_collision");
-    const link: GraphLink = { id, sourceNodeId, targetNodeId, relationType: type, label: type, direction: "forward", style: "dashed" };
+    const link: GraphLink = { id, sourceNodeId, targetNodeId, relationType: type, label, direction: "forward", style: "dashed" };
     (state.links ??= {})[id] = link;
     result.runtimeLinkIds.push(id);
   }
   for (const relation of [...checked.relations].sort((a, b) => a.id.localeCompare(b.id))) {
     // Relationship provenance is explicit upstream evidence. No name/mail-count inference.
     const id = `orrery-relation:${encodeURIComponent(relation.id)}`;
-    addLink(id, nodeByActor.get(relation.sourceActorId)!, nodeByActor.get(relation.targetActorId)!, relation.type);
+    const label = relation.type === "conversation" || relation.type === "handoff"
+      ? formatOrreryRelationEdgeLabel(checked, relation)
+      : relation.type;
+    addLink(id, nodeByActor.get(relation.sourceActorId)!, nodeByActor.get(relation.targetActorId)!, relation.type, label);
     result.relationByLinkId[id] = relation;
   }
   for (const binding of bindings) {

@@ -2,6 +2,10 @@
  * Out-of-process read-only connector from an agmsg install to one orrery snapshot.
  * Reads only `scripts/api.sh`. Never calls inbox, watch, check-inbox, or sqlite.
  * The snapshot file is a projection: agmsg keeps the mailbox.
+ *
+ * A running connector wakes from a filesystem event on the agmsg store directory.
+ * Names ending in `-shm` are ignored. A safety re-check runs no more often than
+ * every 30s and does not call api.sh again when the newest page is unchanged.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,6 +15,11 @@ import { orreryActorId, validateOrrerySnapshot } from "../shared/orrery_observat
 
 export const AGMSG_ORRERY_PAGE_SIZE = 32;
 const IDLE_REFRESH_MS = 30_000;
+const WATCH_DEBOUNCE_MS = 50;
+const WATCH_GRACE_MS = 250;
+const SAFETY_FLOOR_MS = 30_000;
+const SAFETY_RECHECK_MS = 45_000;
+const UNREAD_QUERY_BOUND = 32;
 const TOKEN = /^[A-Za-z0-9_.-]{1,100}$/;
 const ROUTE = /^\[to ([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+) from ([A-Za-z0-9_.-]+)\]/;
 
@@ -28,23 +37,50 @@ export interface AgmsgMessage {
   read_at?: string;
 }
 
+interface AgmsgObservation {
+  id: string;
+  from_device: string | null;
+  to_device: string | null;
+  arrived_at: string | null;
+  read_at: string | null;
+}
+
 export interface AgmsgOrreryOptions {
   agmsgDir: string;
   teams: readonly string[];
   snapshotPath: string;
   sourceId?: string;
   pageSize?: number;
+  /** Device this connector runs on. arrivedAt and readAt are emitted only for messages whose recipient device is this one. */
+  thisDevice?: string;
+  /** When false, a cycle that sees no new message does not query observations. The safety timer uses this. */
+  refreshUnread?: boolean;
   now?: () => Date;
   env?: NodeJS.ProcessEnv;
 }
 
+interface HeldRecord {
+  id: string;
+  team: string;
+  from: string;
+  to: string;
+  at: string;
+  body: string;
+  type: "message_sent";
+  fromHost: string;
+  toHost: string;
+  arrivedAt?: string;
+  readAt?: string;
+  joined: boolean;
+}
+
 interface TeamCursor {
   newestId: string | null;
-  messages: AgmsgMessage[];
+  records: HeldRecord[];
 }
 
 interface ConnectorState {
-  version: 1;
+  version: 2;
   teams: Record<string, TeamCursor>;
 }
 
@@ -71,10 +107,10 @@ function readState(snapshotPath: string): ConnectorState {
   const file = statePath(snapshotPath);
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as ConnectorState;
-    if (parsed?.version !== 1 || !parsed.teams || typeof parsed.teams !== "object") throw new Error();
+    if (parsed?.version !== 2 || !parsed.teams || typeof parsed.teams !== "object") throw new Error();
     return parsed;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, teams: {} };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 2, teams: {} };
     throw new Error("agmsg_state_invalid");
   }
 }
@@ -86,10 +122,19 @@ function monotonic(now: Date, previous?: string): string {
   return new Date(prior + 1).toISOString();
 }
 
-/** Explicit device field wins. A blank field falls back to the route prefix. Otherwise the host is unknown. */
+/** Explicit device field wins. A blank or null field falls back to the route prefix. Otherwise the host is unknown. */
 export function agmsgDevice(field: unknown, prefix: string | undefined): string {
   if (!(field === undefined || field === null || (typeof field === "string" && field.trim() === ""))) return token(field) ?? "unknown";
   return token(prefix) ?? "unknown";
+}
+
+/** UUIDv7's first 48 bits are the sender's clock in milliseconds. Any other id keeps `at` (1s resolution). */
+export function agmsgSentAt(id: string, at: string): string {
+  const hex = id.replace(/-/g, "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(hex) || hex[12] !== "7" || !"89ab".includes(hex[16])) return at;
+  const ms = Number.parseInt(hex.slice(0, 12), 16);
+  if (!Number.isInteger(ms) || ms < 0) return at;
+  return new Date(ms).toISOString();
 }
 
 function optionalTime(value: unknown): string | undefined {
@@ -106,14 +151,7 @@ function normalizeMessage(value: unknown, team: string): AgmsgMessage {
   const to = token(record.to);
   const at = typeof record.at === "string" ? record.at : "";
   if (!id || record.team !== team || !from || !to || record.type !== "message_sent" || !Number.isFinite(Date.parse(at))) throw new Error("agmsg_invalid_message");
-  const message: AgmsgMessage = { id, team, from, to, at, body: typeof record.body === "string" ? record.body : "", type: "message_sent" };
-  if (typeof record.from_device === "string") message.from_device = record.from_device;
-  if (typeof record.to_device === "string") message.to_device = record.to_device;
-  const arrived = optionalTime(record.arrived_at);
-  const read = optionalTime(record.read_at);
-  if (arrived) message.arrived_at = arrived;
-  if (read) message.read_at = read;
-  return message;
+  return { id, team, from, to, at, body: typeof record.body === "string" ? record.body : "", type: "message_sent" };
 }
 
 function callApi(agmsgDir: string, args: readonly string[], env: NodeJS.ProcessEnv): string {
@@ -124,6 +162,30 @@ function callApi(agmsgDir: string, args: readonly string[], env: NodeJS.ProcessE
     const status = (error as { status?: number }).status;
     throw new Error(`agmsg_api_failed:${status ?? "spawn"}`);
   }
+}
+
+/** A missing observations resource exits non-zero. That is "not available", not a failed cycle. */
+function callObservations(options: AgmsgOrreryOptions, args: readonly string[]): string | "unavailable" {
+  try { return callApi(options.agmsgDir, args, options.env ?? process.env); }
+  catch (error) {
+    if ((error as Error).message.startsWith("agmsg_api_failed")) return "unavailable";
+    throw error;
+  }
+}
+
+function parseObservations(stdout: string): AgmsgObservation[] {
+  if (!stdout.trim()) return [];
+  return stdout.split("\n").filter((line) => line.trim()).map((line) => {
+    let value: unknown;
+    try { value = JSON.parse(line); }
+    catch { throw new Error("agmsg_api_invalid"); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("agmsg_api_invalid");
+    const record = value as Record<string, unknown>;
+    const id = typeof record.id === "string" ? record.id : "";
+    if (!id) throw new Error("agmsg_api_invalid");
+    const field = (key: string): string | null => record[key] === null || record[key] === undefined ? null : typeof record[key] === "string" ? record[key] : null;
+    return { id, from_device: field("from_device"), to_device: field("to_device"), arrived_at: field("arrived_at"), read_at: field("read_at") };
+  });
 }
 
 function fetchPage(options: AgmsgOrreryOptions, team: string, beforeId?: string): AgmsgMessage[] {
@@ -138,9 +200,9 @@ function fetchPage(options: AgmsgOrreryOptions, team: string, beforeId?: string)
   });
 }
 
-function fetchTeam(options: AgmsgOrreryOptions, team: string, previous: TeamCursor): TeamCursor {
+function fetchTeam(options: AgmsgOrreryOptions, team: string, previous: TeamCursor): { cursor: TeamCursor; fresh: AgmsgMessage[] } {
   const pageSize = clamp(options.pageSize ?? AGMSG_ORRERY_PAGE_SIZE, 1, 100, AGMSG_ORRERY_PAGE_SIZE);
-  const ingested = new Set(previous.messages.map((message) => message.id));
+  const ingested = new Set(previous.records.map((record) => record.id));
   const fresh: AgmsgMessage[] = [];
   const take = (page: readonly AgmsgMessage[]): boolean => {
     const index = previous.newestId ? page.findIndex((message) => message.id === previous.newestId) : -1;
@@ -156,20 +218,81 @@ function fetchTeam(options: AgmsgOrreryOptions, team: string, previous: TeamCurs
   for (let page = 0; page < 10_000; page += 1) {
     const rows = fetchPage(options, team, beforeId);
     if (!beforeId) newestId = rows.length ? rows[rows.length - 1].id : previous.newestId;
-    if (!rows.length || take(rows) || rows.length < pageSize) return { newestId, messages: previous.messages.concat(fresh) };
+    if (!rows.length || take(rows) || rows.length < pageSize) return { cursor: { newestId, records: previous.records }, fresh };
     if (beforeId === rows[0].id) throw new Error("agmsg_cursor_stuck");
     beforeId = rows[0].id;
   }
   throw new Error("agmsg_history_unbounded");
 }
 
-function devicesOf(message: AgmsgMessage): { from: string; to: string } {
-  const prefix = ROUTE.exec(message.body);
-  return { from: agmsgDevice(message.from_device, prefix?.[4]), to: agmsgDevice(message.to_device, prefix?.[1]) };
+function remember(found: Map<string, AgmsgObservation>, rows: readonly AgmsgObservation[]): void {
+  for (const row of rows) found.set(row.id, row);
+}
+
+/** One --limit page for a new batch. A short page means the store has nothing older to join. Missing ids on a full page are queried by --id, bounded. */
+function readObservationBatch(options: AgmsgOrreryOptions, team: string, ids: readonly string[]): Map<string, AgmsgObservation> | "unavailable" {
+  if (!ids.length) return new Map();
+  const found = new Map<string, AgmsgObservation>();
+  const limit = Math.min(100, ids.length);
+  const page = callObservations(options, ["get", "teams", team, "observations", "--limit", String(limit)]);
+  if (page === "unavailable") return "unavailable";
+  const rows = parseObservations(page);
+  remember(found, rows);
+  if (rows.length < limit) return found;
+  let extra = 0;
+  for (const id of ids) {
+    if (found.has(id) || extra >= UNREAD_QUERY_BOUND) continue;
+    extra += 1;
+    const one = callObservations(options, ["get", "teams", team, "observations", "--id", id]);
+    if (one === "unavailable") return "unavailable";
+    remember(found, parseObservations(one));
+  }
+  return found;
+}
+
+/** Unread refresh is one --id per still-unread message, capped. It does not read message history. */
+function readObservationIds(options: AgmsgOrreryOptions, team: string, ids: readonly string[]): Map<string, AgmsgObservation> | "unavailable" {
+  const found = new Map<string, AgmsgObservation>();
+  for (const id of ids.slice(0, UNREAD_QUERY_BOUND)) {
+    const one = callObservations(options, ["get", "teams", team, "observations", "--id", id]);
+    if (one === "unavailable") return "unavailable";
+    remember(found, parseObservations(one));
+  }
+  return found;
+}
+
+function prefixOf(body: string): { from?: string; to?: string } {
+  const match = ROUTE.exec(body);
+  return { from: match?.[4], to: match?.[1] };
+}
+
+function hostsFrom(message: AgmsgMessage, observation: AgmsgObservation | undefined, available: boolean): { from: string; to: string } {
+  const prefix = prefixOf(message.body);
+  if (!available || !observation) return { from: agmsgDevice(undefined, prefix.from), to: agmsgDevice(undefined, prefix.to) };
+  return { from: agmsgDevice(observation.from_device, prefix.from), to: agmsgDevice(observation.to_device, prefix.to) };
+}
+
+function applyTimes(record: HeldRecord, observation: AgmsgObservation | undefined, thisDevice: string | undefined): void {
+  if (!thisDevice || record.toHost !== thisDevice || !observation) return;
+  const arrived = optionalTime(observation.arrived_at);
+  const read = optionalTime(observation.read_at);
+  if (arrived) record.arrivedAt = arrived;
+  if (read) record.readAt = read;
+}
+
+function isUnread(record: HeldRecord, thisDevice: string | undefined): boolean {
+  return Boolean(thisDevice) && record.joined && record.toHost === thisDevice && !record.readAt;
+}
+
+function projectMessage(record: HeldRecord): AgmsgMessage {
+  const message: AgmsgMessage = { id: record.id, team: record.team, from: record.from, to: record.to, at: record.at, body: record.body, type: "message_sent", from_device: record.fromHost, to_device: record.toHost };
+  if (record.arrivedAt) message.arrived_at = record.arrivedAt;
+  if (record.readAt) message.read_at = record.readAt;
+  return message;
 }
 
 /** Project mailbox records into one source with a host per stated device. Missing devices stay unknown. */
-export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId: string, observedAt: string): OrrerySnapshot {
+export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId: string, observedAt: string, thisDevice?: string): OrrerySnapshot {
   interface Party { team: string; agent: string; host: string; }
   const parties = new Map<string, Party & { lastActiveAt: string }>();
   const evidence: OrreryTransportEvidence[] = [];
@@ -180,17 +303,20 @@ export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId
     if (!current || Date.parse(at) > Date.parse(current.lastActiveAt)) parties.set(key, { ...party, lastActiveAt: at });
   };
   for (const message of messages) {
-    const devices = devicesOf(message);
+    const devices = { from: agmsgDevice(message.from_device, prefixOf(message.body).from), to: agmsgDevice(message.to_device, prefixOf(message.body).to) };
     const source: Party = { team: message.team, agent: message.from, host: devices.from };
     const target: Party = { team: message.team, agent: message.to, host: devices.to };
-    touch(source, message.at);
-    touch(target, message.at);
+    const sentAt = agmsgSentAt(message.id, message.at);
+    touch(source, sentAt);
+    touch(target, sentAt);
     const sourceActorId = orreryActorId(sourceId, source.host, `${source.team}/${source.agent}`);
     const targetActorId = orreryActorId(sourceId, target.host, `${target.team}/${target.agent}`);
     const provenance = { sourceId, hostId: source.host, sourceRecordId: message.id, observedAt, revision: observedAt };
-    const item: OrreryTransportEvidence = { id: `agmsg:${message.team}:${message.id}`, sourceActorId, targetActorId, sentAt: message.at, provenance };
-    if (message.arrived_at && Number.isFinite(Date.parse(message.arrived_at))) item.arrivedAt = message.arrived_at;
-    if (message.read_at && Number.isFinite(Date.parse(message.read_at))) item.readAt = message.read_at;
+    const item: OrreryTransportEvidence = { id: `agmsg:${message.team}:${message.id}`, sourceActorId, targetActorId, sentAt, provenance };
+    if (thisDevice && devices.to === thisDevice) {
+      if (message.arrived_at && Number.isFinite(Date.parse(message.arrived_at))) item.arrivedAt = message.arrived_at;
+      if (message.read_at && Number.isFinite(Date.parse(message.read_at))) item.readAt = message.read_at;
+    }
     if (message.body.trim()) item.body = message.body;
     evidence.push(item);
   }
@@ -229,20 +355,67 @@ export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId
   return validateOrrerySnapshot({ schema: ORRERY_SCHEMA, revision: observedAt, generatedAt: observedAt, sources, actors, relations, evidence, attention: [] });
 }
 
+function materialOf(snapshot: OrrerySnapshot): string {
+  return JSON.stringify({
+    hosts: snapshot.actors.map((actor) => [actor.id, actor.provenance.hostId, actor.lastActiveAt]),
+    evidence: snapshot.evidence.map((item) => [item.id, item.sentAt, item.arrivedAt ?? null, item.readAt ?? null, item.sourceActorId, item.targetActorId]),
+    relations: snapshot.relations.map((relation) => [relation.id, relation.evidenceIds]),
+  });
+}
+
 export function runAgmsgOrreryCycle(options: AgmsgOrreryOptions): { wrote: boolean; messageCount: number } {
   if (!path.isAbsolute(options.snapshotPath)) throw new Error("agmsg_snapshot_path");
   const sourceId = options.sourceId ?? "agmsg";
   if (!token(sourceId)) throw new Error("agmsg_source_id");
   if (!options.teams.length || options.teams.some((team) => !token(team))) throw new Error("agmsg_teams");
   const state = readState(options.snapshotPath);
-  for (const team of options.teams) state.teams[team] = fetchTeam(options, team, state.teams[team] ?? { newestId: null, messages: [] });
-  const messages = options.teams.flatMap((team) => state.teams[team].messages);
+  const freshByTeam = new Map<string, AgmsgMessage[]>();
+  for (const team of options.teams) {
+    const previous = state.teams[team] ?? { newestId: null, records: [] };
+    const fetched = fetchTeam(options, team, previous);
+    state.teams[team] = fetched.cursor;
+    freshByTeam.set(team, fetched.fresh);
+  }
+  for (const team of options.teams) {
+    const fresh = freshByTeam.get(team) ?? [];
+    const records = state.teams[team].records;
+    const unread = options.refreshUnread === false && fresh.length === 0 ? [] : records.filter((record) => isUnread(record, options.thisDevice) && !record.readAt).map((record) => record.id);
+    let available = true;
+    let observations = new Map<string, AgmsgObservation>();
+    if (fresh.length) {
+      const batch = readObservationBatch(options, team, [...new Set([...fresh.map((message) => message.id), ...unread])]);
+      if (batch === "unavailable") available = false;
+      else observations = batch;
+    } else if (unread.length) {
+      const precise = readObservationIds(options, team, unread);
+      if (precise === "unavailable") available = false;
+      else observations = precise;
+    }
+    for (const message of fresh) {
+      const observation = available ? observations.get(message.id) : undefined;
+      const hosts = hostsFrom(message, observation, available);
+      const record: HeldRecord = { ...message, fromHost: hosts.from, toHost: hosts.to, joined: true };
+      applyTimes(record, observation, options.thisDevice);
+      records.push(record);
+    }
+    if (available) {
+      for (const record of records) {
+        if (!isUnread(record, options.thisDevice)) continue;
+        applyTimes(record, observations.get(record.id), options.thisDevice);
+      }
+    }
+  }
+  const messages = options.teams.flatMap((team) => state.teams[team].records.map(projectMessage));
   let previousGeneratedAt: string | undefined;
-  try { previousGeneratedAt = JSON.parse(fs.readFileSync(options.snapshotPath, "utf8")).generatedAt; } catch { /* first snapshot */ }
+  let previousMaterial = "";
+  try {
+    const previous = JSON.parse(fs.readFileSync(options.snapshotPath, "utf8")) as OrrerySnapshot;
+    previousGeneratedAt = previous.generatedAt;
+    previousMaterial = materialOf(previous);
+  } catch { /* first snapshot */ }
   const observedAt = monotonic(options.now?.() ?? new Date(), previousGeneratedAt);
-  const snapshot = projectAgmsgSnapshot(messages, sourceId, observedAt);
-  const previousCount = (() => { try { return JSON.parse(fs.readFileSync(options.snapshotPath, "utf8")).evidence.length as number; } catch { return -1; } })();
-  const changed = previousCount !== snapshot.evidence.length;
+  const snapshot = projectAgmsgSnapshot(messages, sourceId, observedAt, options.thisDevice);
+  const changed = materialOf(snapshot) !== previousMaterial;
   const freshEnough = previousGeneratedAt !== undefined && Date.parse(observedAt) - Date.parse(previousGeneratedAt) < IDLE_REFRESH_MS;
   if (!changed && freshEnough) return { wrote: false, messageCount: messages.length };
   atomicWrite(statePath(options.snapshotPath), JSON.stringify(state));
@@ -250,32 +423,80 @@ export function runAgmsgOrreryCycle(options: AgmsgOrreryOptions): { wrote: boole
   return { wrote: true, messageCount: messages.length };
 }
 
-export function startAgmsgOrreryConnector(options: AgmsgOrreryOptions & { pollMs?: number }): { stop(): void } {
-  const pollMs = clamp(options.pollMs ?? 400, 100, 1000, 400);
-  let stopped = false;
-  let timer: NodeJS.Timeout | undefined;
-  const tick = () => {
-    if (stopped) return;
-    const started = Date.now();
-    try { runAgmsgOrreryCycle(options); }
-    catch (error) { process.stderr.write(`${(error as Error).message}\n`); }
-    if (stopped) return;
-    timer = setTimeout(tick, Math.max(0, pollMs - (Date.now() - started)));
-  };
-  tick();
-  return { stop() { stopped = true; if (timer) clearTimeout(timer); } };
+function safetyMsOf(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return SAFETY_RECHECK_MS;
+  return Math.min(120_000, Math.max(SAFETY_FLOOR_MS, Math.floor(value)));
 }
 
-export function agmsgOrreryOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AgmsgOrreryOptions & { pollMs?: number; once?: boolean } {
+function ignoredStoreEvent(filename: string | null): boolean {
+  if (!filename) return false;
+  const base = filename.split(/[\\/]/).pop() ?? filename;
+  return base.endsWith("-shm");
+}
+
+export function startAgmsgOrreryConnector(options: AgmsgOrreryOptions & { storeDir: string; safetyMs?: number }): { stop(): void } {
+  if (!path.isAbsolute(options.storeDir)) throw new Error("agmsg_store_dir");
+  const safetyMs = safetyMsOf(options.safetyMs);
+  let stopped = false;
+  let running = false;
+  let queued = false;
+  let refreshUnread = true;
+  let acceptWatch = false;
+  let debounce: NodeJS.Timeout | undefined;
+  let safety: NodeJS.Timeout | undefined;
+  const cycle = (unread: boolean) => {
+    if (stopped) return;
+    if (running) { queued = true; refreshUnread = refreshUnread || unread; return; }
+    running = true;
+    refreshUnread = unread;
+    try {
+      do {
+        const full = refreshUnread;
+        refreshUnread = false;
+        queued = false;
+        try { runAgmsgOrreryCycle({ ...options, refreshUnread: full }); }
+        catch (error) { process.stderr.write(`${(error as Error).message}\n`); }
+      } while (queued && !stopped);
+    } finally {
+      running = false;
+    }
+    if (stopped) return;
+    if (safety) clearTimeout(safety);
+    safety = setTimeout(() => cycle(false), safetyMs);
+  };
+  cycle(true);
+  const armWatch = setTimeout(() => { acceptWatch = true; }, WATCH_GRACE_MS);
+  const watcher = fs.watch(options.storeDir, { recursive: true }, (_event, filename) => {
+    const name = filename == null ? null : String(filename);
+    if (stopped || !acceptWatch || ignoredStoreEvent(name)) return;
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(() => cycle(true), WATCH_DEBOUNCE_MS);
+  });
+  return { stop() { stopped = true; watcher.close(); clearTimeout(armWatch); if (debounce) clearTimeout(debounce); if (safety) clearTimeout(safety); } };
+}
+
+function safetyFromEnv(value: string | undefined): number {
+  if (value === undefined || value.trim() === "") return SAFETY_RECHECK_MS;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return SAFETY_RECHECK_MS;
+  return safetyMsOf(parsed);
+}
+
+export function agmsgOrreryOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): AgmsgOrreryOptions & { storeDir?: string; safetyMs?: number; once?: boolean } {
   const agmsgDir = env.M3E_AGMSG_DIR ?? "";
   const snapshotPath = env.M3E_AGMSG_SNAPSHOT ?? "";
+  const storeDir = env.M3E_AGMSG_STORE_DIR ?? "";
   const teams = (env.M3E_AGMSG_TEAMS ?? "").split(",").map((team) => team.trim()).filter(Boolean);
+  const once = env.M3E_AGMSG_ONCE === "1";
   if (!path.isAbsolute(agmsgDir) || !path.isAbsolute(snapshotPath) || !teams.length) throw new Error("agmsg_configuration");
+  if (!once && !path.isAbsolute(storeDir)) throw new Error("agmsg_configuration");
+  const thisDevice = env.M3E_AGMSG_THIS_DEVICE?.trim() || undefined;
   return {
-    agmsgDir, teams, snapshotPath, sourceId: env.M3E_AGMSG_SOURCE_ID || "agmsg", env,
+    agmsgDir, teams, snapshotPath, sourceId: env.M3E_AGMSG_SOURCE_ID || "agmsg", env, thisDevice,
+    storeDir: path.isAbsolute(storeDir) ? storeDir : undefined,
     pageSize: clamp(Number(env.M3E_AGMSG_PAGE_SIZE), 1, 100, AGMSG_ORRERY_PAGE_SIZE),
-    pollMs: clamp(Number(env.M3E_AGMSG_POLL_MS), 100, 1000, 400),
-    once: env.M3E_AGMSG_ONCE === "1",
+    safetyMs: safetyFromEnv(env.M3E_AGMSG_POLL_MS),
+    once,
   };
 }
 
@@ -283,7 +504,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   try {
     const options = agmsgOrreryOptionsFromEnv(env);
     if (options.once) { runAgmsgOrreryCycle(options); return 0; }
-    startAgmsgOrreryConnector(options);
+    if (!options.storeDir) throw new Error("agmsg_configuration");
+    startAgmsgOrreryConnector({ ...options, storeDir: options.storeDir });
     return 0;
   } catch (error) {
     process.stderr.write(`${(error as Error).message}\n`);

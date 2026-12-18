@@ -1,5 +1,6 @@
 {"id":"m1","team":"exchange","from":"alpha","to":"beta","at":"2026-12-18T00:00:00.000Z","body":"[to win:exchange/beta from mac]\nfirst","type":"message_sent"}
-{"id":"m2","team":"exchange","from":"alpha","to":"beta","at":"2026-12-18T00:00:02.000Z","body":"[to win:exchange/beta from mac]\nsecond","type":"message_sent","from_device":"mac","to_device":"win","arrived_at":"2026-12-18T00:00:03.000Z","read_at":"2026-12-18T00:00:04.000Z"}
+{"id":"m2","team":"exchange","from":"alpha","to":"beta","at":"2026-12-18T00:00:02.000Z","body":"[to win:exchange/beta from mac]\nsecond","type":"message_sent"}
 {"id":"m3","team":"exchange","from":"beta","to":"alpha","at":"2026-12-18T00:00:05.000Z","body":"[to mac:exchange/alpha from win]\nreply","type":"message_sent"}
-{"id":"m4","team":"exchange","from":"gamma","to":"alpha","at":"2026-12-18T00:00:06.000Z","body":"fields only","type":"message_sent","from_device":"mini","to_device":"mac","arrived_at":"2026-12-18T00:00:07.000Z","read_at":"2026-12-18T00:00:08.000Z"}
+{"id":"m4","team":"exchange","from":"gamma","to":"alpha","at":"2026-12-18T00:00:06.000Z","body":"fields only","type":"message_sent"}
+{"id":"01a28672-f022-7000-8000-000000000006","team":"exchange","from":"beta","to":"gamma","at":"2026-12-18T00:00:09.000Z","body":"[to mini:exchange/gamma from win]\nclock","type":"message_sent"}
 {"id":"m5","team":"exchange","from":"delta","to":"epsilon","at":"2026-12-18T00:00:10.000Z","body":"no route header and no device fields","type":"message_sent"}
