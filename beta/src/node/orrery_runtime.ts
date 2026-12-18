@@ -90,9 +90,16 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
           raw = bytes.toString("utf8", 0, size);
         } finally { fs.closeSync(fd); }
         const parsed: unknown = JSON.parse(raw);
-        value = config.format === "codex-app-v1" ? normalizeCodexAppSnapshot(parsed, config, previous) : reconcileOrrerySnapshot(validateOrrerySnapshot(parsed, { allowFocus: false }), previous);
-        // One configured file owns exactly one source/host boundary.
-        if (value.sources.length !== 1 || value.sources[0].id !== config.id || value.sources[0].hostId !== config.hostId) throw new Error();
+        if (config.format === "codex-app-v1") {
+          value = normalizeCodexAppSnapshot(parsed, config, previous);
+          if (value.sources.length !== 1 || value.sources[0].id !== config.id || value.sources[0].hostId !== config.hostId) throw new Error();
+        } else {
+          const reported = validateOrrerySnapshot(parsed, { allowFocus: false });
+          // One file may carry several hosts of this source. A single host must still be the configured host.
+          if (reported.sources.length === 0 || reported.sources.some((source) => source.id !== config.id)) throw new Error();
+          if (reported.sources.length === 1 && reported.sources[0].hostId !== config.hostId) throw new Error();
+          value = reconcileOrrerySnapshot(reported, previous);
+        }
         if (previous && Date.parse(value.generatedAt) < Date.parse(previous.generatedAt)) { problem = "source_out_of_order"; throw new Error(); }
         // Reject cross-source identity collisions before changing the accepted value.
         mergeOrrerySnapshots([...lastGood.entries()].filter(([other]) => other !== key).map(([, item]) => item).concat(value), timestamp);
@@ -103,7 +110,7 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
         else if (["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) problem = "source_unavailable";
         value = previous ? markOrrerySourceUnavailable(previous, problem) : { ...emptyOrrerySnapshot(timestamp), sources: [{ id: config.id, hostId: config.hostId, state: "unobservable", observedAt: null, revision: null, problem }] };
       }
-      if (value.sources[0].state === "connected" && now() - Date.parse(value.sources[0].observedAt ?? value.generatedAt) > staleMs) {
+      if (value.sources.some((source) => source.state === "connected" && now() - Date.parse(source.observedAt ?? value.generatedAt) > staleMs)) {
         value = { ...markOrrerySourceUnavailable(value, "source_stale"), sources: value.sources.map((source) => ({ ...source, state: "stale", problem: "source_stale" })) };
       }
       // This backend never advertises execution capability, even if a producer does.

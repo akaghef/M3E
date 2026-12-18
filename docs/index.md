@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 644
+- Indexed files: 645
 
 ## Reading Routes
 
@@ -46,6 +46,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 
 | File | Type | Title | Summary |
 |---|---:|---|---|
+| [03_Spec/Agmsg_Orrery_Connector.md](<./03_Spec/Agmsg_Orrery_Connector.md>) | Markdown | agmsg connector 契約 | 最終更新: 2026-12-18 |
 | [03_Spec/AI_Common_API.md](<./03_Spec/AI_Common_API.md>) | Markdown | AI 共通 API 仕様 | 最終更新: 2026-04-02 |
 | [03_Spec/AI_Integration.md](<./03_Spec/AI_Integration.md>) | Markdown | AI連携仕様 | 最終更新: 2026-04-02 |
 | [03_Spec/AI_Use_Cases.md](<./03_Spec/AI_Use_Cases.md>) | Markdown | AI 利用シナリオ集 | 最終更新: 2026-04-02 |

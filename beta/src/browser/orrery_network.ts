@@ -1,7 +1,7 @@
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
-import { validateOrrerySnapshot } from "../shared/orrery_observation";
+import { formatOrreryRelationEvidence, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
@@ -284,7 +284,7 @@ export class OrreryNetwork {
       lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
       lastActiveAt: actor.lastActiveAt, attention: Boolean(this.snapshot?.attention.some(a => a.actorId === actor.id && a.state === "open")), actorCount: 1,
     }, width: position.w, lod: "near", displayAt: this.snapshot!.generatedAt });
-    return `<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${position.x},${position.y - position.h / 2})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${actor.message ?? ""}\n${actor.rawState}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
+    return `<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${position.x},${position.y - position.h / 2})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${actor.message ?? ""}\n${actor.rawState}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
   }
 
   private pointer(event: Event): void {
@@ -344,10 +344,10 @@ export class OrreryNetwork {
     const relation = this.projection?.relationByLinkId[this.selected ?? ""];
     if (actor) {
       const attention = this.snapshot?.attention.filter(a => a.actorId === actor.id && a.state === "open") ?? [];
-      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, actor.message, `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Source: ${actor.provenance.sourceId} / ${actor.provenance.hostId}`, `Identity: ${actor.externalId}`, `Observed: ${actor.provenance.observedAt}`, ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
-    } else if (relation) {
-      const evidence = this.snapshot?.evidence.filter(e => relation.evidenceIds.includes(e.id)) ?? [];
-      this.detail.textContent = [`Relation: ${relation.type}`, `Source: ${relation.provenance.sourceId} / ${relation.provenance.hostId}`, ...evidence.map(e => `${e.sentAt} · ${e.deliveryState ?? "unknown delivery"}\n${e.subject ?? ""}\n${e.body ?? ""}\nEvidence: ${e.id}`), evidence.length ? "Delivery evidence is not verified completion." : "No transport evidence is available."].join("\n\n");
+      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, actor.message, `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, `Source: ${actor.provenance.sourceId} / ${actor.provenance.hostId}`, `Identity: ${actor.externalId}`, `Observed: ${actor.provenance.observedAt}`, ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
+    } else if (relation && this.snapshot) {
+      const evidence = formatOrreryRelationEvidence(this.snapshot, relation);
+      this.detail.textContent = [`Relation: ${relation.type}`, `Source: ${relation.provenance.sourceId} / ${relation.provenance.hostId}`, evidence, evidence === "No transport evidence is available." ? "" : "Delivery evidence is not verified completion."].filter(Boolean).join("\n\n");
     } else this.detail.textContent = "Select a runtime card or relation for observation and evidence. Authoring content remains independently editable.";
   }
 }

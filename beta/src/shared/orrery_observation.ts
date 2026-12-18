@@ -1,7 +1,7 @@
 import {
   ORRERY_SCHEMA,
-  type OrreryActor, type OrreryLifecycleState, type OrrerySnapshot,
-  type OrrerySource, type OrrerySourceConfig,
+  type OrreryActor, type OrreryLifecycleState, type OrreryRelation, type OrrerySnapshot,
+  type OrrerySource, type OrrerySourceConfig, type OrreryTransportEvidence,
 } from "./orrery_seam_interface";
 
 const LIFECYCLE = new Set<OrreryLifecycleState>([
@@ -115,8 +115,9 @@ export function validateOrrerySnapshot(input: unknown, options: { allowFocus?: b
   }
   for (const item of evidence) {
     const message = record(item); provenance(message);
-    fields(message, ["id", "sourceActorId", "targetActorId", "sentAt", "subject", "body", "deliveryState", "replyToId", "provenance"]);
+    fields(message, ["id", "sourceActorId", "targetActorId", "sentAt", "arrivedAt", "readAt", "subject", "body", "deliveryState", "replyToId", "provenance"]);
     endpoint(message.sourceActorId); endpoint(message.targetActorId); date(message.sentAt);
+    for (const key of ["arrivedAt", "readAt"]) if (message[key] !== undefined) date(message[key]);
     for (const key of ["subject", "body", "deliveryState", "replyToId"]) if (message[key] !== undefined) string(message[key]);
     if (message.replyToId !== undefined && (!evidenceIds.has(string(message.replyToId)) || message.replyToId === message.id)) throw new Error("orrery_unknown_reply");
   }
@@ -231,4 +232,56 @@ export function reconcileOrrerySnapshot(next: OrrerySnapshot, previous?: OrreryS
     ids.add(actor.id);
   }
   return validateOrrerySnapshot(result);
+}
+
+export interface OrreryEvidenceTiming {
+  evidence: OrreryTransportEvidence;
+  /** Milliseconds from this sentAt to the earliest later reverse transport evidence. */
+  replyIntervalMs?: number;
+}
+
+function evidenceTimeOrder(a: OrreryTransportEvidence, b: OrreryTransportEvidence): number {
+  return Date.parse(a.sentAt) - Date.parse(b.sentAt) || a.id.localeCompare(b.id);
+}
+
+/** Transport evidence of one relation edge, oldest sentAt first, with the interval to the reply that followed. */
+export function orreryRelationEvidenceInTimeOrder(snapshot: OrrerySnapshot, relation: OrreryRelation): OrreryEvidenceTiming[] {
+  const byId = new Map(snapshot.evidence.map((evidence) => [evidence.id, evidence]));
+  const mine = relation.evidenceIds.map((id) => byId.get(id)).filter((evidence): evidence is OrreryTransportEvidence => Boolean(evidence));
+  mine.sort(evidenceTimeOrder);
+  const replies = snapshot.evidence
+    .filter((evidence) => evidence.sourceActorId === relation.targetActorId && evidence.targetActorId === relation.sourceActorId)
+    .slice()
+    .sort(evidenceTimeOrder);
+  return mine.map((evidence) => {
+    const sent = Date.parse(evidence.sentAt);
+    const reply = replies.find((item) => Date.parse(item.sentAt) > sent);
+    if (!reply) return { evidence };
+    return { evidence, replyIntervalMs: Date.parse(reply.sentAt) - sent };
+  });
+}
+
+export function formatOrreryReplyInterval(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  if (ms % 1000 === 0 && ms < 60_000) return `${ms / 1000}s`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(ms / 60_000);
+  const rest = Math.round((ms % 60_000) / 1000);
+  return `${minutes}m${rest}s`;
+}
+
+/** Evidence section of a relation detail. Times that the record does not state are omitted. */
+export function formatOrreryRelationEvidence(snapshot: OrrerySnapshot, relation: OrreryRelation): string {
+  const rows = orreryRelationEvidenceInTimeOrder(snapshot, relation);
+  if (!rows.length) return "No transport evidence is available.";
+  return rows.map(({ evidence, replyIntervalMs }) => {
+    const lines = [`sent ${evidence.sentAt} · ${evidence.deliveryState ?? "unknown delivery"}`];
+    if (evidence.arrivedAt) lines.push(`arrived ${evidence.arrivedAt}`);
+    if (evidence.readAt) lines.push(`read ${evidence.readAt}`);
+    if (replyIntervalMs !== undefined) lines.push(`reply interval ${formatOrreryReplyInterval(replyIntervalMs)}`);
+    if (evidence.subject) lines.push(evidence.subject);
+    if (evidence.body) lines.push(evidence.body);
+    lines.push(`Evidence: ${evidence.id}`);
+    return lines.join("\n");
+  }).join("\n\n");
 }
