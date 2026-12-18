@@ -6,6 +6,10 @@
  * A running connector wakes from a filesystem event on the agmsg store directory.
  * Names ending in `-shm` are ignored. A safety re-check runs no more often than
  * every 30s and does not call api.sh again when the newest page is unchanged.
+ *
+ * Each team keeps at most M3E_AGMSG_WINDOW recent messages (default 200, allowed
+ * 20..1000). The first read stops once that many are in hand. A body longer than
+ * 2000 characters is cut, and marked, only in the snapshot and the state file.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -14,6 +18,11 @@ import { ORRERY_SCHEMA, type OrreryActor, type OrreryRelation, type OrrerySnapsh
 import { orreryActorId, validateOrrerySnapshot } from "../shared/orrery_observation";
 
 export const AGMSG_ORRERY_PAGE_SIZE = 32;
+export const AGMSG_ORRERY_WINDOW = 200;
+export const AGMSG_ORRERY_BODY_LIMIT = 2_000;
+const BODY_CUT_MARK = "[cut]";
+const WINDOW_MIN = 20;
+const WINDOW_MAX = 1_000;
 const IDLE_REFRESH_MS = 30_000;
 const WATCH_DEBOUNCE_MS = 50;
 const WATCH_GRACE_MS = 250;
@@ -51,6 +60,8 @@ export interface AgmsgOrreryOptions {
   snapshotPath: string;
   sourceId?: string;
   pageSize?: number;
+  /** Recent messages held and emitted per team. Default 200. Values outside 20..1000 fall back to the default. */
+  window?: number;
   /** Device this connector runs on. arrivedAt and readAt are emitted only for messages whose recipient device is this one. */
   thisDevice?: string;
   /** When false, a cycle that sees no new message does not query observations. The safety timer uses this. */
@@ -200,29 +211,109 @@ function fetchPage(options: AgmsgOrreryOptions, team: string, beforeId?: string)
   });
 }
 
-function fetchTeam(options: AgmsgOrreryOptions, team: string, previous: TeamCursor): { cursor: TeamCursor; fresh: AgmsgMessage[] } {
-  const pageSize = clamp(options.pageSize ?? AGMSG_ORRERY_PAGE_SIZE, 1, 100, AGMSG_ORRERY_PAGE_SIZE);
-  const ingested = new Set(previous.records.map((record) => record.id));
-  const fresh: AgmsgMessage[] = [];
-  const take = (page: readonly AgmsgMessage[]): boolean => {
-    const index = previous.newestId ? page.findIndex((message) => message.id === previous.newestId) : -1;
-    for (const message of index >= 0 ? page.slice(index + 1) : page) {
-      if (ingested.has(message.id)) continue;
-      ingested.add(message.id);
-      fresh.push(message);
+function windowOf(options: AgmsgOrreryOptions): number {
+  return clamp(options.window ?? AGMSG_ORRERY_WINDOW, WINDOW_MIN, WINDOW_MAX, AGMSG_ORRERY_WINDOW);
+}
+
+/** Cut when the message enters the held window. The mailbox body is never written. */
+function cutBody(body: string): string {
+  if (body.length <= AGMSG_ORRERY_BODY_LIMIT) return body;
+  return body.slice(0, AGMSG_ORRERY_BODY_LIMIT - BODY_CUT_MARK.length) + BODY_CUT_MARK;
+}
+
+function cutRecord(record: HeldRecord): HeldRecord {
+  const body = cutBody(record.body);
+  return body === record.body ? record : { ...record, body };
+}
+
+type HoldSlot = { kind: "kept"; record: HeldRecord } | { kind: "fresh"; message: AgmsgMessage };
+
+interface FetchedTeam {
+  slots: HoldSlot[];
+}
+
+function trustedOrder(previous: TeamCursor): boolean {
+  return previous.records.length === 0 || previous.records[previous.records.length - 1]?.id === previous.newestId;
+}
+
+/** Oldest-first. Pages arrive newest-page first, and each page is oldest-first inside. */
+function orderedPages(pages: readonly (readonly AgmsgMessage[])[]): AgmsgMessage[] {
+  const ordered: AgmsgMessage[] = [];
+  const seen = new Set<string>();
+  for (let index = pages.length - 1; index >= 0; index -= 1) {
+    for (const message of pages[index]) {
+      if (seen.has(message.id)) continue;
+      seen.add(message.id);
+      ordered.push(message);
     }
-    return index >= 0;
-  };
+  }
+  return ordered;
+}
+
+function capRecords(records: readonly HeldRecord[], limit: number, trusted: boolean): HeldRecord[] {
+  if (records.length <= limit) return records.map(cutRecord);
+  if (trusted) return records.slice(-limit).map(cutRecord);
+  const ranked = records.map((record, index) => ({ record, index }));
+  ranked.sort((a, b) => Date.parse(a.record.at) - Date.parse(b.record.at) || a.index - b.index);
+  return ranked.slice(-limit).map((item) => cutRecord(item.record));
+}
+
+function slotsFor(ids: readonly string[], known: ReadonlyMap<string, HeldRecord>, messages: ReadonlyMap<string, AgmsgMessage>): HoldSlot[] {
+  const slots: HoldSlot[] = [];
+  for (const id of ids) {
+    const record = known.get(id);
+    if (record) slots.push({ kind: "kept", record: cutRecord(record) });
+    else {
+      const message = messages.get(id);
+      if (message) slots.push({ kind: "fresh", message });
+    }
+  }
+  return slots;
+}
+
+/**
+ * Read at most one window of recent messages. A page is newest-first across pages
+ * and oldest-first within the page, so the walk stops after ceil(window / page)
+ * pages on a first run instead of following the cursor to the start of the mailbox.
+ */
+function fetchTeam(options: AgmsgOrreryOptions, team: string, previous: TeamCursor): FetchedTeam {
+  const pageSize = clamp(options.pageSize ?? AGMSG_ORRERY_PAGE_SIZE, 1, 100, AGMSG_ORRERY_PAGE_SIZE);
+  const limit = windowOf(options);
+  const trusted = trustedOrder(previous);
+  const refill = previous.records.length > limit || (previous.newestId !== null && !trusted);
+  const pages: AgmsgMessage[][] = [];
   let beforeId: string | undefined;
-  let newestId = previous.newestId;
+  let cursorFound = false;
+  let stopped = false;
   for (let page = 0; page < 10_000; page += 1) {
     const rows = fetchPage(options, team, beforeId);
-    if (!beforeId) newestId = rows.length ? rows[rows.length - 1].id : previous.newestId;
-    if (!rows.length || take(rows) || rows.length < pageSize) return { cursor: { newestId, records: previous.records }, fresh };
+    if (!rows.length) { stopped = true; break; }
+    pages.push(rows);
+    const seen = pages.reduce((sum, item) => sum + item.length, 0);
+    if (!refill && previous.newestId && rows.some((message) => message.id === previous.newestId)) {
+      cursorFound = true;
+      stopped = true;
+      break;
+    }
+    if (rows.length < pageSize || seen >= limit) { stopped = true; break; }
     if (beforeId === rows[0].id) throw new Error("agmsg_cursor_stuck");
     beforeId = rows[0].id;
   }
-  throw new Error("agmsg_history_unbounded");
+  if (!stopped) throw new Error("agmsg_history_unbounded");
+  if (!pages.length) return { slots: capRecords(previous.records, limit, trusted).map((record) => ({ kind: "kept", record })) };
+  const ordered = orderedPages(pages);
+  const known = new Map(previous.records.map((record) => [record.id, record]));
+  const messages = new Map(ordered.map((message) => [message.id, message]));
+  const index = previous.newestId ? ordered.findIndex((message) => message.id === previous.newestId) : -1;
+  const replace = refill || !cursorFound || index < 0;
+  let keepIds: string[];
+  if (replace) keepIds = ordered.slice(-limit).map((message) => message.id);
+  else {
+    const merged = previous.records.map((record) => record.id);
+    for (const message of ordered.slice(index + 1)) if (!known.has(message.id)) merged.push(message.id);
+    keepIds = merged.slice(-limit);
+  }
+  return { slots: slotsFor(keepIds, known, messages) };
 }
 
 function remember(found: Map<string, AgmsgObservation>, rows: readonly AgmsgObservation[]): void {
@@ -317,7 +408,8 @@ export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId
       if (message.arrived_at && Number.isFinite(Date.parse(message.arrived_at))) item.arrivedAt = message.arrived_at;
       if (message.read_at && Number.isFinite(Date.parse(message.read_at))) item.readAt = message.read_at;
     }
-    if (message.body.trim()) item.body = message.body;
+    const text = cutBody(message.body);
+    if (text.trim()) item.body = text;
     evidence.push(item);
   }
   const hosts = [...new Set([...parties.values()].map((party) => party.host))].sort();
@@ -358,7 +450,7 @@ export function projectAgmsgSnapshot(messages: readonly AgmsgMessage[], sourceId
 function materialOf(snapshot: OrrerySnapshot): string {
   return JSON.stringify({
     hosts: snapshot.actors.map((actor) => [actor.id, actor.provenance.hostId, actor.lastActiveAt]),
-    evidence: snapshot.evidence.map((item) => [item.id, item.sentAt, item.arrivedAt ?? null, item.readAt ?? null, item.sourceActorId, item.targetActorId]),
+    evidence: snapshot.evidence.map((item) => [item.id, item.sentAt, item.arrivedAt ?? null, item.readAt ?? null, item.sourceActorId, item.targetActorId, item.body ?? ""]),
     relations: snapshot.relations.map((relation) => [relation.id, relation.evidenceIds]),
   });
 }
@@ -369,17 +461,16 @@ export function runAgmsgOrreryCycle(options: AgmsgOrreryOptions): { wrote: boole
   if (!token(sourceId)) throw new Error("agmsg_source_id");
   if (!options.teams.length || options.teams.some((team) => !token(team))) throw new Error("agmsg_teams");
   const state = readState(options.snapshotPath);
-  const freshByTeam = new Map<string, AgmsgMessage[]>();
+  const plans = new Map<string, HoldSlot[]>();
   for (const team of options.teams) {
     const previous = state.teams[team] ?? { newestId: null, records: [] };
-    const fetched = fetchTeam(options, team, previous);
-    state.teams[team] = fetched.cursor;
-    freshByTeam.set(team, fetched.fresh);
+    plans.set(team, fetchTeam(options, team, previous).slots);
   }
   for (const team of options.teams) {
-    const fresh = freshByTeam.get(team) ?? [];
-    const records = state.teams[team].records;
-    const unread = options.refreshUnread === false && fresh.length === 0 ? [] : records.filter((record) => isUnread(record, options.thisDevice) && !record.readAt).map((record) => record.id);
+    const slots = plans.get(team) ?? [];
+    const fresh = slots.flatMap((slot) => slot.kind === "fresh" ? [slot.message] : []);
+    const retained = slots.flatMap((slot) => slot.kind === "kept" ? [slot.record] : []);
+    const unread = options.refreshUnread === false && fresh.length === 0 ? [] : retained.filter((record) => isUnread(record, options.thisDevice) && !record.readAt).map((record) => record.id);
     let available = true;
     let observations = new Map<string, AgmsgObservation>();
     if (fresh.length) {
@@ -391,19 +482,20 @@ export function runAgmsgOrreryCycle(options: AgmsgOrreryOptions): { wrote: boole
       if (precise === "unavailable") available = false;
       else observations = precise;
     }
-    for (const message of fresh) {
-      const observation = available ? observations.get(message.id) : undefined;
-      const hosts = hostsFrom(message, observation, available);
-      const record: HeldRecord = { ...message, fromHost: hosts.from, toHost: hosts.to, joined: true };
+    const records: HeldRecord[] = [];
+    for (const slot of slots) {
+      if (slot.kind === "kept") {
+        if (available) applyTimes(slot.record, observations.get(slot.record.id), options.thisDevice);
+        records.push(slot.record);
+        continue;
+      }
+      const observation = available ? observations.get(slot.message.id) : undefined;
+      const hosts = hostsFrom(slot.message, observation, available);
+      const record: HeldRecord = { ...slot.message, body: cutBody(slot.message.body), fromHost: hosts.from, toHost: hosts.to, joined: true };
       applyTimes(record, observation, options.thisDevice);
       records.push(record);
     }
-    if (available) {
-      for (const record of records) {
-        if (!isUnread(record, options.thisDevice)) continue;
-        applyTimes(record, observations.get(record.id), options.thisDevice);
-      }
-    }
+    state.teams[team] = { newestId: records.length ? records[records.length - 1].id : null, records };
   }
   const messages = options.teams.flatMap((team) => state.teams[team].records.map(projectMessage));
   let previousGeneratedAt: string | undefined;
@@ -495,6 +587,7 @@ export function agmsgOrreryOptionsFromEnv(env: NodeJS.ProcessEnv = process.env):
     agmsgDir, teams, snapshotPath, sourceId: env.M3E_AGMSG_SOURCE_ID || "agmsg", env, thisDevice,
     storeDir: path.isAbsolute(storeDir) ? storeDir : undefined,
     pageSize: clamp(Number(env.M3E_AGMSG_PAGE_SIZE), 1, 100, AGMSG_ORRERY_PAGE_SIZE),
+    window: clamp(Number(env.M3E_AGMSG_WINDOW), WINDOW_MIN, WINDOW_MAX, AGMSG_ORRERY_WINDOW),
     safetyMs: safetyFromEnv(env.M3E_AGMSG_POLL_MS),
     once,
   };

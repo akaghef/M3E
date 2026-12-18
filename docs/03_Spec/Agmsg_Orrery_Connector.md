@@ -33,9 +33,12 @@ messages の失敗はこれまでどおり cycle を失敗させ、書けてい�
 `inbox.sh`、`watch.sh`、`check-inbox.sh` は read cursor を動かすので呼ばない。
 SQLite も開かない。配送状態の更新もしない。
 
-message の取得は page（既定 32、最大 100）に比例する。
-cursor は team ごとの最新 message id で、state ファイル（`<snapshot>.state.json`）に残す。
-履歴全体を読み直さない。
+connector が team ごとに保持し、snapshot に出す message は、直近の `M3E_AGMSG_WINDOW` 件までである。既定は 200。許す範囲は 20 以上 1000 以下で、それ以外と未設定は 200 になる。
+この件数より古い message は、次の cycle で snapshot からも state からも落ちる。relation edge はその中の transport evidence だけを持ち、evidence が無くなった edge は消える。Actor Instance は、その中に自分の relation edge が無くなったときに消える。
+手渡し時間は、snapshot に残っている message だけで求める。件数の外にある message は使わない。
+
+message の取得は page（既定 32、最大 100）に比例する。初回は、この件数に届くまでしか読まない。増分は、cursor が載っている page で止める。どちらの page 数も `ceil(M3E_AGMSG_WINDOW / page)` を超えない。履歴全体は読まない。
+cursor は team ごとの最新 message id で、state ファイル（`<snapshot>.state.json`）に残す。state に残す record も同じ件数までである。件数を超えて持っていた state は、次の cycle でこの件数へ落とす。
 
 observations は、新しく取り込んだ message については 1 回の `--limit` で結合する。
 短い page は、それ以上の observation が store に無いことを意味する。
@@ -49,6 +52,13 @@ observations は、新しく取り込んだ message については 1 回の `--
 新しい message は、store directory への書き込みから 1 秒以内に snapshot へ入る。
 書き込みは一時ファイルからの rename で原子的に行う。
 内容が同じ snapshot の書き換えは 30 秒に 1 回までである。`readAt` が増えたときは、evidence の件数が同じでも書き直す。
+
+## 本文の切断
+
+snapshot と state に置く本文は、1 message あたり 2000 文字までである。ここでの文字数は JavaScript の文字列長（UTF-16 code unit）である。
+切断するのは connector が message をこの件数の中へ入れるときである。2000 を超える本文は末尾を切り、末尾に `[cut]` を付ける。2000 ちょうどは切らない。
+agmsg の mailbox は切らない。mailbox の本文が正本として残る。
+画面が先頭の route prefix を隠す処理は、この切断のあとで、表示のときだけ行う。prefix は本文の先頭にあるので、切断後の snapshot body にも残る。
 
 ## 時刻
 
@@ -86,7 +96,7 @@ relation edge は、向きのある (送信 Actor Instance, 受信 Actor Instanc
 message `m` を A が B へ送ったとき、手渡し時間は `sentAt(m の後に B が送った次の message) − sentAt(m)` である。
 次の message は、受信者 B が次に送ったものであれば、宛先は問わない。
 二つの `sentAt` は、それぞれの送信者の時計である。装置が違う時計はおよそ 0.1 秒ずれ得る。この差は補正しない。
-後続が無いときは手渡し時間を出さない。
+後続が無いときは手渡し時間を出さない。使う message は snapshot に残っているものだけであり、`M3E_AGMSG_WINDOW` の外は入っていない。
 
 relation edge には、その edge が運ぶ message の件数、最新の `sentAt`、そして手渡し時間が付いている message のうち最新のものの手渡し時間を、秒の小数 1 桁で出す。
 detail では message ごとに、分かっている sent / arrived / read と、その message の手渡し時間を出す。
@@ -102,10 +112,12 @@ M3E_AGMSG_THIS_DEVICE=mac \
 M3E_AGMSG_SOURCE_ID=agmsg \
 M3E_AGMSG_POLL_MS=45000 \
 M3E_AGMSG_PAGE_SIZE=32 \
+M3E_AGMSG_WINDOW=200 \
 node beta/dist/node/agmsg_orrery_connector.js
 ```
 
 `M3E_AGMSG_POLL_MS` は安全再確認の間隔である。30 秒未満は 30 秒に切り上げる。未設定のときは 45 秒。api.sh を周期的に叩き続ける値ではない。
+`M3E_AGMSG_WINDOW` は team ごとに保持する直近の message 数である。既定は 200。20 未満、1000 を超える値、整数でない値は 200 になる。
 `M3E_AGMSG_ONCE=1` で 1 cycle だけ書いて終了する。このときは store directory を要求しない。
 NETWORK 側は、同じ snapshot を `M3E_ORRERY_SOURCES` の `format: "orrery-v1"` で指す。host が複数あるファイルでは、設定の `hostId` はファイルの識別であり、装置名と一致しなくてよい。
 
@@ -122,5 +134,5 @@ snapshot の更新で新しい message evidence が入ったとき、その rela
 
 カード、edge のラベル、detail の既定の文には、message id、session id、hash を出さない。出すのは名前、装置、時刻、message の本文である。
 
-本文の先頭行が `[to <device>:<team>/<agent> from <device>]` であるときは、その行を除いた本文だけを detail、tooltip、label に出す。evidence に保存した body は変えない。
+本文の先頭行が `[to <device>:<team>/<agent> from <device>]` であるときは、その行を除いた本文だけを detail、tooltip、label に出す。この除去は表示のときだけ行い、snapshot に書いた body は変えない。2000 文字への切断は、表示ではなく、connector が message を snapshot へ入れるときに行う。
 時刻は viewer のローカルタイムゾーンで `HH:MM:SS.mmm` と出す。その日付が今日でないときだけ、前に `YYYY-MM-DD` を付ける。既定の画面に ISO の時刻文字列は出さない。

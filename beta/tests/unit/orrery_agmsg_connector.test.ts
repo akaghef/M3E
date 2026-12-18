@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeFakeAgmsg } from "../helpers/fake_agmsg.cjs";
 import { createOrreryRuntime } from "../../src/node/orrery_runtime";
-import { agmsgDevice, agmsgSentAt, projectAgmsgSnapshot, runAgmsgOrreryCycle, startAgmsgOrreryConnector, type AgmsgMessage } from "../../src/node/agmsg_orrery_connector";
+import { agmsgDevice, agmsgOrreryOptionsFromEnv, agmsgSentAt, projectAgmsgSnapshot, runAgmsgOrreryCycle, startAgmsgOrreryConnector, type AgmsgMessage } from "../../src/node/agmsg_orrery_connector";
 import { formatOrreryRelationEdgeLabel, formatOrreryRelationEvidence, validateOrrerySnapshot } from "../../src/shared/orrery_observation";
 
 const roots: string[] = [];
@@ -192,6 +192,98 @@ describe("agmsg connector", () => {
     } finally { installed.restore(); }
   });
 
+  it("keeps a window of recent messages and reads only the pages that fill it", () => {
+    const root = temp();
+    const total = 5_000;
+    const limit = 200;
+    const pageSize = 32;
+    const oldest = total - limit;
+    const history = Array.from({ length: total }, (_, index) => JSON.stringify({
+      id: `w${index}`, team: "page", from: index === oldest ? "gamma" : "alpha", to: index === oldest ? "delta" : "beta",
+      at: new Date(Date.parse("2026-12-18T00:00:00.000Z") + index * 1000).toISOString(),
+      body: index === oldest ? "edge-only" : "history", type: "message_sent",
+    }));
+    const installed = install(root, history.join("\n"));
+    const snapshotPath = path.join(root, "snapshot.json");
+    const options = { agmsgDir: installed.agmsg, teams: ["page"], snapshotPath, pageSize, window: limit, now: () => new Date("2026-12-18T04:00:00.000Z") };
+    try {
+      runAgmsgOrreryCycle(options);
+      const first = messageCalls(installed.callLog);
+      expect(first).toHaveLength(Math.ceil(limit / pageSize));
+      expect(first.every((argv) => argv[argv.indexOf("--limit") + 1] === String(pageSize))).toBe(true);
+      expect(first.filter((argv) => argv.includes("--before-id"))).toHaveLength(Math.ceil(limit / pageSize) - 1);
+      const snapshot = validateOrrerySnapshot(JSON.parse(fs.readFileSync(snapshotPath, "utf8")));
+      const ids = snapshot.evidence.map((item) => item.id);
+      expect(ids).toHaveLength(limit);
+      expect(ids[0]).toBe(`agmsg:page:w${oldest}`);
+      expect(ids[ids.length - 1]).toBe(`agmsg:page:w${total - 1}`);
+      expect(fs.statSync(snapshotPath).size).toBeLessThan(1024 * 1024);
+      expect(snapshot.actors.map((actor) => actor.name).sort()).toEqual(["alpha", "beta", "delta", "gamma"]);
+      expect(snapshot.relations).toHaveLength(2);
+      const state = JSON.parse(fs.readFileSync(`${snapshotPath}.state.json`, "utf8")) as { teams: { page: { records: { id: string }[] } } };
+      expect(state.teams.page.records).toHaveLength(limit);
+      fs.appendFileSync(installed.messagesPath, `${JSON.stringify({ id: "w5000", team: "page", from: "alpha", to: "beta", at: "2026-12-18T02:00:00.000Z", body: "newer", type: "message_sent" })}\n`);
+      fs.writeFileSync(installed.callLog, "");
+      runAgmsgOrreryCycle({ ...options, now: () => new Date("2026-12-18T04:00:01.000Z") });
+      const second = messageCalls(installed.callLog);
+      expect(second).toHaveLength(1);
+      expect(second[0]).not.toContain("--before-id");
+      const next = validateOrrerySnapshot(JSON.parse(fs.readFileSync(snapshotPath, "utf8")));
+      const nextIds = next.evidence.map((item) => item.id);
+      expect(nextIds).toHaveLength(limit);
+      expect(nextIds).not.toContain(`agmsg:page:w${oldest}`);
+      expect(nextIds).toContain("agmsg:page:w5000");
+      expect(next.actors.map((actor) => actor.name).sort()).toEqual(["alpha", "beta"]);
+      expect(next.relations).toHaveLength(1);
+      expect(next.relations[0].evidenceIds).not.toContain(`agmsg:page:w${oldest}`);
+      expect(fs.statSync(snapshotPath).size).toBeLessThan(1024 * 1024);
+      expect(fs.existsSync(installed.forbiddenLog)).toBe(false);
+    } finally { installed.restore(); }
+  });
+
+  it("cuts a snapshot body to 2000 characters and leaves the agmsg message whole", () => {
+    const root = temp();
+    const prefix = "[to win:exchange/beta from mac]\n";
+    const full = prefix + "a".repeat(10_000 - prefix.length);
+    const exact = prefix + "b".repeat(2_000 - prefix.length);
+    const lines = [
+      JSON.stringify({ id: "long", team: "exchange", from: "alpha", to: "beta", at: "2026-12-18T00:00:00.000Z", body: full, type: "message_sent" }),
+      JSON.stringify({ id: "exact", team: "exchange", from: "alpha", to: "beta", at: "2026-12-18T00:00:01.000Z", body: exact, type: "message_sent" }),
+    ];
+    const installed = install(root, lines.join("\n"));
+    const snapshotPath = path.join(root, "snapshot.json");
+    const stored = fs.readFileSync(installed.messagesPath, "utf8");
+    try {
+      runAgmsgOrreryCycle({ agmsgDir: installed.agmsg, teams: ["exchange"], snapshotPath, now: () => new Date("2026-12-18T04:00:00.000Z") });
+      expect(fs.readFileSync(installed.messagesPath, "utf8")).toBe(stored);
+      const mailbox = stored.trim().split("\n").map((line) => JSON.parse(line) as { id: string; body: string });
+      expect(mailbox.find((message) => message.id === "long")?.body).toBe(full);
+      expect(mailbox.find((message) => message.id === "long")?.body).toHaveLength(10_000);
+      const snapshot = validateOrrerySnapshot(JSON.parse(fs.readFileSync(snapshotPath, "utf8")));
+      const cut = snapshot.evidence.find((item) => item.id === "agmsg:exchange:long")!;
+      expect(cut.body).toHaveLength(2_000);
+      expect(cut.body?.endsWith("[cut]")).toBe(true);
+      expect(cut.body?.startsWith(prefix)).toBe(true);
+      expect(cut.body).toBe(`${full.slice(0, 2_000 - "[cut]".length)}[cut]`);
+      const hostOf = (name: string) => snapshot.actors.filter((actor) => actor.name === name).map((actor) => actor.provenance.hostId).sort();
+      expect(hostOf("alpha")).toEqual(["mac"]);
+      expect(hostOf("beta")).toEqual(["win"]);
+      expect(snapshot.evidence.find((item) => item.id === "agmsg:exchange:exact")?.body).toBe(exact);
+      const state = JSON.parse(fs.readFileSync(`${snapshotPath}.state.json`, "utf8")) as { teams: { exchange: { records: { id: string; body: string }[] } } };
+      expect(state.teams.exchange.records.find((record) => record.id === "long")?.body).toBe(cut.body);
+    } finally { installed.restore(); }
+  });
+
+  it("reads M3E_AGMSG_WINDOW and falls back outside 20..1000", () => {
+    const base = { M3E_AGMSG_DIR: "/tmp/agmsg", M3E_AGMSG_TEAMS: "exchange", M3E_AGMSG_SNAPSHOT: "/tmp/snapshot.json", M3E_AGMSG_ONCE: "1" };
+    expect(agmsgOrreryOptionsFromEnv(base).window).toBe(200);
+    expect(agmsgOrreryOptionsFromEnv({ ...base, M3E_AGMSG_WINDOW: "20" }).window).toBe(20);
+    expect(agmsgOrreryOptionsFromEnv({ ...base, M3E_AGMSG_WINDOW: "1000" }).window).toBe(1000);
+    expect(agmsgOrreryOptionsFromEnv({ ...base, M3E_AGMSG_WINDOW: "19" }).window).toBe(200);
+    expect(agmsgOrreryOptionsFromEnv({ ...base, M3E_AGMSG_WINDOW: "1001" }).window).toBe(200);
+    expect(agmsgOrreryOptionsFromEnv({ ...base, M3E_AGMSG_WINDOW: "nope" }).window).toBe(200);
+  });
+
   it("stays within three api.sh calls across 60s of idle, then a store write arrives within 1s", async () => {
     const root = temp();
     const seed = { id: "live1", team: "exchange", from: "alpha", to: "beta", at: "2026-12-18T00:00:00.000Z", body: "[to win:exchange/beta from mac]\nseed", type: "message_sent" };
@@ -204,7 +296,9 @@ describe("agmsg connector", () => {
     try {
       await new Promise((resolve) => setTimeout(resolve, 400));
       fs.writeFileSync(path.join(installed.storeDir, "noise-shm"), "ignored");
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, 60_000 - (Date.now() - started))));
+      while (Date.now() - started < 60_000) {
+        await new Promise((resolve) => setTimeout(resolve, Math.max(1, Math.min(50, 60_000 - (Date.now() - started)))));
+      }
       expect(Date.now() - started).toBeGreaterThanOrEqual(60_000);
       expect(calls(installed.callLog).length).toBeLessThanOrEqual(3);
       const next = { id: "live2", team: "exchange", from: "beta", to: "alpha", at: "2026-12-18T00:00:01.000Z", body: "[to mac:exchange/alpha from win]\nsoon", type: "message_sent" };
