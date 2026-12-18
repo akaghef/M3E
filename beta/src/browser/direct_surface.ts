@@ -33,6 +33,7 @@ export interface DirectCollectHooks {
   styleAttributes(node: TreeNode): Record<string, string | undefined>;
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
+  dimmed(id: string): boolean;
   parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number };
   linkEnds(source: LayoutNodePosition, target: LayoutNodePosition, link: GraphLink): {
     source: { x: number; y: number; side?: string };
@@ -106,6 +107,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       lock: hooks.lock(id),
       dropTarget: hooks.dropTargetId === id,
       collapsedCount: hooks.collapsedCount(node),
+      opacity: hooks.dimmed(id) ? 0.18 : 1,
       theme: hooks.theme,
     });
   }
@@ -143,6 +145,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         edges.push({
           id, kind: "edge", d: routed.d, sourceNodeId: node.id, targetNodeId: childId, color,
           width: Number(style["m3e:edge-width"]) || 4, dash,
+          opacity: hooks.dimmed(node.id) || hooks.dimmed(childId) ? 0.18 : 1,
           label: parentLabels.get(`${node.id}->${childId}`),
           labelX: routed.labelX, labelY: routed.labelY,
           selected: hooks.selectedLinkId === id,
@@ -187,7 +190,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         labelX: line.mx, labelY: line.my - 10,
         direction: link.direction || "forward",
         dash: link.style === "dashed" ? [8, 6] : [],
-        opacity: link.style === "soft" ? 0.7 : 0.95,
+        opacity: (link.style === "soft" ? 0.7 : 0.95) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) ? 0.18 : 1),
         selected: hooks.selectedLinkId === link.id,
       });
       continue;
@@ -219,7 +222,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35,
       direction: link.direction || "forward",
       dash: link.style === "dashed" ? [8, 6] : [],
-      opacity: link.style === "soft" ? 0.7 : 1,
+      opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) ? 0.18 : 1),
       selected: hooks.selectedLinkId === link.id,
     });
   }

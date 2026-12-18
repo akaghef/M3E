@@ -1,7 +1,7 @@
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
-import type { PaintCommand, PaintScene } from "./webgl_scene_tiles";
+import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
 import { arrowHeadPath, boundsOfPoints, fontCss, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands } from "./paint_factory";
-import { resolvePainter, type NodePaintInput } from "./node_draw_registry";
+import { resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { requestImage } from "./image_bitmaps";
 import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
@@ -28,6 +28,8 @@ function paintInput(node: DirectNode): NodePaintInput {
     selected: node.selected,
     primary: node.primary,
     relationEndpoint: node.relationEndpoint,
+    collapsedGroup: node.surface === "scatter" && (node.collapsedCount ?? 0) > 0,
+    collapsedCount: node.collapsedCount,
     theme: node.theme,
   };
 }
@@ -37,23 +39,39 @@ export function nodePaintCommands(node: DirectNode): PaintCommand[] {
   const local = painter.draw(paintInput(node)).map((command) => ({ ...command, editorBody: command.editorBody !== false }));
   const placed = placeCommands(local, node.visual.x, node.visual.y, node.id);
   const common = commonNodePaint(node).commands;
-  return [...placed, ...common];
+  return scaleOpacity([...placed, ...common], node.opacity ?? 1);
 }
 
-function edgeCommands(edge: DirectEdge): PaintCommand[] {
+function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[] {
+  if (opacity === 1) return commands;
+  return commands.map((command) => ({ ...command, style: { ...command.style, opacity: command.style.opacity * opacity } }));
+}
+
+const ARROW_END = "M 0 1 L 10 6 L 0 11 z";
+const ARROW_START = "M 10 1 L 0 6 L 10 11 z";
+
+function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] {
   const points = samplePath(edge.d) || [];
   const width = edge.selected ? Math.max(edge.width, 4.5) : edge.width;
   const color = edge.selected ? "#6f39ff" : edge.color;
   const pad = Math.max(3, width * 2);
   const bounds = points.length ? boundsOfPoints(points, pad) : { x: 0, y: 0, width: 1, height: 1 };
+  const scatterLink = surface === "scatter" && edge.kind === "graph-link" ? edge.id : undefined;
   const commands: PaintCommand[] = [pathCommand(edge.d, paintStyle({
     fill: "none", stroke: color, width, dash: edge.dash || [], opacity: edge.opacity ?? 1, cap: "round", join: "round",
-  }), bounds, { sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false })];
+  }), bounds, {
+    sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false, scatterLinkId: scatterLink,
+  })];
   const direction = edge.direction || "none";
   const heads: Array<"start" | "end"> = [];
   if (direction === "forward" || direction === "both") heads.push("end");
   if (direction === "backward" || direction === "both") heads.push("start");
   for (const end of heads) {
+    if (scatterLink) {
+      const marker = scatterMarker(points, end, color, width, scatterLink);
+      if (marker) commands.push(marker);
+      continue;
+    }
     const head = arrowHeadPath(points, end);
     if (!head) continue;
     const headPoints = samplePath(head) || [];
@@ -68,9 +86,38 @@ function edgeCommands(edge: DirectEdge): PaintCommand[] {
       sourceNodeId: edge.sourceNodeId,
       targetNodeId: edge.targetNodeId,
       editorBody: false,
+      scatterLinkId: scatterLink,
     }));
   }
   return commands;
+}
+
+/** Disperse moves arrowheads by marker id. A world-space triangle would reject the position frame. */
+function scatterMarker(points: { x: number; y: number }[], end: "start" | "end", color: string, width: number, scatterLinkId: string): PaintCommand | null {
+  if (points.length < 2) return null;
+  const tip = end === "end" ? points[points.length - 1]! : points[0]!;
+  const prev = end === "end" ? points[points.length - 2]! : points[1]!;
+  const direction = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+  const spec: NonNullable<PaintCommand["marker"]> = {
+    end,
+    orient: end === "end" ? "auto" : "auto-start-reverse",
+    scale: width * (8 / 12),
+    pad: Math.max(3, width * 2),
+    localBounds: { x: 0, y: 1, width: 10, height: 10 },
+    refX: end === "end" ? 10 : 2,
+    refY: 6,
+  };
+  const pose = markerPose(spec, tip.x, tip.y, direction);
+  return {
+    kind: "path",
+    path: end === "end" ? ARROW_END : ARROW_START,
+    style: paintStyle({ fill: color, stroke: "none" }),
+    bounds: pose.bounds,
+    matrix: pose.matrix,
+    scatterLinkId,
+    marker: spec,
+    editorBody: false,
+  };
 }
 
 function collectImageKeys(commands: PaintCommand[]): void {
@@ -104,7 +151,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
       dash: [6, 4],
     }), { x: group.x, y: group.y, width: group.w, height: group.h }, { groupId: group.id, editorBody: false }));
   }
-  for (const edge of request.edges) commands.push(...edgeCommands(edge));
+  for (const edge of request.edges) commands.push(...edgeCommands(edge, request.surface));
   if (request.guide) {
     const { x1, y1, x2, y2 } = request.guide;
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;

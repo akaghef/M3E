@@ -82,6 +82,7 @@ export class EdgeGraphLinkSelectionAdapter {
   finish():void {
     const state=this.bridge.state(),layout=this.layout;
     if(!state||!layout) return;
+    if(this.bridge.canvas.dataset.directPaint==="1") { this.finishFromLayout(state, layout); return; }
     // Only explicit node presentations supply visibility, including Lane's editable headings.
     const hidden=this.bridge.canvas.hasAttribute("hidden");this.bridge.canvas.removeAttribute("hidden");
     // One pass over the drawn elements. A lookup per record or per node made this quadratic in the drawn size.
@@ -279,8 +280,56 @@ export class EdgeGraphLinkSelectionAdapter {
     for(const el of fragment.querySelectorAll('[data-node-id]')) if(el.getAttribute('data-node-id')===id) elements.push(el);
     this.paintTargets.set(key,elements);
   }
+  /** Endpoint and group emphasis for a direct scene. No SVG elements are created. */
+  relationPaint(): { nodeIds: string[]; selectedKey: string | null; groupId: string | null } {
+    const highlight = selectionHighlight(this.current(), this.scene());
+    const presentation = highlight.presentation;
+    return {
+      nodeIds: [...highlight.nodeIds],
+      selectedKey: presentation?.kind === "line" ? presentation.renderKey : null,
+      groupId: presentation?.kind === "group-frame" ? presentation.ownerNodeId : null,
+    };
+  }
+  guideLine(): { x1: number; y1: number; x2: number; y2: number } | null {
+    const guide = selectionHighlight(this.current(), this.scene()).guide;
+    if (!guide || !this.layout) return null;
+    const parent = this.layout.pos[guide.parentNodeId], child = this.layout.pos[guide.childNodeId];
+    if (!parent || !child) return null;
+    const line = disperseGuideEndpoints(parent, child);
+    return { x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2 };
+  }
+  private finishFromLayout(state: AppState, layout: LayoutResult): void {
+    this.visible = layout.order.filter(id => Boolean(layout.pos[id]));
+    this.visibleSet = new Set(this.visible);
+    if (!layout.lane) {
+      const groups = new Set((layout.groups || []).map(group => group.id));
+      for (const id of this.visible) {
+        const parent = state.nodes[id]?.parentId;
+        if (!parent || !this.visibleSet.has(parent) || !groups.has(parent)) continue;
+        this.records.push({
+          ref: { kind: "parent-child", parentNodeId: parent, childNodeId: id },
+          source: this.endpoint(parent), target: this.endpoint(id),
+          presentation: { kind: "group-frame", renderKey: parent, ownerNodeId: parent, labelAnchor: this.endpoint(id).center },
+        });
+      }
+    }
+    this.index.reset(this.records);
+    this.paintTargets.clear();
+    this.guideLayer = null;
+    if (this.selection) {
+      const previous = this.selection;
+      this.selection = reconcileSelection(previous, state, state.links ?? {}, this.scene(), this.bridge.scope());
+      if (previous.kind !== "node" && this.selection?.kind === "node") { this.bridge.single(this.selection.nodeId); this.bridge.status(selectionReason("origin-unavailable")); }
+      this.project();
+    }
+    this.highlighted = selectionHighlight(this.current(), this.scene()).nodeIds;
+    this.paint();
+    if (this.pendingReason !== null) { this.bridge.status(this.pendingReason); this.pendingReason = null; }
+    else if (this.selection && this.selection.kind !== "node") this.bridge.status(this.status());
+  }
   paint():void {
     this.guide?.remove();this.guide=null;
+    if(this.bridge.canvas.dataset.directPaint==="1") return;
     for(const el of this.painted) el.classList.remove('relation-endpoint','relation-selected');
     this.painted.clear();
     const paint=(key:string,name:string)=>{for(const el of this.paintTargets.get(key)??[]) {el.classList.add(name);this.painted.add(el);}};

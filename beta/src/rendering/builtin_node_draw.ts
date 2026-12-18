@@ -97,13 +97,14 @@ function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
   const r = Math.max(8, Math.min(input.width, input.height) / 2);
   const selected = input.selected;
   const active = input.theme.scatterFill === "#60a5fa";
-  const fill = input.attributes["m3e:bg"] || (selected ? "#dff3ea" : input.theme.scatterFill);
+  const group = Boolean(input.collapsedGroup) && active && !selected && !input.attributes["m3e:bg"];
+  const fill = input.attributes["m3e:bg"] || (selected ? "#dff3ea" : group ? "#818cf8" : input.theme.scatterFill);
   const stroke = input.relationEndpoint
     ? input.theme.accent
-    : input.attributes["m3e:border"] || (selected ? "#2d8c4e" : input.theme.scatterStroke);
-  const width = input.relationEndpoint ? 3 : selected ? 3 : active ? 2 : 3;
+    : input.attributes["m3e:border"] || (selected ? (active ? "#4ade80" : "#2d8c4e") : group ? "#a78bfa" : input.theme.scatterStroke);
+  const width = input.relationEndpoint ? 3 : group ? 2.5 : selected ? 3 : active ? 2 : 3;
   const commands: PaintCommand[] = [
-    pathCommand(circlePath(r, r, r), paintStyle({ fill, stroke, width }), { x: 0, y: 0, width: r * 2, height: r * 2 }, { editorBody: true }),
+    pathCommand(circlePath(r, r, r), paintStyle({ fill, stroke, width, dash: group ? [5, 5] : [] }), { x: 0, y: 0, width: r * 2, height: r * 2 }, { editorBody: true }),
   ];
   if (imageKey) {
     const inset = r * 2 - 6;
@@ -175,8 +176,12 @@ const folderPainter: NodePainter = {
       ...statusCommands(input),
     ];
     if (input.attributes["m3e:badge"] === "scope") {
-      commands.push(textCommand("scope", input.width - 46, 14, 12, paintStyle({ fill: input.theme.accent }), {
-        font: fontCss(12, 700, false, input.theme.fontFamily),
+      const count = input.collapsedCount ?? 0;
+      const pill = count > 0 ? Math.max(26, String(Math.max(1, count)).length * 14 + 14) : 0;
+      const pad = input.isRoot ? 28 : 18;
+      const x = input.width + (pill ? pad + pill / 2 + 8 : 18);
+      commands.push(textCommand("scope", x, input.height / 2 + 6, 18, paintStyle({ fill: "#9a6b1f" }), {
+        font: fontCss(18, 700, false, input.theme.fontFamily),
         editorBody: true,
       }));
     }
@@ -194,7 +199,23 @@ const aliasPainter: NodePainter = {
     const color = state === "write" ? "#12774b" : state === "broken" ? input.theme.danger : state === "read" ? "#2f5fd9" : input.theme.label;
     const colored = { ...input, attributes: { ...input.attributes, "m3e:color": input.attributes["m3e:color"] || color } };
     const commands: PaintCommand[] = [];
-    if (input.attributes["m3e:bg"]) commands.push(boxCommand(input, "#ffffff", "#666666", 2, 12));
+    const frame = state === "write"
+      ? { fill: "rgba(17,153,92,0.1)", stroke: "#11995c", dash: [] as number[] }
+      : state === "broken"
+        ? { fill: "rgba(214,75,75,0.1)", stroke: input.theme.danger, dash: [10, 6] }
+        : state === "read"
+          ? { fill: "rgba(56,115,255,0.08)", stroke: "#3873ff", dash: [6, 4] }
+          : null;
+    if (frame) {
+      commands.push(pathCommand(roundRectPath(0, 0, input.width, input.height, 8), paintStyle({
+        fill: input.attributes["m3e:bg"] || frame.fill,
+        stroke: input.attributes["m3e:border"] || frame.stroke,
+        width: 1.5,
+        dash: frame.dash,
+      }), { x: 0, y: 0, width: input.width, height: input.height }, { editorBody: true }));
+    } else if (input.attributes["m3e:bg"]) {
+      commands.push(boxCommand(input, "#ffffff", "#666666", 2, 12));
+    }
     commands.push(...labelCommands(colored, 0, false, true));
     return commands;
   },
@@ -207,6 +228,9 @@ const imagePainter: NodePainter = {
   draw(input) {
     const key = imageKeyOf(input);
     if (input.surface === "scatter") return scatterDisc(input, key);
+    if (!key && !input.attributes["m3e:bg"] && !input.attributes["m3e:border"]) {
+      return [...labelCommands(input, 0, false), ...statusCommands(input)];
+    }
     const commands: PaintCommand[] = [
       boxCommand(input, "#f7f7f8", "#666666", 2, 8),
     ];

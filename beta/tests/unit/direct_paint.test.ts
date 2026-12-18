@@ -96,7 +96,11 @@ describe("node draw registry", () => {
     const folder = resolvePainter({ nodeType: "folder", isRoot: false, surface: "tree" }).draw(emptyPaintInput({
       nodeType: "folder", attributes: { "m3e:badge": "scope" }, text: "Folder", width: 140, height: 40,
     }));
-    expect(folder.some((command) => command.kind === "text" && command.text === "scope")).toBe(true);
+    expect(folder.some((command) => command.kind === "text" && command.text === "scope" && (command.x || 0) > 140)).toBe(true);
+    const alias = resolvePainter({ nodeType: "alias", isRoot: false, surface: "tree" }).draw(emptyPaintInput({
+      nodeType: "alias", attributes: { "m3e:alias-state": "read" }, text: "See notes", width: 120, height: 38,
+    }));
+    expect(alias.some((command) => command.style.stroke === "#3873ff" && command.style.dash?.[0] === 6)).toBe(true);
   });
 });
 
@@ -124,6 +128,40 @@ describe("direct scene builder", () => {
     expect(built.snapshot.edges[0]?.points.length).toBeGreaterThanOrEqual(2);
     expect(built.collapseHits[0]?.nodeId).toBe("n");
     expect(typeof document === "undefined" || true).toBe(true);
+  });
+
+  test("a disperse collapsed group keeps the count in the label and dashes the disc", () => {
+    const theme = { ...DEFAULT_THEME, scatterFill: "#60a5fa", scatterStroke: "#0a0a12" };
+    const built = buildDirectScene(request({
+      surface: "scatter",
+      theme,
+      nodes: [node({
+        surface: "scatter", text: "Packed ×1", collapsedCount: 1, theme,
+        visual: { x: 10, y: 10, w: 48, h: 48 },
+        hit: { shape: "circle", x: 10, y: 10, w: 48, h: 48 },
+      })],
+    }));
+    const commands = built.snapshot.paintScene?.commands || [];
+    expect(commands.some((command) => command.text === "1")).toBe(false);
+    expect(commands.some((command) => command.text === "Packed ×1")).toBe(true);
+    expect(commands.some((command) => command.style.fill === "#818cf8" && command.style.dash?.[0] === 5)).toBe(true);
+    expect(built.collapseHits).toHaveLength(0);
+  });
+
+  test("a disperse graph link keeps a straight shaft and a marker arrow", () => {
+    const built = buildDirectScene(request({
+      surface: "scatter",
+      edges: [{
+        id: "link-1", kind: "graph-link", d: "M 10 10 L 80 40", sourceNodeId: "n", targetNodeId: "m",
+        color: "#555555", width: 4, direction: "forward", label: "to", labelX: 40, labelY: 20,
+      }],
+    }));
+    const commands = built.snapshot.paintScene?.commands || [];
+    const shaft = commands.find((command) => command.path === "M 10 10 L 80 40");
+    expect(shaft?.scatterLinkId).toBe("link-1");
+    expect(shaft?.sourceNodeId).toBe("n");
+    expect(commands.some((command) => command.scatterLinkId === "link-1" && command.marker?.end === "end")).toBe(true);
+    expect(commands.find((command) => command.text === "to")?.scatterLinkId).toBe("link-1");
   });
 
   test("selection refresh replaces one node's commands", () => {

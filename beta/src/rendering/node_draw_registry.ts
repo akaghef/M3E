@@ -24,6 +24,10 @@ export interface NodePaintInput {
   selected: boolean;
   primary: boolean;
   relationEndpoint: boolean;
+  /** Disperse collapsed group. The label already carries the count. */
+  collapsedGroup?: boolean;
+  /** Hidden children. The folder scope word steps past the count pill when this is set. */
+  collapsedCount?: number;
   theme: DirectTheme;
 }
 
@@ -105,6 +109,8 @@ export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePain
     selected: partial.selected ?? false,
     primary: partial.primary ?? false,
     relationEndpoint: partial.relationEndpoint ?? false,
+    collapsedGroup: partial.collapsedGroup ?? false,
+    collapsedCount: partial.collapsedCount,
     theme: partial.theme || DEFAULT_THEME,
   };
 }

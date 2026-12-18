@@ -23,6 +23,8 @@ export interface DirectNode {
   lock: "none" | "self" | "other";
   dropTarget: boolean;
   collapsedCount?: number;
+  /** 1 is fully shown. A view filter uses 0.18 for a dimmed node. */
+  opacity?: number;
   theme: DirectTheme;
 }
 

@@ -102,6 +102,13 @@ import {
   screenToWorld,
   worldToScreen,
 } from "./webgl_projection";
+import { collectDirectScene } from "./direct_surface";
+import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
+import { emptyPaintInput, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
+import { DEFAULT_THEME, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
+import { onImageReady } from "../rendering/image_bitmaps";
+import type { CollapseHit } from "../rendering/common_scene_paint";
+import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
 
 type PublicLayoutOptions = Pick<LayoutOptions, "spacing" | "direction" | "depthAlign" | "edge" | "link">;
 
@@ -724,6 +731,7 @@ displayScripts.subscribe(() => {
   appliedRules = active;
   scriptPaint.reset(map?.state, active);
   if (!lastLayout) return;
+  if (canvas.dataset.directPaint === "1") { scheduleRender(); return; }
   applyViewFilter();
   if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
 });
@@ -733,6 +741,7 @@ viewerFilter.subscribe(() => {
   if (selection === paintedFilterSelection) return;
   paintedFilterSelection = selection;
   if (!lastLayout) return;
+  if (canvas.dataset.directPaint === "1") { scheduleRender(); return; }
   applyViewFilter();
   if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
 });
@@ -762,6 +771,9 @@ let webglFallbackReason: string | null = null;
 let webglHoveredNodeId: string | null = null;
 let webglHoverFrame: number | null = null;
 let webglLastSnapshot: RenderSnapshot | null = null;
+let directSnapshot: RenderSnapshot | null = null;
+let directRequest: DirectSceneRequest | null = null;
+let directCollapseHits: CollapseHit[] = [];
 let webglActivationFrame: number | null = null;
 let webglDragBaseSnapshot: RenderSnapshot | null = null;
 let webglGraphLinkControls: HTMLElement | null = null;
@@ -4625,9 +4637,6 @@ function refreshLinearPanelCanvasLayout(): boolean {
 }
 
 function webglSurfaceSupported(): boolean {
-  // Agent glyphs use the shared SVG renderer until the WebGL renderer supports them.
-  if (map && agentNodePresence.has(map.state)) return false;
-  if (orreryNetwork.enabled) return false; // NETWORK retains the existing SVG renderer until card WebGL parity.
   return WEBGL_RENDERER_REQUESTED && !webglFallbackReason && (viewState.surfaceViewMode === "tree" || currentSurfaceIsScatterMode());
 }
 
@@ -4726,6 +4735,7 @@ function svgShapeBox(shape: SVGGraphicsElement): { x: number; y: number; width: 
 
 /** Converts the existing canonical SVG scene into a read-only GPU projection. */
 function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
+  if (canvas.dataset.directPaint === "1" && directSnapshot) return directSnapshot;
   if (!incrementalProjection) {
     snapshotNodeCache = new WeakMap();
     snapshotEdgeCache = new WeakMap();
@@ -7557,6 +7567,23 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
   const next = dispersePositionFrame(webglLastSnapshot, lastLayout, snapshot);
   if (!next) { disperseFastGate = `topology=${webglLastSnapshot.nodes.length}/${snapshot.nodes.length} links=${webglLastSnapshot.graphLinks.length}`; return false; }
   disperseFastFrames++; disperseFastGate = "positions";
+  if (canvas.dataset.directPaint === "1" && directRequest && lastLayout) {
+    for (const node of directRequest.nodes) {
+      const before = lastLayout.pos[node.id];
+      const after = next.layout.pos[node.id];
+      if (!before || !after) continue;
+      const dx = after.x - before.x, dy = after.y - before.y;
+      node.visual = { ...node.visual, x: node.visual.x + dx, y: node.visual.y + dy };
+      node.hit = { ...node.hit, x: node.hit.x + dx, y: node.hit.y + dy };
+    }
+    for (const hit of directCollapseHits) {
+      const before = lastLayout.pos[hit.nodeId];
+      const after = next.layout.pos[hit.nodeId];
+      if (!before || !after) continue;
+      hit.x += after.x - before.x; hit.y += after.y - before.y;
+    }
+    directSnapshot = next.scene;
+  }
   lastLayout = next.layout; webglLastSnapshot = next.scene;
   syncAgentActivity();
   contentMinX = next.scene.bounds.minX; contentMinY = next.scene.bounds.minY;
@@ -7658,6 +7685,11 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
   if (!node) {
     return { w: 120, h: VIEWER_TUNING.layout.leafHeight };
   }
+  const measureFont = config.mode === "tree"
+    ? (nodeId === displayRootId ? VIEWER_TUNING.typography.rootFont : VIEWER_TUNING.typography.nodeFont)
+    : (nodeId === displayRootId ? config.rootFontSize : config.fontSize);
+  const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"));
+  if (own) return { w: own.w, h: own.h, fontSize: measureFont };
   const agent = readAgentNode(node);
   if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
   if (agent) return agentNodeMetric(agent);
@@ -7725,7 +7757,7 @@ function cachedLayoutNode(state: AppState, id: string, root: string, config: Str
   const node = state.nodes[id]!;
   const key = JSON.stringify([uiLabel(node), node.text, isLatexNode(node), id === root,
     visibleChildren(node).length === 0, explicitNodeLabelWidth(node), defaultWrapCharacters,
-    readAgentNode(node), parseNodeComponent(node)?.kind, config]);
+    readAgentNode(node), parseNodeComponent(node)?.kind, node.extensions, node.attributes, config]);
   return layoutMetricCache.get(id, key, () => measureLayoutNode(state, id, root, config));
 }
 
@@ -7822,7 +7854,8 @@ function buildLayout(state: AppState): LayoutResult {
       const radius = scatterRadiusFor(id, depthOf[id], ids.length), fontSize = scatterFontSizeFor(radius);
       const agent = readAgentNode(state.nodes[id]);
       const label = scatterDisplayLabel(state.nodes[id]);
-      const cardSize = parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent);
+      const own = ownNodeMeasure(directMeasureInput(state.nodes[id]!, fontSize, "scatter"));
+      const cardSize = own || (parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent));
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
       return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize }];
     }));
@@ -7978,8 +8011,8 @@ function layoutEdgePath(
 }
 
 function graphLinkPathForRoute(
-  source: EdgeConnectionPoint,
-  target: EdgeConnectionPoint,
+  source: { x: number; y: number; side?: EdgeAnchorSide },
+  target: { x: number; y: number; side?: EdgeAnchorSide },
   route: SurfaceLinkRoute,
   waveOffset = 0,
 ): string {
@@ -7990,19 +8023,266 @@ function graphLinkPathForRoute(
     const midX = source.x + (target.x - source.x) * 0.5;
     return roundedOrthogonalPath(source.x, source.y, target.x, target.y, { radius: 9, midX });
   }
-  return graphLinkPathWithPorts(source, target, waveOffset);
+  return graphLinkPathWithPorts(
+    { x: source.x, y: source.y, side: source.side || "right" },
+    { x: target.x, y: target.y, side: target.side || "left" },
+    waveOffset,
+  );
 }
 
 function graphLinkLabelPointForRoute(
-  source: EdgeConnectionPoint,
-  target: EdgeConnectionPoint,
+  source: { x: number; y: number; side?: EdgeAnchorSide },
+  target: { x: number; y: number; side?: EdgeAnchorSide },
   route: SurfaceLinkRoute,
   waveOffset = 0,
 ): { x: number; y: number } {
   if (route === "straight" || route === "orthogonal") {
     return { x: (source.x + target.x) / 2, y: (source.y + target.y) / 2 };
   }
-  return graphLinkLabelPointWithPorts(source, target, waveOffset);
+  return graphLinkLabelPointWithPorts(
+    { x: source.x, y: source.y, side: source.side || "right" },
+    { x: target.x, y: target.y, side: target.side || "left" },
+    waveOffset,
+  );
+}
+
+function cssVar(name: string, fallback: string): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function directTheme(): DirectTheme {
+  const scatter = document.body.classList.contains("scatter-surface-active");
+  const dark = document.documentElement.dataset.theme === "dark";
+  return {
+    accent: cssVar("--accent", DEFAULT_THEME.accent),
+    accentSoft: cssVar("--accent-soft", DEFAULT_THEME.accentSoft),
+    danger: cssVar("--danger", DEFAULT_THEME.danger),
+    ink: cssVar("--ink", DEFAULT_THEME.ink),
+    label: dark ? "#f8fafc" : "#232323",
+    muted: "#666666",
+    scatterFill: scatter ? "#60a5fa" : "#ffffff",
+    scatterStroke: scatter ? "#0a0a12" : "#969696",
+    groupFill: "rgba(95,127,173,0.06)",
+    groupStroke: "#5f7fad",
+    guideStroke: scatter ? "rgba(56,189,248,0.46)" : "rgba(70,105,150,0.3)",
+    fontFamily: DEFAULT_THEME.fontFamily,
+  };
+}
+
+function directStyleAttributes(node: TreeNode): Record<string, string | undefined> {
+  const style = effectiveNodeStyleAttrs(node);
+  const attributes: Record<string, string | undefined> = {};
+  if (style.bg) attributes["m3e:bg"] = style.bg;
+  if (style.color) attributes["m3e:color"] = style.color;
+  if (style.border) attributes["m3e:border"] = style.border;
+  if (style.borderStyle) attributes["m3e:border-style"] = style.borderStyle;
+  if (style.borderWidth != null) attributes["m3e:border-width"] = String(style.borderWidth);
+  if (style.shape) attributes["m3e:shape"] = style.shape;
+  if (style.status) attributes["m3e:status"] = style.status;
+  if (style.edgeColor) attributes["m3e:edge-color"] = style.edgeColor;
+  if (style.edgeStyle) attributes["m3e:edge-style"] = style.edgeStyle;
+  if (style.edgeWidth != null) attributes["m3e:edge-width"] = String(style.edgeWidth);
+  if (style.confidence != null) attributes["m3e:certainty"] = String(Math.round(style.confidence * 100));
+  else if (typeof node.certainty === "number" && node.certainty >= 0) attributes["m3e:certainty"] = String(node.certainty);
+  const image = (node.attributes?.["m3e:image"] || "").trim();
+  if (image) attributes["m3e:image"] = image;
+  const link = (node.link || "").trim();
+  if (link) attributes["link"] = link;
+  const styleJson = node.attributes?.["m3e:style"];
+  if (styleJson) attributes["m3e:style"] = styleJson;
+  return attributes;
+}
+
+function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | "scatter"): NodePaintInput {
+  const text = uiLabel(node);
+  return emptyPaintInput({
+    id: node.id,
+    text,
+    body: node.text || "",
+    nodeType: node.nodeType || "text",
+    extensions: node.extensions ? [...node.extensions] : [],
+    attributes: directStyleAttributes(node),
+    labelLines: splitLabelLines(text),
+    fontSize,
+    surface,
+    isRoot: false,
+  });
+}
+
+function directAlias(node: TreeNode): "none" | "read" | "write" | "broken" {
+  if (!isAliasNode(node)) return "none";
+  if (isBrokenAlias(node)) return "broken";
+  return aliasAccess(node) === "write" ? "write" : "read";
+}
+
+function directLock(id: string): "none" | "self" | "other" {
+  const nodeLock = scopeLockMap.get(id);
+  if (!nodeLock) return "none";
+  return nodeLock.entityId === collabEntityId ? "self" : "other";
+}
+
+function directCollapsedCount(node: TreeNode): number | undefined {
+  const entered = scopeView.entryChildCount(node.id);
+  if (entered) return entered;
+  if (viewState.collapsedIds.has(node.id) && (node.children || []).length > 0) return Math.max(1, countHiddenDescendants(node.id));
+  return undefined;
+}
+
+function directAnnotations(state: AppState): DirectAnnotation[] {
+  const scopeId = normalizedCurrentScopeId();
+  const list: DirectAnnotation[] = [];
+  for (const annotation of Object.values(state.annotations || {})) {
+    if (annotation.scopeId && annotation.scopeId !== scopeId) continue;
+    if (annotation.kind === "pen") {
+      list.push({ id: annotation.id, kind: "pen", d: annotation.d, stroke: annotation.stroke, strokeWidth: annotation.strokeWidth, opacity: annotation.opacity });
+    } else if (annotation.kind === "text") {
+      list.push({ id: annotation.id, kind: "text", text: annotation.text, x: annotation.x, y: annotation.y, fill: annotation.fill, fontSize: annotation.fontSize });
+    }
+  }
+  if (penDraft && penDraft.scopeId === scopeId && penDraft.d) {
+    list.push({ id: "draft", kind: "pen", d: penDraft.d, stroke: penDraft.stroke, strokeWidth: penDraft.strokeWidth, opacity: penDraft.opacity });
+  }
+  return list;
+}
+
+function directNodeLabel(node: TreeNode, scatter: boolean): string {
+  const styles = effectiveNodeStyleAttrs(node);
+  if (scatter) {
+    const base = scatterDisplayLabel(node);
+    return styles.icon ? `${styles.icon} ${base}` : base;
+  }
+  return diagramLabel(node, styles);
+}
+
+/** Tree and Disperse paint from layout. The SVG scene is cleared and not rebuilt. */
+function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootId: string): boolean {
+  const scatter = currentSurfaceIsScatterMode();
+  if (viewState.surfaceViewMode !== "tree" && !scatter) {
+    canvas.dataset.directPaint = "0";
+    canvas.dataset.svgSceneBuilt = "1";
+    directSnapshot = null;
+    directRequest = null;
+    directCollapseHits = [];
+    return false;
+  }
+  syncThinkingModeUi();
+  setLabelMeasurer((text, size) => drawnTextWidth(text, size, 450));
+  canvas.dataset.directPaint = "1";
+  canvas.dataset.svgSceneBuilt = "0";
+  displayScripts.enter(WORKSPACE_ID, LOCAL_MAP_ID);
+  scriptPaint.reset(state, appliedRules);
+  viewerFilter.enterMap(LOCAL_MAP_ID);
+  const structuredMode = structuredSurfaceMode() || "tree";
+  const pos = layout.pos;
+  const drop = viewState.dragState?.proposal?.kind === "reparent" ? viewState.dragState.proposal.parentId : null;
+  const request = collectDirectScene({
+    stateNodes: state.nodes,
+    links: state.links || {},
+    layout,
+    scatter,
+    displayRootId,
+    theme: directTheme(),
+    selectedIds: viewState.selectedNodeIds,
+    primaryId: viewState.selectedNodeId,
+    dropTargetId: drop,
+    collapsedIds: viewState.collapsedIds,
+    selectedLinkId: selectedGraphLinkId,
+    palette: VIEWER_TUNING.palette.edgeColors,
+    nodeHitHeight: VIEWER_TUNING.layout.nodeHitHeight,
+    label: (node) => directNodeLabel(node, scatter),
+    children: (id) => state.nodes[id] ? visibleChildren(state.nodes[id]) : [],
+    inScope: isNodeInScope,
+    runtime: (id) => orreryNetwork.isRuntimeNode(id),
+    parentChild: isParentChildPair,
+    scatterRenderId: (id) => scatterRenderNodeIdFor(state, id, pos),
+    normalizeLink: normalizeGraphLink,
+    portal: isScopePortalNode,
+    alias: directAlias,
+    lock: directLock,
+    badge: nodeBadge,
+    collapsedCount: directCollapsedCount,
+    styleAttributes: directStyleAttributes,
+    scriptNode: (id) => scriptPaint.node(id),
+    scriptEdge: (source, target, linkId) => scriptPaint.edge(source, target, linkId),
+    dimmed: (id) => {
+      const { result } = viewerFilter.getSnapshot();
+      return result.active && !result.nodes.has(id);
+    },
+    parentPath: (parent, child) => {
+      const routed = layoutEdgePath(structuredMode, parent, child);
+      return { d: routed.d, labelX: routed.labelX, labelY: routed.labelY };
+    },
+    linkEnds: (source, target, link) => edgeEndsForGraphLink(source, target, link, 0, "tree"),
+    linkPath: (source, target, wave) => graphLinkPathForRoute(source, target, viewState.surfaceLinkRoute, wave),
+    linkLabel: (source, target, wave) => graphLinkLabelPointForRoute(source, target, viewState.surfaceLinkRoute, wave),
+    scatterLine: scatterLineEndpoints,
+    onGraph: (key, link, source, target) => lineSelection.graph(key, link, source, target),
+    onParent: (parent, child) => lineSelection.parent(parent, child),
+    annotations: directAnnotations(state),
+  });
+  lineSelection.finish();
+  const relation = lineSelection.relationPaint();
+  const endpoints = new Set(relation.nodeIds);
+  for (const node of request.nodes) node.relationEndpoint = endpoints.has(node.id);
+  if (relation.groupId) {
+    const group = request.groups.find((item) => item.id === relation.groupId);
+    if (group) group.selected = true;
+  }
+  if (relation.selectedKey) {
+    const edge = request.edges.find((item) => item.id === relation.selectedKey);
+    if (edge) edge.selected = true;
+  }
+  if (scatter) request.guide = lineSelection.guideLine();
+  const built = buildDirectScene(request);
+  directSnapshot = built.snapshot;
+  directRequest = request;
+  directCollapseHits = built.collapseHits;
+  retainedSvgScene.update(canvas, [], true);
+  const bounds = built.snapshot.bounds;
+  contentMinX = bounds.minX;
+  contentMinY = bounds.minY;
+  contentWidth = Math.max(1, bounds.maxX - bounds.minX);
+  contentHeight = Math.max(1, bounds.maxY - bounds.minY);
+  canvas.setAttribute("width", String(contentWidth));
+  canvas.setAttribute("height", String(contentHeight));
+  canvas.setAttribute("viewBox", `${contentMinX} ${contentMinY} ${contentWidth} ${contentHeight}`);
+  webglPaintedSelection = new Set(viewState.selectedNodeIds);
+  webglPaintedPrimary = viewState.selectedNodeId;
+  webglPaintedLink = selectedGraphLinkId;
+  paintedDragNodes.clear();
+  if (viewState.dragState) paintedDragNodes.add(viewState.dragState.sourceNodeId);
+  if (viewState.dragState?.proposal?.kind === "reparent") paintedDragNodes.add(viewState.dragState.proposal.parentId);
+  board.dataset.renderRevision = String(renderRevision);
+  board.dataset.editWork = JSON.stringify({ incremental: false, measured: layoutMetricCache.computed,
+    layouts: activeLayoutCache.result.computed, branches: treeSpanCache.computed, nodes: request.nodes.length, edges: request.edges.length, fragments: 0 });
+  if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
+  else { deactivateWebGLProjection(); applyZoom(); }
+  const version = map?.version ?? "n/a";
+  const savedAt = map?.savedAt ?? "n/a";
+  const nodeCount = Object.keys(state.nodes).length;
+  const linkCount = request.edges.filter((edge) => edge.kind === "graph-link").length;
+  const annotationCount = Object.keys(state.annotations || {}).length;
+  const selected = state.nodes[viewState.selectedNodeId];
+  const linkSourceLabel = viewState.linkSourceNodeId && state.nodes[viewState.linkSourceNodeId]
+    ? uiLabel(state.nodes[viewState.linkSourceNodeId]!)
+    : "none";
+  const moveNodes = Array.from(viewState.reparentSourceIds)
+    .map((nodeId) => state.nodes[nodeId])
+    .filter((node): node is TreeNode => Boolean(node));
+  metaEl.dataset.selectedNodeId = selected?.id || "";
+  metaEl.dataset.selectedNodeLabel = selected ? uiLabel(selected) : "";
+  metaEl.dataset.scopeId = normalizedCurrentScopeId();
+  metaEl.dataset.mapId = LOCAL_MAP_ID;
+  renderedMetaPrefix = `workspace: ${WORKSPACE_LABEL} (${WORKSPACE_ID}) | map: ${MAP_LABEL} (${LOCAL_MAP_ID}) | slug: ${MAP_SLUG} | cloud: ${CLOUD_MAP_ID} | version: ${version} | savedAt: ${savedAt} | nodes: ${nodeCount} | links: ${linkCount} | annotations: ${annotationCount} | scope: ${normalizedCurrentScopeId()}`;
+  renderedMetaSuffix = ` | link-source: ${linkSourceLabel} | move-node: ${moveNodes.length > 0 ? `${moveNodes.length} selected` : "none"}`;
+  syncNodeSelectionPresentation();
+  updateScopeMeta();
+  updateScopeSummary();
+  updateMapTitle();
+  renderLinearPanel();
+  patchDocumentScene = () => false;
+  return true;
 }
 
 function render(incremental = false): void {
@@ -8054,6 +8334,9 @@ function renderScene(incremental: boolean): void {
   normalizeSelectionState();
 
   const state = orreryNetwork.readView(map.state);
+  if (viewState.surfaceViewMode === "tree" || currentSurfaceIsScatterMode()) {
+    setLabelMeasurer((text, size) => drawnTextWidth(text, size, 450));
+  }
   if (!viewState.currentScopeRootId || !state.nodes[viewState.currentScopeRootId]) {
     viewState.currentScopeRootId = state.rootId;
   }
@@ -8076,6 +8359,7 @@ function renderScene(incremental: boolean): void {
   const paintDependency = (id: string) => JSON.stringify([state.nodes[id]?.parentId, effectiveNodeStyleAttrs(state.nodes[id]), state.nodes[id]?.targetNodeId]);
   const pos = layout.pos;
   lineSelection.begin(layout, `${LOCAL_MAP_ID}:${scope}:${viewState.concretenessLevel}`);
+  if (renderDirectSurface(state, layout, displayRootId)) return;
   const nodeExtents = new SceneBounds();
   let maxX = VIEWER_TUNING.layout.minCanvasWidth, maxY = VIEWER_TUNING.layout.minCanvasHeight;
   const extent = (id: string, output = { maxX: 0, maxY: 0 }) => nodeExtents.set(id, {x:0,y:0,
@@ -9606,7 +9890,16 @@ function scheduleSelectionRefresh(): void {
     if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);
     }
-    if (changed.size && webgl) {
+    if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
+      for (const id of changed) {
+        const node = directRequest.nodes.find((item) => item.id === id);
+        if (!node) continue;
+        node.selected = viewState.selectedNodeIds.has(id);
+        node.primary = viewState.selectedNodeId === id;
+      }
+      const scene = webglProjection!.updateNodePaint(paintDirectNodes(directRequest, changed), changed);
+      if (scene) webglLastSnapshot = { ...webglLastSnapshot!, paintScene: scene };
+    } else if (changed.size && webgl) {
       // Retain layout, hit geometry and all unrelated GPU tiles. Only old/new
       // selection paint changes; keep the canonical SVG's fill/font styling.
       changed.forEach((id) => {
@@ -14107,11 +14400,17 @@ function selectedFitNodeIds(includeDescendants: boolean): Set<string> {
   };
   visit(id);
   // Rootless surfaces have a layout root but no painted root node.
-  return new Set([...ids].filter(nodeId => retainedSvgScene.element(`node:${nodeId}`)));
+  return new Set([...ids].filter((nodeId) => canvas.dataset.directPaint === "1"
+    ? Boolean(lastLayout?.pos[nodeId] && (nodeId !== currentScopeRootId() || !currentSurfaceIsScatterMode()))
+    : retainedSvgScene.element(`node:${nodeId}`)));
 }
 
 /** Box of the whole drawn scene: from the markup when every fragment allows it, otherwise measured. */
 function sceneBox(): MarkupBox {
+  if (canvas.dataset.directPaint === "1" && directSnapshot) {
+    const box = directSnapshot.bounds;
+    return { x: box.minX, y: box.minY, width: Math.max(0, box.maxX - box.minX), height: Math.max(0, box.maxY - box.minY) };
+  }
   retainedSceneBounds.clear();
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, known = true;
   for (const fragment of Array.from(retainedSvgScene.elements())) {
@@ -14147,6 +14446,13 @@ function fitTarget(mode: FitMode, options: CameraMoveOptions = {}): boolean {
   // also contains the linear panel and minimum padding, which are not graph fit.
   let wasHidden: boolean | null = null;
   try {
+    if (canvas.dataset.directPaint === "1" && directRequest) {
+      for (const node of directRequest.nodes) {
+        if (selected && !selected.has(node.id)) continue;
+        include(node.visual.x, node.visual.y, node.visual.w, node.visual.h);
+      }
+      if (!selected) for (const group of directRequest.groups) include(group.x, group.y, group.w, group.h);
+    }
     for (const fragment of Array.from(retainedSvgScene.elements())) {
       const key = fragment.dataset.renderKey || "";
       let wanted = key.startsWith("node:") || key.startsWith("edge:") ||
@@ -16045,6 +16351,25 @@ function performScatterNodeAction(nodeId: string): boolean {
 /** WebGL hit testing feeds the same structural drag commands as SVG. */
 webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
   if (!isWebGLRendererActive() || event.button !== 0 || !webglProjection || annotationTool !== "select") return;
+  if (canvas.dataset.directPaint === "1") {
+    const world = webglClientToWorld(event.clientX, event.clientY);
+    if (world) {
+      for (let index = directCollapseHits.length - 1; index >= 0; index -= 1) {
+        const badge = directCollapseHits[index]!;
+        if (world.x < badge.x || world.x > badge.x + badge.w || world.y < badge.y || world.y > badge.y + badge.h) continue;
+        event.preventDefault();
+        event.stopPropagation();
+        setSingleSelection(badge.nodeId, false);
+        if (viewState.collapsedIds.has(badge.nodeId)) {
+          viewState.collapsedIds.delete(badge.nodeId);
+          scheduleRender();
+          setStatus("Expanded collapsed branch.");
+        }
+        focusBoard(board);
+        return;
+      }
+    }
+  }
   const hit = webglProjection.hitTest(event.clientX, event.clientY);
   if (!hit) {
     if (currentSurfaceIsScatterMode() && scatterToolMode === "add-node" && !isReadOnlyLink()) {
@@ -17695,8 +18020,22 @@ window.addEventListener("beforeunload", () => {
 });
 
 // Read-only diagnostics for acceptance and profiling; no mutation API.
-Object.assign(window, { disperseDiagnostics: () => ({ snapshot: disperseForce.snapshot(), pendingFrame: scatterAnimationFrame !== null,
-  renderer: { requested: REQUESTED_RENDERER, active: isWebGLRendererActive(), fallback: webglFallbackReason }, fastFrames: disperseFastFrames, fastGate: disperseFastGate, frameTimes: [...disperseFrameTimes], stepMs: disperseForce.lastStepMs, engine: "ot-barnes-hut", enabled: scatterAnimationEnabled }) });
+function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
+  return {
+    surface: viewState.surfaceViewMode,
+    directPaint: canvas.dataset.directPaint === "1",
+    svgSceneBuilt: canvas.dataset.svgSceneBuilt === "1",
+    sceneElementCount: canvas.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline, text, image, foreignObject, use").length,
+  };
+}
+onImageReady((imageKey) => {
+  if (canvas.dataset.directPaint === "1") webglProjection?.repaintImage(imageKey);
+});
+Object.assign(window, {
+  m3eRenderDiagnostics,
+  disperseDiagnostics: () => ({ snapshot: disperseForce.snapshot(), pendingFrame: scatterAnimationFrame !== null,
+    renderer: { requested: REQUESTED_RENDERER, active: isWebGLRendererActive(), fallback: webglFallbackReason }, fastFrames: disperseFastFrames, fastGate: disperseFastGate, frameTimes: [...disperseFrameTimes], stepMs: disperseForce.lastStepMs, engine: "ot-barnes-hut", enabled: scatterAnimationEnabled, ...m3eRenderDiagnostics() }),
+});
 function releaseDisperseDrag(event?: Event): void {
   if (viewState.dragState?.mode !== "scatter") return;
   if (event instanceof PointerEvent && event.pointerId !== viewState.dragState.pointerId) return;

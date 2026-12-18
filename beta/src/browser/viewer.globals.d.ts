@@ -44,6 +44,8 @@ interface TreeNode {
   isBroken?: boolean;
   /** 0 to 100 as a percentage; absent or -1 when unset (Database_Spec 3.2). */
   certainty?: number;
+  /** Extension names on this node: `name@version`. Omitted when empty. */
+  extensions?: string[];
 }
 
 interface GraphLink {

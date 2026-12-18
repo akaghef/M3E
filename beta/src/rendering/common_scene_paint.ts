@@ -37,7 +37,7 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
     }), node.id));
   }
   let collapse: CollapseHit | null = null;
-  if (node.collapsedCount && node.collapsedCount > 0) {
+  if (node.collapsedCount && node.collapsedCount > 0 && node.surface !== "scatter") {
     const label = String(Math.max(1, node.collapsedCount));
     const w = Math.max(26, label.length * 14 + 14);
     const h = 24;
@@ -55,9 +55,15 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
   if (node.alias !== "none") {
     const word = node.alias;
     const color = word === "write" ? "#12774b" : word === "broken" ? theme.danger : "#2f5fd9";
-    commands.push(owned(textCommand(word, box.x + box.w + 6, box.y + 14, 12, paintStyle({ fill: color }), {
-      font: fontCss(12, 700, false, theme.fontFamily),
-    }), node.id));
+    const scatter = node.surface === "scatter";
+    commands.push(owned(textCommand(
+      word,
+      box.x + box.w + (scatter ? 8 : 18),
+      scatter ? box.y + 4 : box.y + box.h / 2 + 6,
+      scatter ? 12 : 18,
+      paintStyle({ fill: color }),
+      { font: fontCss(scatter ? 12 : 18, 700, false, theme.fontFamily) },
+    ), node.id));
   }
   if (node.lock !== "none") {
     const color = node.lock === "self" ? theme.accent : theme.danger;
