@@ -22,11 +22,14 @@ if [[ -z "${M3E_NEO4J_PASSWORD_FILE:-}" && -z "${M3E_NEO4J_PASSWORD:-}" && -f "$
 fi
 export M3E_SEED_DB_PATH="${M3E_SEED_DB_PATH:-$M3E_HOME/seeds/core-seed.sqlite}"
 export M3E_CHANNEL="${M3E_CHANNEL:-beta}"
-export M3E_WORKSPACE_ID="${M3E_WORKSPACE_ID:-ws_REMH1Z5TFA7S93R3HA0XK58JNR}"
-export M3E_WORKSPACE_LABEL="${M3E_WORKSPACE_LABEL:-Akaghef-personal}"
-export M3E_MAP_ID="${M3E_MAP_ID:-map_BG9BZP6NRDTEH1JYNDFGS6S3T5}"
-export M3E_MAP_LABEL="${M3E_MAP_LABEL:-開発}"
-export M3E_MAP_SLUG="${M3E_MAP_SLUG:-beta-dev}"
+# Beta is the test channel: everyday data (Akaghef-personal) runs on Final, so the default
+# workspace is the test workspace. A local-mode workspace must not be opened by two servers
+# on one device (Channel_Release_Policy.md).
+export M3E_WORKSPACE_ID="${M3E_WORKSPACE_ID:-sandbox}"
+export M3E_WORKSPACE_LABEL="${M3E_WORKSPACE_LABEL:-Sandbox}"
+export M3E_MAP_ID="${M3E_MAP_ID:-akaghef-beta}"
+export M3E_MAP_LABEL="${M3E_MAP_LABEL:-Akaghef-Beta}"
+export M3E_MAP_SLUG="${M3E_MAP_SLUG:-akaghef-beta}"
 export M3E_DATA_DIR="${M3E_DATA_DIR:-$M3E_HOME/workspaces/$M3E_WORKSPACE_ID}"
 export M3E_DB_FILE="${M3E_DB_FILE:-data.sqlite}"
 export M3E_PORT="$PORT"

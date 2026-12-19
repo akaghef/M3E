@@ -5,6 +5,23 @@
 
 ---
 
+## 2026-12-18-004
+
+- Date: 2026-12-18
+- Topic: akaghef の普段のデータを Final に置き、Beta を試験用にする
+- Status: accepted
+- Decision:
+  - この Mac では、普段のデータの workspace（Akaghef-personal、Mac mini の hub の複製）を Final（38482）で開く。Beta（4173）は試験用の workspace（sandbox）で開く。
+  - Final は短い周期で更新する。CI を通った dev-beta の commit から版を出し、版ごとに akaghef が承認する。
+  - 2026-11-24 の「当面は Beta で本人のデータと試験の書き込みを分けない」運用はここで終える。
+- Conditions:
+  - hub の複製を開く workspace は、一つの端末で同時に一つの server だけが開く（store に server の間の排他がない）。
+  - 切り替えの前に端末の Neo4j を dump して backup を取る（2026-12-18 は `~/Backups/M3E/pre-final-switch-20261218/`）。
+  - Windows（Dell）は別に移す。それまで Windows 用の起動スクリプトの既定は変えない。
+- Why: dev-beta の変更が速く、普段の利用がその速さに引きずられるため。開発の速さ（Beta）と使う速さ（Final）を分ける。
+- Trade-off: 新しい機能が普段のデータに届くのは、Final の版を出した後になる。
+- Canon: [Beta / Final の運用方針](Channel_Release_Policy.md#データの置き場)
+
 ## 2026-11-28-001
 
 - Date: 2026-11-28
