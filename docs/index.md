@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 645
+- Indexed files: 646
 
 ## Reading Routes
 
@@ -33,6 +33,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | File | Type | Title | Summary |
 |---|---:|---|---|
 | [01_Vision/Axes.md](<./01_Vision/Axes.md>) | Markdown | M3E の帯域軸（粒度・構造・操作の連動進化） | M3E は同じ基礎データを **単位（粒度）と構造の性質が連動して変化する帯域** で扱う。 |
+| [01_Vision/Concept.md](<./01_Vision/Concept.md>) | Markdown | Concept — M3E のコンセプト | 最終更新: 2026-12-19 |
 | [01_Vision/Core_Principles.md](<./01_Vision/Core_Principles.md>) | Markdown | Core Principles | この文書の内容は [Principle.md](./Principle.md) に統合した。 |
 | [01_Vision/Engine.md](<./01_Vision/Engine.md>) | Markdown | Engine — 思考の熱機関としての M3E | 最終更新: 2026-11-18 |
 | [01_Vision/LLM_Workbench.md](<./01_Vision/LLM_Workbench.md>) | Markdown | M3E は LLM のワークベンチ | 最終更新: 2026-11-18 |
