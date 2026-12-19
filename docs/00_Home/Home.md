@@ -43,6 +43,7 @@ M3E はこの問題を、
 
 ### 全体像を知りたい
 
+- [../01_Vision/Concept.md](../01_Vision/Concept.md) — M3E のコンセプト
 - [Objective.md](./Objective.md) — Planning Hierarchy の入口
 - [../01_Vision/Vision.md](../01_Vision/Vision.md) — 未達の上位ギャップ
 - [../01_Vision/Strategy.md](../01_Vision/Strategy.md) — 攻略方針

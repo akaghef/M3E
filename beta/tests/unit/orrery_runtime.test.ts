@@ -52,6 +52,28 @@ describe("read-only runtime", () => {
     const f = setup(); f.write(); const reader = f.create(); f.snapshot.actors = []; f.snapshot.revision = "gone"; f.write(); reader.refresh();
     expect(reader.snapshot().actors[0]).toMatchObject({ observationState: "unobservable", capabilities: [] });
   });
+  it("accepts several hosts of one source and still rejects a mismatched single host", () => {
+    const f = setup();
+    const at = f.snapshot.generatedAt;
+    const actor = (host: string, external: string) => ({ id: orreryActorId(f.config.id, host, external), externalId: external, kind: "ai" as const, name: external, backend: "agmsg", mailPrincipalRef: external, rawState: "not-observed", observationState: "observed" as const, lastActiveAt: at, capabilities: ["send"], provenance: { sourceId: f.config.id, hostId: host, sourceRecordId: external, observedAt: at, revision: "1" } });
+    const mac = actor("mac", "mac-actor"), win = actor("win", "win-actor");
+    f.snapshot.sources = ["mac", "win"].map((hostId) => ({ id: f.config.id, hostId, state: "connected" as const, observedAt: at, revision: "1" }));
+    f.snapshot.actors = [mac, win];
+    f.snapshot.evidence = [{ id: "m", sourceActorId: mac.id, targetActorId: win.id, sentAt: at, provenance: mac.provenance }];
+    f.snapshot.relations = [{ id: "r", sourceActorId: mac.id, targetActorId: win.id, type: "conversation" as const, evidenceIds: ["m"], provenance: mac.provenance }];
+    f.write();
+    const reader = f.create({ sources: [{ ...f.config, hostId: "file" }] });
+    expect(reader.snapshot().sources.map((source) => source.hostId).sort()).toEqual(["mac", "win"]);
+    expect(reader.snapshot().sources.every((source) => source.state === "connected")).toBe(true);
+    expect(reader.snapshot().relations[0]).toMatchObject({ sourceActorId: mac.id, targetActorId: win.id });
+    expect(new Set([mac.provenance.hostId, win.provenance.hostId]).size).toBe(2);
+    const mismatched = setup();
+    mismatched.snapshot.sources[0].hostId = "other";
+    mismatched.snapshot.actors[0].provenance = { ...mismatched.snapshot.actors[0].provenance, hostId: "other" };
+    mismatched.snapshot.actors[0].id = orreryActorId(mismatched.config.id, "other", "a");
+    mismatched.write();
+    expect(mismatched.create().snapshot().sources[0]).toMatchObject({ state: "unobservable", problem: "source_invalid" });
+  });
   it("normalizes sanitized Codex snapshots", () => {
     const f = setup(); fs.writeFileSync(f.config.path, JSON.stringify({ schema_version: 1, generated_at: f.snapshot.generatedAt, runtimes: [{ external_id: "a", agent_name: "test", program: "codex", state: "thinking", session_id: "s", last_seen_at: f.snapshot.generatedAt, capabilities: [] }] }));
     expect(f.create({ sources: [{ ...f.config, format: "codex-app-v1" }] }).snapshot().actors[0].name).toBe("test");

@@ -67,7 +67,7 @@ export class ViewerFilterScene {
       if (id && (scripts?.active || element.hasAttribute("data-script-fill")) && element.matches(".node-hit,.node-visual-box,.folder-box,.root-box,.scatter-node-circle,.agent-card-surface,[data-lane-header]")) {
         // Preserve the underlying inline fill; removing the rule reveals even an edit made while active.
         const color = scripts?.node(id).color;
-        const paintable = (!element.closest("[data-agent-node-id]") || element.matches(".agent-card-surface")) && !element.matches(".meeting-card-hit");
+        const paintable = (!element.closest("[data-agent-node-id]") || element.matches(".agent-card-surface")) && !element.matches(".meeting-card-hit, .money-card-hit");
         if (color && paintable) {
           element.setAttribute("data-script-fill", "");
           element.style.setProperty("--m3e-script-fill", color);

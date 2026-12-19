@@ -14,3 +14,10 @@ it('validates endpoint, evidence, and reply references',()=>{
 });
 it('allows humans without native sessions and detaches validated output',()=>{const s=fixture();s.actors[0].kind='human';delete s.actors[0].nativeSessionRef;const copy=validateOrrerySnapshot(s);copy.actors[0].name='other';expect(s.actors[0].name).toBe('a');});
 it('rejects unknown portable fields rather than leaking unvalidated data',()=>{const s=fixture();(s.actors[0] as any).secret='not exported';expect(()=>validateOrrerySnapshot(s)).toThrow('unknown_field');});
+it('accepts optional arrival and read times and rejects a bad one',()=>{
+ const s=fixture(),[a,b]=s.actors;
+ s.evidence.push({id:'e',sourceActorId:a.id,targetActorId:b.id,sentAt:t,arrivedAt:t,readAt:t,provenance:a.provenance});
+ s.relations.push({id:'r',sourceActorId:a.id,targetActorId:b.id,type:'conversation',evidenceIds:['e'],provenance:a.provenance});
+ expect(validateOrrerySnapshot(s).evidence[0]).toMatchObject({arrivedAt:t,readAt:t});
+ s.evidence[0].readAt='yesterday'; expect(()=>validateOrrerySnapshot(s)).toThrow('invalid_date');
+});

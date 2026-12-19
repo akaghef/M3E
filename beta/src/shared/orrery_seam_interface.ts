@@ -60,6 +60,10 @@ export interface OrreryTransportEvidence {
   sourceActorId: string;
   targetActorId: string;
   sentAt: string;
+  /** Present only when the transport record states an arrival time. */
+  arrivedAt?: string;
+  /** Present only when the transport record states a read time. */
+  readAt?: string;
   subject?: string;
   body?: string;
   deliveryState?: string;

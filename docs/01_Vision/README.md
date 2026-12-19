@@ -11,6 +11,7 @@
 
 ## 収録物
 
+- `Concept.md` — M3E のコンセプト正本（思考の外在化・可視化、AI agent を補強する Harness）
 - `Principle.md` — Principle 層の入口
 - `Vision.md` — Vision 層の入口
 - `Strategy.md` — Strategy 層の入口

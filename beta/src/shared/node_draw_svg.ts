@@ -25,6 +25,7 @@ const STATUS_COLORS: Record<NodeDrawStatus, string> = {
 export function renderNode(input: NodeDrawInput): NodeDrawOutput {
   if (input.content.kind === "agent") return renderAgentNode(input, input.content.agent);
   const svg = input.content.kind === "meeting-card" ? renderMeetingCard(input, input.content)
+    : input.content.kind === "money" ? renderMoneyCard(input, input.content)
     : input.surface.view === "Disperse" ? renderScatterNode(input) : renderStructuredNode(input);
   return {
     svg,
@@ -46,6 +47,20 @@ function renderMeetingCard(input: NodeDrawInput, card: Extract<NodeDrawInput["co
   const frame = `x="${fmt(x)}" y="${fmt(y - h / 2)}" width="${fmt(w)}" height="${fmt(h)}"`;
   const classes = nodeStateClasses(input, ["node-hit", "meeting-card-hit"]);
   return `<foreignObject data-component-kind="meeting-card" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="meeting-card"><header>${badge(card.category)}${badge(card.status)}<small>${escapeXml(card.area)}</small><small>${escapeXml(card.priority)}</small></header><strong data-field="title">${escapeXml(input.node.label)}</strong><p>${escapeXml(card.summary)}</p><footer>${escapeXml(card.footer)}</footer></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="12" />`
+    + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
+}
+
+function renderMoneyCard(input: NodeDrawInput, card: Extract<NodeDrawInput["content"], { kind: "money" }>): string {
+  const { x, y, w, h } = input.position;
+  const id = escapeAttr(input.node.id);
+  const pill = (value: string, cls: string) => value ? `<span class="money-pill ${cls}" data-value="${escapeAttr(value)}">${escapeXml(value)}</span>` : "";
+  const frame = `x="${fmt(x)}" y="${fmt(y - h / 2)}" width="${fmt(w)}" height="${fmt(h)}"`;
+  const classes = nodeStateClasses(input, ["node-hit", "money-card-hit"]);
+  // Two rows: kind, status, title and wallet; then amount (or totals), stated-total gap and source.
+  const value = card.moneyKind === "明細" ? card.amount : card.totals.join("｜");
+  const stated = card.stated ? `<span class="money-stated" data-gap="${card.gap}">${escapeXml(card.stated)}</span>` : "";
+  const footer = card.footer ? `<small class="money-footer">${escapeXml(card.footer)}</small>` : "";
+  return `<foreignObject data-component-kind="money" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="money-card" data-money-kind="${escapeAttr(card.moneyKind)}" data-flow="${escapeAttr(card.flow)}"><div class="money-row">${pill(card.moneyKind, "money-kind")}${pill(card.status, "money-status")}<strong data-field="title">${escapeXml(input.node.label)}</strong><small class="money-wallet">${escapeXml(card.wallet)}</small></div><div class="money-row"><span class="money-amount" data-field="amount">${escapeXml(value)}</span>${stated}${footer}</div></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="8" />`
     + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
 }
 

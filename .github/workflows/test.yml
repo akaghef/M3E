@@ -1,9 +1,9 @@
 name: Build & Test
 
 on:
+  # dev-beta pushes are checked by the local pre-push preflight only (2026-12-18, akaghef); push CI runs on main.
   push:
     branches:
-      - dev-beta
       - main
     paths:
       - beta/**

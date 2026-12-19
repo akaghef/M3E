@@ -29,6 +29,7 @@ export interface MindmapRelation {
 export const MINDMAP_PROPERTIES = [
   "text", "node_type", "details", "note", "attributes", "link", "certainty", "collapsed", "scope",
   "target_uri", "alias_access", "is_broken", "edge_label", "relation_label", "relation_type", "direction",
+  "extensions", "derived",
 ] as const;
 
 export type MindmapProperty = typeof MINDMAP_PROPERTIES[number];

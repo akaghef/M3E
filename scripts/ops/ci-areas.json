@@ -1,0 +1,194 @@
+{
+  "$comment": "Areas that select the dev-beta pre-push checks. A changed file belongs to every area whose paths match it (Node path.matchesGlob, repository-relative). A changed file that matches no area runs the full preflight. 'tests' are globs under beta/; \"all\" runs every unit test. Areas are coarse on purpose: the full run on main and the nightly run catch what crosses areas. Canon: docs/06_Operations/Worktree_Separation_Rules.md.",
+  "always": ["personal-path", "windows-filenames"],
+  "areas": [
+    {
+      "name": "文書",
+      "paths": ["docs/**/*.md", ".kiro/**/*.md", "README.md", "backlog/**/*.md", "projects/**/*.md"],
+      "checks": ["persistent-rule", "delivery-policy", "docs-index"]
+    },
+    {
+      "name": "規則",
+      "paths": [
+        "AGENTS.md", "CLAUDE.md", "SUBAGENTS.md", "agent_instructions/**",
+        "docs/06_Operations/**", "docs/protocols/**",
+        ".codex/**", ".agents/**", ".claude/**",
+        "scripts/hooks/**", "tools/sync_agent_instructions.mjs"
+      ],
+      "checks": ["persistent-rule", "delivery-policy", "delivery-tests", "docs-index"]
+    },
+    {
+      "name": "データ",
+      "paths": [
+        "beta/src/shared/record_model/**", "beta/src/node/record_store/**", "beta/src/node/record_store_cli.ts",
+        "beta/src/node/neo4j_store/**", "beta/src/node/neo4j_store_cli.ts", "beta/src/node/sync/**",
+        "beta/src/shared/map_changes.ts", "beta/src/shared/types.ts", "beta/src/shared/graph_types.ts",
+        "beta/src/node/map_commit.ts", "beta/src/node/rapid_mvp.ts", "beta/src/node/cloud_sync.ts",
+        "beta/src/node/collab.ts", "beta/src/node/backup.ts", "beta/src/node/conflict_backup.ts",
+        "beta/src/node/audit_log.ts", "beta/src/cutover/**", "scripts/migration/**"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": "all"
+    },
+    {
+      "name": "表示と操作",
+      "paths": [
+        "beta/src/browser/**", "beta/src/rendering/**", "beta/src/labs/**", "beta/src/assets/**", "beta/src/workers/**",
+        "beta/src/shared/layout_*.ts", "beta/src/shared/lane_*.ts", "beta/src/shared/disperse_*.ts",
+        "beta/src/shared/radial_layout.ts", "beta/src/shared/pn_layout.ts", "beta/src/shared/surface_*.ts",
+        "beta/src/shared/edge_*.ts", "beta/src/shared/node_draw_*.ts", "beta/src/shared/force_*.ts",
+        "beta/src/shared/ot_force.ts", "beta/src/shared/webcola.ts", "beta/src/shared/view_filter*.ts",
+        "beta/src/shared/tree_grab.ts", "beta/src/shared/reorder_insertion.ts", "beta/src/shared/parent_child_edge_adapter.ts",
+        "beta/src/shared/clipboard_subtree.ts", "beta/src/node/attribution.ts", "beta/src/shared/concreteness_axis.ts", "beta/src/shared/graph_link_attributes.ts",
+        "beta/viewer.css", "beta/viewer.html", "beta/home.html", "beta/artifacts.html", "beta/public/**",
+        "beta/tests/fixtures/edge-port-golden/**", "beta/tests/fixtures/layout-golden/**"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": [
+        "tests/unit/viewer_*", "tests/unit/render_*", "tests/unit/webgl_*", "tests/unit/layout_*", "tests/unit/lane_*",
+        "tests/unit/disperse_*", "tests/unit/edge_*", "tests/unit/node_draw_*", "tests/unit/pn_layout_*",
+        "tests/unit/radial_layout*", "tests/unit/force_*", "tests/unit/ot_*", "tests/unit/svg_*", "tests/unit/surface_*",
+        "tests/unit/frame_invalidation*", "tests/unit/incremental_scene*", "tests/unit/markup_bounds*", "tests/unit/table_view*",
+        "tests/unit/tree_grab*", "tests/unit/reorder_insertion*", "tests/unit/view_filter*", "tests/unit/pinch_zoom*",
+        "tests/unit/inline_node_editor*", "tests/unit/clipboard_subtree*", "tests/unit/concreteness_axis*",
+        "tests/unit/graph_link_attributes*", "tests/unit/save_*", "tests/unit/autosave_status*", "tests/unit/markdown_renderer*",
+        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*"
+      ]
+    },
+    {
+      "name": "scope",
+      "paths": [
+        "beta/src/shared/scope_*.ts", "beta/src/node/scope_binding.ts", "beta/src/node/sqlite_scope_constraints.ts",
+        "beta/src/shared/path_resolve.ts"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": ["tests/unit/scope_*", "tests/unit/viewer_scope_edit*", "tests/unit/path_resolve*", "tests/unit/surface_*", "tests/unit/lane_view_*"]
+    },
+    {
+      "name": "AI 連携",
+      "paths": [
+        "beta/src/node/mcp_*.ts", "beta/src/node/start_mcp.ts", "beta/src/node/agmsg_*.ts", "beta/src/node/orrery_*.ts",
+        "beta/src/node/ai_*.ts", "beta/src/node/codex_app_server.ts", "beta/src/node/linear_agent.ts",
+        "beta/src/node/workflow_*.ts", "beta/src/node/graph_runtime*.ts", "beta/src/node/clock_*.ts",
+        "beta/src/shared/agent_*.ts", "beta/src/shared/orrery_*.ts", "beta/src/shared/pet_sprite.ts",
+        "beta/src/shared/workflow_types.ts", "beta/src/shared/clock.ts", "beta/src/node/presence.ts",
+        "plugins/m3e/**"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": [
+        "tests/unit/mcp_*", "tests/unit/agent_*", "tests/unit/orrery_*", "tests/unit/pet_sprite*",
+        "tests/unit/map_command_mcp*", "tests/unit/presence*", "tests/unit/node_attribution*"
+      ]
+    },
+    {
+      "name": "ホームと外部連携",
+      "paths": [
+        "beta/src/node/vault_*.ts", "beta/src/node/md_*.ts", "beta/src/node/flash_*.ts", "beta/src/node/blueprint_importer.ts",
+        "beta/src/node/template_*.ts", "beta/src/node/pjv34_*.ts", "beta/src/node/mindmap_output.ts", "beta/src/node/local_fs.ts",
+        "beta/src/node/semantic_source*.ts", "beta/src/node/remote_access.ts", "beta/src/node/indented_text_parser.ts",
+        "beta/src/node/system_*.ts", "beta/src/node/graph_spec_compile.ts", "beta/src/node/joint.ts", "beta/src/node/perf_log.ts",
+        "beta/src/shared/home_types.ts", "beta/src/shared/markdown_*.ts", "beta/src/shared/mm_exporter.ts",
+        "beta/src/shared/template_system_spec.ts", "beta/src/shared/system_*.ts", "beta/src/shared/graph_spec_*.ts"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": [
+        "tests/unit/home_*", "tests/unit/vault_*", "tests/unit/markdown_*", "tests/unit/flash_*", "tests/unit/blueprint_*",
+        "tests/unit/linear_*", "tests/unit/template_*", "tests/unit/mindmap_*", "tests/unit/mm_*", "tests/unit/local_fs*",
+        "tests/unit/semantic_*", "tests/unit/cas_pn_*", "tests/unit/remote_access*", "tests/unit/perf_log*"
+      ]
+    },
+    {
+      "name": "製品の設定",
+      "paths": [
+        "beta/package.json", "beta/package-lock.json", "beta/tsconfig.node.json", "beta/vitest.config.js", "beta/vite.config.mjs",
+        "beta/scripts/**"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": "all"
+    },
+    {
+      "name": "画面側の build 設定",
+      "paths": ["beta/tsconfig*.json", "beta/dependency-cruiser.config.cjs", "beta/jscpd.config.json"],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build"]
+    },
+    {
+      "name": "サーバーの入口とテストの共通部品",
+      "$comment": "Files many features touch. They run the unit tests whose source names the changed file.",
+      "paths": [
+        "beta/src/node/start_viewer.ts", "beta/tests/helpers/**", "beta/tests/fixtures/**",
+        "beta/tests/unit/*_helpers.*", "beta/tests/unit/neo4j_test_store.*"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": "referencing"
+    },
+    {
+      "name": "単体テスト",
+      "paths": ["beta/tests/unit/**"],
+      "checks": ["typecheck", "test"],
+      "tests": "changed"
+    },
+    {
+      "name": "画面テスト",
+      "paths": ["beta/tests/visual/**", "beta/tests/e2e/**", "beta/tests/acceptance/**", "beta/playwright*.config.js"],
+      "checks": ["typecheck"]
+    },
+    {
+      "name": "semantic source",
+      "paths": ["docs/semantic/**"],
+      "checks": ["semantic-source"]
+    },
+    {
+      "name": "agent のアイコン",
+      "paths": ["beta/src/labs/node/**", "scripts/ops/*agent-node-icons*"],
+      "checks": ["agent-icon-tests", "agent-icons"]
+    },
+    {
+      "name": "配信",
+      "paths": ["scripts/ops/channel-runtime*", "scripts/final/**", "final/**", "scripts/ops/delivery-policy*", "scripts/ops/check-delivery-policy.mjs"],
+      "checks": ["channel-tests", "delivery-policy", "delivery-tests"]
+    },
+    {
+      "name": "Beta の起動",
+      "paths": ["scripts/beta/**", "scripts/ops/beta-launch*"],
+      "checks": ["beta-launch-tests", "channel-tests"]
+    },
+    {
+      "name": "検査の仕組み",
+      "paths": [
+        "scripts/ops/preflight*", "scripts/ops/ci-*", "scripts/ops/watch-ci*", ".githooks/**",
+        "scripts/ops/install-git-hooks.sh", ".github/workflows/**"
+      ],
+      "checks": ["ci-gate-tests"]
+    },
+    {
+      "name": "codex-grep",
+      "paths": ["scripts/ops/codex-grep*"],
+      "checks": ["codex-grep-tests"]
+    },
+    {
+      "name": "map 消失の検査",
+      "paths": ["scripts/ops/map-loss-guard*"],
+      "checks": ["map-loss-guard-tests"]
+    },
+    {
+      "name": "installer",
+      "paths": ["install/**", "scripts/**/*.sh", ".gitattributes"],
+      "checks": ["installer-lint", "shellcheck"]
+    },
+    {
+      "name": "flash gateway",
+      "paths": ["apps/m3e-flash-gateway/**", "scripts/ops/check-flash-source.mjs"],
+      "checks": ["flash-source"]
+    },
+    {
+      "name": "git の設定",
+      "paths": ["**/.gitignore", ".gitattributes"],
+      "checks": []
+    },
+    {
+      "name": "個人パスの検査",
+      "paths": ["scripts/ops/check-personal-path.sh", "scripts/ops/check-windows-filenames.mjs", "scripts/ops/check-docs-index.mjs"],
+      "checks": ["docs-index"]
+    }
+  ]
+}
