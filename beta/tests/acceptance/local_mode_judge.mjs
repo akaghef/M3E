@@ -90,6 +90,11 @@ function check(id, ok, detail) {
   console.log(`${ok ? "PASS" : "FAIL"} ${id} ${detail ?? ""}`);
 }
 
+// The mark proves the server is the disposable test instance before anything is written to it.
+if (process.env.M3E_TEST_NEO4J_BOLT) {
+  await (await import("../../../scripts/neo4j/test-instance.mjs")).requireMark(process.env.M3E_TEST_NEO4J_BOLT.trim());
+}
+
 function testConnection() {
   const connection = neo4jConnectionFromEnv(process.env, "M3E_TEST_NEO4J");
   if (!connection || /:7687\b/.test(connection.uri)) throw new Error("local mode needs M3E_TEST_NEO4J_BOLT on the disposable Neo4j (not port 7687).");

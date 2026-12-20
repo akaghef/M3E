@@ -2,6 +2,7 @@
 // records; `dropTestStores()` in afterEach deletes them. There is no file-backed store.
 
 import { randomUUID } from "crypto";
+import { afterAll } from "vitest";
 import { RecordWorkspaceStore, type OpenOptions } from "../../src/node/record_store";
 import { Neo4jDurability, neo4jConnectionFromEnv, type Neo4jConnection } from "../../src/node/record_store/neo4j_durability";
 import type { SnapshotRecord } from "../../src/shared/record_model/types";
@@ -18,6 +19,13 @@ export const TEST_NEO4J: Neo4jConnection = (() => {
   if (/:7687\b/.test(connection.uri)) throw new Error("M3E_TEST_NEO4J_BOLT points at port 7687, the instance with real data.");
   return connection;
 })();
+
+// The port is not proof of which server answers. Nothing is written until the server shows the mark
+// of the disposable test instance (scripts/neo4j/test-instance.mjs). The run lease keeps
+// `test-instance.mjs clean` from deleting stores while this file's tests use them.
+const testInstance = await import("../../../scripts/neo4j/test-instance.mjs");
+const run = await testInstance.beginRun(TEST_NEO4J.uri, "vitest");
+afterAll(() => run.end());
 
 const made: string[] = [];
 const opened: RecordWorkspaceStore[] = [];

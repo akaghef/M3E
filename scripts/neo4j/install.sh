@@ -8,6 +8,8 @@
 #   dist/temurin-jre-<v>/      the Java runtime
 #   instances/main/            real data: bolt 127.0.0.1:7687, auth on, HTTP 127.0.0.1:7474
 #   instances/test/            disposable test data: bolt 127.0.0.1:7688, auth off, no HTTP
+#                              after the first install, mark it once: node scripts/neo4j/test-instance.mjs mark
+#                              (tests and cleanup refuse a server without the mark)
 # The main instance's password is generated once into <M3E home>/secrets/neo4j-password (0600)
 # and never printed. Each instance runs as a LaunchAgent (RunAtLoad, KeepAlive).
 set -euo pipefail

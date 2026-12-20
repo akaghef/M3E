@@ -74,6 +74,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Mark the test Neo4j service as disposable
+        run: node ../scripts/neo4j/test-instance.mjs mark
+
       - name: Install Agent icon validation dependency
         run: python3 -m pip install Pillow
 
