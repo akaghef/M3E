@@ -15,6 +15,72 @@ function nodeOf(scene, id) {
   return scene?.nodes?.find((node) => node.id === id) || null;
 }
 
+/** Point at fraction t of an absolute M/L/C/Q path. Matches the paint hit samples, so a chord midpoint is not used. */
+function pointOnPaintPath(d, fraction) {
+  const tokens = String(d).match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens || tokens[0] !== "M") return null;
+  const points = [];
+  let index = 0;
+  let command = "";
+  let x = 0;
+  let y = 0;
+  const next = () => Number(tokens[index++]);
+  const pushCurve = (px, py) => {
+    let polygon = 0;
+    for (let step = 1; step < px.length; step += 1) polygon += Math.hypot(px[step] - px[step - 1], py[step] - py[step - 1]);
+    const steps = Math.max(1, Math.min(24, Math.ceil(polygon / 24)));
+    for (let step = 1; step <= steps; step += 1) {
+      const t = step / steps;
+      const u = 1 - t;
+      if (px.length === 4) {
+        points.push({
+          x: u * u * u * px[0] + 3 * u * u * t * px[1] + 3 * u * t * t * px[2] + t * t * t * px[3],
+          y: u * u * u * py[0] + 3 * u * u * t * py[1] + 3 * u * t * t * py[2] + t * t * t * py[3],
+        });
+      } else {
+        points.push({
+          x: u * u * px[0] + 2 * u * t * px[1] + t * t * px[2],
+          y: u * u * py[0] + 2 * u * t * py[1] + t * t * py[2],
+        });
+      }
+    }
+  };
+  while (index < tokens.length) {
+    if (/[a-zA-Z]/.test(tokens[index])) command = tokens[index++];
+    if (command === "M" || command === "L") {
+      x = next(); y = next(); points.push({ x, y });
+      if (command === "M") command = "L";
+    } else if (command === "H") { x = next(); points.push({ x, y }); }
+    else if (command === "V") { y = next(); points.push({ x, y }); }
+    else if (command === "C") {
+      const x1 = next(), y1 = next(), x2 = next(), y2 = next(), x3 = next(), y3 = next();
+      pushCurve([x, x1, x2, x3], [y, y1, y2, y3]); x = x3; y = y3;
+    } else if (command === "Q") {
+      const x1 = next(), y1 = next(), x2 = next(), y2 = next();
+      pushCurve([x, x1, x2], [y, y1, y2]); x = x2; y = y2;
+    } else return null;
+  }
+  if (points.length < 2) return null;
+  const lengths = [0];
+  let total = 0;
+  for (let step = 1; step < points.length; step += 1) {
+    total += Math.hypot(points[step].x - points[step - 1].x, points[step].y - points[step - 1].y);
+    lengths.push(total);
+  }
+  if (total === 0) return points[0];
+  const target = total * Math.max(0, Math.min(1, fraction));
+  for (let step = 1; step < points.length; step += 1) {
+    if (lengths[step] + 1e-6 >= target) {
+      const span = lengths[step] - lengths[step - 1] || 1;
+      const u = (target - lengths[step - 1]) / span;
+      const a = points[step - 1];
+      const b = points[step];
+      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+    }
+  }
+  return points[points.length - 1];
+}
+
 /** The first paint exists before the opening fit. Coordinate actions wait for that fit, as a locator click waits until the target is stable. */
 async function whenReady(page) {
   await page.waitForFunction(() => document.querySelector("#board")?.dataset.ready === "true", undefined, { timeout: 10000 });
@@ -249,17 +315,15 @@ async function clickLink(page, id, options = {}) {
   }
   const link = scene.graphLinks.find((edge) => edge.id === id);
   if (!link) throw new Error(`paint scene has no graph link ${id}`);
-  const numbers = link.d.match(/-?(?:\d+\.?\d*|\.\d+)/g)?.map(Number) || [];
-  if (numbers.length < 4) throw new Error(`paint scene graph link ${id} has no path`);
-  const worldX = (numbers[0] + numbers[numbers.length - 2]) / 2;
-  const worldY = (numbers[1] + numbers[numbers.length - 1]) / 2;
-  const box = paintPoint(scene, worldX, worldY);
+  const world = pointOnPaintPath(link.d, 0.5);
+  if (!world) throw new Error(`paint scene graph link ${id} has no path`);
+  const box = paintPoint(scene, world.x, world.y);
   await page.mouse.click(box.x, box.y, { button: options.button });
 }
 
 function paintPoint(scene, x, y) {
-  const sample = scene.nodes[0]?.viewport;
-  const node = scene.nodes[0];
+  const node = scene.nodes.find((item) => item.width && item.viewport) || scene.nodes[0];
+  const sample = node?.viewport;
   if (!sample || !node) return { x, y };
   const zoom = node.width ? sample.width / node.width : scene.camera.zoom;
   const originX = sample.x - node.x * zoom;

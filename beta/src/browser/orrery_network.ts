@@ -442,11 +442,12 @@ export class OrreryNetwork {
   private pointer(event: Event): void {
     if (!this.enabled) return;
     const target = event.target instanceof Element ? event.target : null;
-    const domId = target?.closest("[data-orrery-node-id]")?.getAttribute("data-orrery-node-id") || "";
-    const domLink = target?.closest("[data-link-id]")?.getAttribute("data-link-id") || "";
+    const domId = target?.closest("[data-orrery-node-id]")?.getAttribute("data-orrery-node-id") ?? null;
+    const domLink = target?.closest("[data-link-id]")?.getAttribute("data-link-id") ?? null;
     const painted = !domId && !domLink ? this.host.directHit?.(event) ?? null : null;
-    const id = domId || (painted?.nodeId && this.isRuntimeNode(painted.nodeId) ? painted.nodeId : "");
-    const link = domLink || (painted?.linkId && this.isRuntimeLink(painted.linkId) ? painted.linkId : "");
+    // Null, not "", so a relation click keeps the link. "" ?? link stays "".
+    const id = domId || (painted?.nodeId && this.isRuntimeNode(painted.nodeId) ? painted.nodeId : null);
+    const link = domLink || (painted?.linkId && this.isRuntimeLink(painted.linkId) ? painted.linkId : null);
     if (!id && !(link && this.isRuntimeLink(link)) && !this.drag) {
       if (event.type === "pointerdown" && this.selected) { this.selected = null; this.updateDetail(); }
       return;

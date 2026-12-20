@@ -5176,7 +5176,8 @@ function directClientToWorld(clientX: number, clientY: number): { x: number; y: 
 }
 
 function directPointerHit(event: PointerEvent, target: Element | null): { nodeId?: string; linkId?: string; collapseId?: string } | null {
-  if (canvas.dataset.directPaint !== "1" || !directRequest || event.button !== 0) return null;
+  // Geometry only. Authoring keeps its own left-button check. NETWORK selects a runtime card on the middle button.
+  if (canvas.dataset.directPaint !== "1" || !directRequest) return null;
   if (target?.getAttribute("data-node-id") || target?.getAttribute("data-link-id") || target?.getAttribute("data-collapse-node-id")
     || target?.getAttribute("data-link-port-handle") || target?.getAttribute("data-link-port-choice")) return null;
   const world = directClientToWorld(event.clientX, event.clientY);
