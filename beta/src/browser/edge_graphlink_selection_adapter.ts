@@ -290,13 +290,13 @@ export class EdgeGraphLinkSelectionAdapter {
       groupId: presentation?.kind === "group-frame" ? presentation.ownerNodeId : null,
     };
   }
-  guideLine(): { x1: number; y1: number; x2: number; y2: number } | null {
+  guideLine(): { x1: number; y1: number; x2: number; y2: number; parentNodeId: string; childNodeId: string } | null {
     const guide = selectionHighlight(this.current(), this.scene()).guide;
     if (!guide || !this.layout) return null;
     const parent = this.layout.pos[guide.parentNodeId], child = this.layout.pos[guide.childNodeId];
     if (!parent || !child) return null;
     const line = disperseGuideEndpoints(parent, child);
-    return { x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2 };
+    return { x1: line.x1, y1: line.y1, x2: line.x2, y2: line.y2, parentNodeId: guide.parentNodeId, childNodeId: guide.childNodeId };
   }
   private finishFromLayout(state: AppState, layout: LayoutResult): void {
     this.visible = layout.order.filter(id => Boolean(layout.pos[id]));

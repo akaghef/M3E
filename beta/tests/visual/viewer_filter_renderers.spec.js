@@ -3,6 +3,7 @@ const {test,expect}=require('@playwright/test');
 test.use({launchOptions:{args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}});
 const {laneServer}=require('./lane_helpers');
 const {bar,choose,geometry,paint,settled,hitTargets,trackMapSaves}=require('./viewer_filter_helpers');
+const {clickLink,clickNode,dimmedNodeIds,edgesDimmed,linkOpacity,linkSelected,nodeBox,nodeClass,nodeCommandOpacity}=require('../paint_scene');
 const open=laneServer(test);
 const {fixture,mode}=require('./viewer_filter_renderer_helpers');
 test.beforeEach(({page})=>{trackMapSaves(page);});
@@ -82,7 +83,7 @@ for(const surface of ['tree','timeline','logic-chart','system','scatter','lane']
   await choose(page,axis,'高以上');
   expect(await hitTargets(page)).toEqual(hits);expect(await geometry(page)).toEqual(before);expect(await page.locator('#board').getAttribute('data-render-revision')).toBe(revision);
   const after=await paint(page);expect(Object.values(after).some(v=>v<1)).toBe(true);
-  if(surface==='scatter')expect(await page.locator('.scatter-node-circle').evaluateAll(es=>es.filter(e=>Number(getComputedStyle(e).opacity)<1).map(e=>e.getAttribute('data-node-id')).sort())).toEqual(['low','mid']);
+  if(surface==='scatter')expect(await dimmedNodeIds(page)).toEqual(['low','mid']);
   await bar(page).getByRole('button',{name:'解除',exact:true}).click();expect(await paint(page)).toEqual(basePaint);
  }
 });
@@ -97,9 +98,8 @@ for(const renderer of ['svg','webgl'])test(`Tree ${renderer}: exact opacity sets
  for(const axis of ['重要度','緊急度']){
   await choose(page,axis,'高以上');
   await expect(page.locator('.viewer-filter-count')).toHaveText('node 4/6 · GraphLink 0/2');
-  const actual=await page.locator('#canvas').evaluate(svg=>Array.from(svg.querySelectorAll('.node-shape,.root-box,.folder-box')).filter(e=>Number(getComputedStyle(e).opacity)<.9).map(e=>e.getAttribute('data-node-id')).sort());
-  expect(actual).toEqual(['low','mid']);
-  for(const selector of ['.graph-link','.edge[data-target-node-id="low"]','.edge[data-target-node-id="mid"]'])expect(await page.locator(selector).evaluateAll(es=>es.every(e=>Number(getComputedStyle(e).opacity)<1))).toBe(true);
+  expect(await dimmedNodeIds(page)).toEqual(['low','mid']);
+  expect(await edgesDimmed(page,['low','mid'])).toBe(true);
   expect(await geometry(page)).toEqual(initial);expect(await page.locator('#board').getAttribute('data-render-revision')).toBe(revision);
   if(renderer==='webgl'){
    await activeWebGL(page);
@@ -112,9 +112,9 @@ for(const renderer of ['svg','webgl'])test(`Tree ${renderer}: exact opacity sets
   if(clip)await expect.poll(async()=> (await page.screenshot({clip})).equals(beforePixels)).toBe(true);
  }
  await choose(page,'重要度','高以上');
- if(renderer==='svg')await page.locator('.node-visual-box[data-node-id="low"]').click();
+ if(renderer==='svg')await clickNode(page,'low');
  else {const box=await region(page,'low');await page.mouse.click(box.x+box.width/2,box.y+box.height/2);}
- await expect.poll(()=>page.locator('.node-shape[data-node-id="low"]').evaluate(e=>Number(getComputedStyle(e).opacity))).toBeLessThan(1);
+ await expect.poll(()=>nodeCommandOpacity(page,'low')).toBeLessThan(1);
  if(renderer==='webgl'){
   // Sample only the selection outline outside the node body; chip/body pixels cannot satisfy this check.
   await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().selectedNodeIds)).toEqual(['low']);
@@ -143,7 +143,7 @@ test('Disperse WebGL dims canvas pixels and preserves settled geometry',async({p
  await expect(page.locator('#board')).not.toHaveAttribute('data-render-pending','true');
  const revision=await page.locator('#board').getAttribute('data-render-revision');
  await choose(page,'重要度','高以上');await expect.poll(async()=>!(await page.screenshot({clip})).equals(pixels)).toBe(true);
- expect(await page.locator('.scatter-node-circle').evaluateAll(es=>es.filter(e=>Number(getComputedStyle(e).opacity)<1).map(e=>e.getAttribute('data-node-id')).sort())).toEqual(['low','mid']);
+ expect(await dimmedNodeIds(page)).toEqual(['low','mid']);
  const body=await page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().paintScene.commands.filter(c=>c.nodeId==='low'&&c.kind==='path'));expect(body.length).toBeGreaterThan(0);expect(body.every(c=>c.style.opacity<1)).toBe(true);
  expect(await geometry(page)).toEqual(before);expect(await page.locator('#board').getAttribute('data-render-revision')).toBe(revision);
  await bar(page).getByRole('button',{name:'解除',exact:true}).click();await expect.poll(async()=> (await page.screenshot({clip})).equals(pixels)).toBe(true);
@@ -153,23 +153,22 @@ test('same-map scope changes retain selections while missing keys disable the ax
  const scoped=structuredClone(fixture);scoped.state.nodes.left.nodeType='folder';
  for(const id of ['left','low','high'])delete scoped.state.nodes[id].attributes.urgency;
  await open(page,scoped);await choose(page,'緊急度','高以上');
- await page.locator('.folder-box[data-node-id="left"]').click();await page.keyboard.press(']');
+ await clickNode(page,'left');await page.keyboard.press(']');
  const chip=bar(page).getByRole('button',{name:/^緊急度/});await expect(chip).toBeDisabled();await expect(chip).toContainText('高以上');await expect(page.locator('.viewer-filter-count')).toHaveCount(0);
  await page.locator('#board').focus();await page.keyboard.press('[');await expect(chip).toBeEnabled();await expect(chip).toHaveClass(/is-active/);await expect(page.locator('.viewer-filter-count')).toBeVisible();
 });
 
 test('GraphLink selection, editing and drag redraw preserve dimming',async({page})=>{
  await open(page,fixture);await choose(page,'重要度','高以上');
- const path=page.locator('.graph-link-hit[data-link-id="a"]');
- await path.evaluate(e=>e.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0})));
- await expect(page.locator('.graph-link[data-link-id="a"]')).toHaveClass(/selected/);
- await expect.poll(()=>page.locator('.graph-link[data-link-id="a"]').evaluate(e=>Number(getComputedStyle(e).opacity))).toBeLessThan(1);
- await page.locator('.node-visual-box[data-node-id="low"]').click();
- await expect(page.locator('.node-shape[data-node-id="low"]')).toHaveClass(/primary-selected/);
+ await clickLink(page,'a');
+ await expect.poll(()=>linkSelected(page,'a')).toBe(true);
+ await expect.poll(()=>linkOpacity(page,'a')).toBeLessThan(1);
+ await clickNode(page,'low');
+ await expect.poll(()=>nodeClass(page,'low')).toMatch(/primary-selected/);
  await page.keyboard.press('F2');
  const editor=page.locator('textarea.inline-node-editor');await expect(editor).toBeVisible();await editor.fill('low edited');await editor.evaluate(e=>e.blur());
- await expect.poll(()=>page.locator('text[data-node-id="low"]').evaluate(e=>Number(getComputedStyle(e).opacity))).toBeLessThan(1);
- const box=await page.locator('.node-hit[data-node-id="low"]').boundingBox();
+ await expect.poll(()=>nodeCommandOpacity(page,'low')).toBeLessThan(1);
+ const box=await nodeBox(page,'low');
  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+12,box.y+box.height/2+12,{steps:4});await page.mouse.up();
- await expect.poll(()=>page.locator('text[data-node-id="low"]').evaluate(e=>Number(getComputedStyle(e).opacity))).toBeLessThan(1);
+ await expect.poll(()=>nodeCommandOpacity(page,'low')).toBeLessThan(1);
 });

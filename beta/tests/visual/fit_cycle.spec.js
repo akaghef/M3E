@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { fitGeometry } = require('../paint_scene');
 const fixture = require('../fixtures/shortcut_test.json');
 // Headless macOS can stop BeginFrame delivery without a display refresh source.
 // Keep animation correctness tests running; real timing is checked in normal Chrome.
@@ -28,7 +29,8 @@ async function fit(page, mode, reverse = false) {
   await page.waitForTimeout(350);
 }
 async function geometry(page, ids = null) {
-  return page.evaluate(ids => {
+  const painted = await fitGeometry(page, ids);
+  const frame = await page.evaluate(ids => {
     const canvas = document.querySelector('#canvas');
     const hidden = canvas.hasAttribute('hidden'); canvas.removeAttribute('hidden');
     const m = new DOMMatrixReadOnly(canvas.style.transform), vb = canvas.viewBox.baseVal;
@@ -47,6 +49,8 @@ async function geometry(page, ids = null) {
     return { camera, boxes, safe: { left: rail.right-board.left+20, right: panel.left-board.left-20,
       top: topbar.bottom-board.top+20, bottom: board.height-64 } };
   }, ids);
+  if (!painted) return frame;
+  return { camera: painted.camera, boxes: painted.boxes, safe: frame.safe };
 }
 async function expectFits(page, ids = null) {
   const { boxes, safe } = await geometry(page, ids);

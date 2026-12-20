@@ -11,6 +11,7 @@
 const fs = require("fs");
 const path = require("path");
 const { test, expect } = require("@playwright/test");
+const { nodeText } = require("../paint_scene");
 
 const METRICS_FILE = path.join(__dirname, "test-results", "persistence_feel_metrics.json");
 // Median save round trip (ms) measured on the code before the change, on the
@@ -166,7 +167,7 @@ test("keyboard edits are stored and survive a reload", async ({ page, request })
 
   await page.reload();
   await expect(page.locator("#meta")).toContainText("nodes: 6", { timeout: 30_000 });
-  await expect(page.locator('text.label-node[data-node-id="B"]').first()).toContainText("Bravo renamed");
+  await expect.poll(() => nodeText(page, "B")).toContain("Bravo renamed");
   check(await stored(request, mapId));
 });
 
@@ -227,7 +228,7 @@ test("an edit in one tab reaches a second tab without a reload", async ({ contex
   await expectSelected(first, "Alpha");
   await nextSave(saves, () => editSelected(first, "Alpha from tab one"));
 
-  await expect(second.locator('text.label-node[data-node-id="A"]').first()).toContainText("Alpha from tab one", { timeout: 15_000 });
+  await expect.poll(() => nodeText(second, "A"), { timeout: 15_000 }).toContain("Alpha from tab one");
 });
 
 test("a write through the MCP route shows in the open viewer and is not overwritten by the next viewer edit", async ({ page, request }) => {
@@ -250,7 +251,7 @@ test("a write through the MCP route shows in the open viewer and is not overwrit
     text: "Bravo from agent",
   });
 
-  await expect(page.locator('text.label-node[data-node-id="B"]').first()).toContainText("Bravo from agent", { timeout: 15_000 });
+  await expect.poll(() => nodeText(page, "B"), { timeout: 15_000 }).toContain("Bravo from agent");
 
   await page.locator("#board").focus();
   await page.keyboard.press("ArrowRight");

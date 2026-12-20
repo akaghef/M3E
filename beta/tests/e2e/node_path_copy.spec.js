@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { expectNode, clickNode } = require("../paint_scene");
 const { spawnSync } = require("node:child_process");
 
 const TARGET_SCOPE_ID = "n_1785589333513_xiueid";
@@ -61,9 +62,8 @@ async function createAndOpenMap(page, request) {
 }
 
 async function invokeContextMenuCopy(page) {
-  const scopeHit = page.locator(`rect.node-hit[data-node-id="${TARGET_SCOPE_ID}"]`);
-  await expect(scopeHit).toBeVisible();
-  await scopeHit.click({ button: "right", force: true });
+  await expectNode(page, TARGET_SCOPE_ID);
+  await clickNode(page, TARGET_SCOPE_ID, { button: "right" });
   const copyItem = page.locator(".scope-context-menu-item", { hasText: "Copy path" });
   await expect(copyItem).toBeVisible();
   await copyItem.click();

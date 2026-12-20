@@ -14,6 +14,12 @@ export interface DirectTheme {
   groupStroke: string;
   guideStroke: string;
   fontFamily: string;
+  /** Same colours as `.edge-label`, `.graph-link-label`, `.annotation-text` and the link pill. */
+  edgeLabel: string;
+  linkLabel: string;
+  annotationText: string;
+  linkPill: string;
+  linkPillStroke: string;
 }
 
 export const DEFAULT_THEME: DirectTheme = {
@@ -29,6 +35,11 @@ export const DEFAULT_THEME: DirectTheme = {
   groupStroke: "#5f7fad",
   guideStroke: "rgba(70,105,150,0.3)",
   fontFamily: "\"Segoe UI\", \"Yu Gothic UI\", sans-serif",
+  edgeLabel: "#666666",
+  linkLabel: "#555555",
+  annotationText: "#242424",
+  linkPill: "rgba(255,255,255,0.9)",
+  linkPillStroke: "rgba(122,53,255,0.22)",
 };
 
 const IDENTITY: PaintMatrix = [1, 0, 0, 1, 0, 0];

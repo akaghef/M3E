@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { launchViewer } = require("../helpers/viewer_test_utils");
+const { nodeCount, groupCount } = require("../paint_scene");
 
 const directions = ["left/right", "left", "right", "up/down", "up", "down"];
 const modes = [
@@ -20,7 +21,7 @@ test("viewer renders every surface mode and direction through its live edge path
         window.dispatchEvent(new CustomEvent("m3e:set-surface-layout", { detail: { mode, direction } }));
       }, { mode, direction });
       await expect(page.locator("#canvas")).toBeAttached();
-      await expect(page.locator(".node-hit").first()).toBeAttached();
+      await expect.poll(() => nodeCount(page)).toBeGreaterThan(0);
       await expect(page.locator("#mode-meta")).toContainText(`/ ${modeLabel}`);
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.surfaceLayoutDirection)).toBe(direction);
       if (hasStructuredLayoutMeta) {
@@ -78,7 +79,7 @@ test.describe("Radial in the product viewer", () => {
     await expect(page.locator("#mode-meta")).toContainText("/ Radial");
     await expect(page.locator(".edge-radial")).toHaveCount(6);
     await surfaceAction(page, "view", "scatter-surface");
-    await expect(page.locator(".disperse-group").first()).toBeAttached();
+    await expect.poll(() => groupCount(page)).toBeGreaterThan(0);
     await expect(page.locator(".edge-radial")).toHaveCount(0);
   });
 });

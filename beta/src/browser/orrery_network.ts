@@ -372,6 +372,31 @@ export class OrreryNetwork {
     return commands;
   }
 
+  /** Device frames and flow dots the canvas paints. Tests read this instead of SVG chrome. */
+  chromeRead(): {
+    hosts: string[];
+    devices: Array<{ hostId: string; x: number; y: number; width: number; height: number }>;
+    flows: number;
+  } {
+    const projection = this.projection;
+    const hosts = (projection?.runtimeNodeIds ?? [])
+      .map((id) => projection?.actorByNodeId[id]?.provenance.hostId || "")
+      .filter((host) => host.length > 0);
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now = performance.now();
+    let flows = 0;
+    for (const flow of this.flows) {
+      if (now - flow.t0 >= 8000) continue;
+      const t = reduce ? 1 : Math.min(1, (now - flow.t0) / 1100);
+      if (this.edgePoint(flow.linkId, t)) flows += 1;
+    }
+    return {
+      hosts,
+      devices: this.deviceFrames().map((frame) => ({ hostId: frame.hostId, x: frame.x, y: frame.y, width: frame.w, height: frame.h })),
+      flows,
+    };
+  }
+
   private deviceFrames(): Array<{ hostId: string; semantic: string; x: number; y: number; w: number; h: number }> {
     const projection = this.projection;
     const nodes = this.simulation?.snapshot().nodes;

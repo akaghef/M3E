@@ -37,7 +37,7 @@ import { surfaceLayoutForKind } from "../shared/surface_layout";
 import { laneFrames, laneLinkParts, laneNodeInput } from "./lane_scene";
 import { renderUpdateMetrics } from "../rendering/render_update_metrics";
 import { sanitizeGraphLinkAttributes } from "../shared/graph_link_attributes";
-import { readAgentNode, agentNodeMetric } from "../shared/agent_node_data";
+import { readAgentNode, agentNodeMetric, agentNodeLod } from "../shared/agent_node_data";
 import { initialLifecycleAnimationMapping, petCatalog, resolvePetSprite } from "./agent_node_assets";
 import agentNodeCss from "../shared/agent_node.css?inline";
 const agentNodeStyle = document.createElement("style");
@@ -89,7 +89,7 @@ import { resolveMarkdownFilePreviewTarget, type MarkdownFilePreviewTarget } from
 import { parseMmText, treeToMm } from "../shared/mm_exporter";
 import { nearestEdgePortSideForGraphLinkEdit } from "./edge_adapters/graphlink_endpoint_edit";
 import { buildTableViewModel, directTableViewChildren, renderTableViewHtml } from "./table_view";
-import { postSaveCommand, SaveStateTracker, type SaveTouches } from "./save_command";
+import { detectCommandsRoute, postSaveCommand, SaveStateTracker, type SaveTouches } from "./save_command";
 import { sameValue } from "../shared/map_changes";
 import { childrenOnScope, edgeScopeRootOf, isWithinScope, parentScopeRootOf } from "../shared/scope_plane";
 import { scopeView } from "./scope_view_client";
@@ -109,7 +109,7 @@ import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
-import { DEFAULT_THEME, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
+import { DEFAULT_THEME, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageReady } from "../rendering/image_bitmaps";
 import type { CollapseHit } from "../rendering/common_scene_paint";
 import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
@@ -754,8 +754,16 @@ viewerFilter.subscribe(() => {
   const { selection } = viewerFilter.getSnapshot();
   if (selection === paintedFilterSelection) return;
   paintedFilterSelection = selection;
-  if (!lastLayout) return;
-  if (canvas.dataset.directPaint === "1") { scheduleRender(); return; }
+  if (!lastLayout || !map) return;
+  // The SVG path mutates opacity before the click returns and does not bump
+  // the render revision. A deferred render would leave the paint scene bright
+  // and would change that revision, so Tree and Disperse repaint in place.
+  if (canvas.dataset.directPaint === "1") {
+    const state = orreryNetwork.readView(map.state);
+    lineSelection.begin(lastLayout, `${LOCAL_MAP_ID}:${normalizedCurrentScopeId()}:${viewState.concretenessLevel}`);
+    renderDirectSurface(state, lastLayout, laneView.displayRootId());
+    return;
+  }
   applyViewFilter();
   if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
 });
@@ -5142,7 +5150,16 @@ function canvasChrome() {
     draggedIds: drag?.dragged ? [drag.sourceNodeId] : [],
     dropTargetId: drag?.proposal?.kind === "reparent" ? drag.proposal.parentId : "",
     selectionInPaint: Boolean(directSnapshot?.selectionInPaint),
+    reorderLine: directReorderLine(),
   };
+}
+
+function directReorderLine(): { x1: number; x2: number; y: number } | null {
+  const drag = viewState.dragState;
+  const proposal = drag?.mode === "structure" && drag.dragged ? drag.proposal : null;
+  if (proposal?.kind !== "reorder") return null;
+  const bounds = getReorderLineBounds(proposal.parentId, proposal.index, drag!.sourceNodeId);
+  return bounds ? { x1: bounds.x1, x2: bounds.x2, y: proposal.lineY } : null;
 }
 
 function refreshCanvasCamera(): void {
@@ -8171,6 +8188,11 @@ function directTheme(): DirectTheme {
     groupStroke: "#5f7fad",
     guideStroke: scatter ? "rgba(56,189,248,0.46)" : "rgba(70,105,150,0.3)",
     fontFamily: DEFAULT_THEME.fontFamily,
+    edgeLabel: dark ? "#c4b5fd" : "#666666",
+    linkLabel: dark ? "#c4b5fd" : "#555555",
+    annotationText: dark ? "#f8fafc" : "#242424",
+    linkPill: dark ? "rgba(15,23,42,0.9)" : "rgba(255,255,255,0.9)",
+    linkPillStroke: dark ? "rgba(167,139,250,0.28)" : "rgba(122,53,255,0.22)",
   };
 }
 
@@ -8430,7 +8452,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     },
     parentPath: (parent, child) => {
       const routed = layoutEdgePath(structuredMode, parent, child);
-      return { d: routed.d, labelX: routed.labelX, labelY: routed.labelY };
+      return { d: routed.d, labelX: routed.labelX, labelY: routed.labelY, sourceSide: routed.sourceSide, targetSide: routed.targetSide };
     },
     linkEnds: (source, target, link) => edgeEndsForGraphLink(source, target, link, 0, "tree"),
     linkPath: (source, target, wave) => graphLinkPathForRoute(source, target, viewState.surfaceLinkRoute, wave),
@@ -8473,6 +8495,18 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directRequest = request;
   directCollapseHits = built.collapseHits;
   directRowHits = built.rowHits;
+  // The SVG scene is empty, so the filter reads the nodes and graph links that were painted.
+  viewerFilter.setScene(LOCAL_MAP_ID, {
+    nodes: request.nodes.flatMap((node) => {
+      const source = state.nodes[node.id];
+      return source ? [{ id: source.id, attributes: source.attributes }] : [];
+    }),
+    links: request.edges.flatMap((edge) => {
+      if (edge.kind !== "graph-link") return [];
+      const link = state.links?.[edge.id];
+      return link ? [{ ...link, sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId }] : [];
+    }),
+  });
   paintedAgentBand = agentLodBand(viewState.zoom);
   startAgentFrames();
   retainedSvgScene.update(canvas, [], true);
@@ -9474,28 +9508,58 @@ function svgEdgeEndpoints(el: SVGGeometryElement): { start: DOMPoint; end: DOMPo
   }
 }
 
+function labelBoxesFromPaint(commands: { kind: string; nodeId?: string; text?: string; bounds: { x: number; y: number; width: number; height: number } }[]): LayoutDiagnosticBox[] {
+  const byNode = new Map<string, LayoutDiagnosticBox>();
+  for (const command of commands) {
+    if (command.kind !== "text" || !command.nodeId) continue;
+    const box = command.bounds;
+    const prev = byNode.get(command.nodeId);
+    if (!prev) {
+      byNode.set(command.nodeId, { nodeId: command.nodeId, text: command.text || "", x: box.x, y: box.y, w: box.width, h: box.height });
+      continue;
+    }
+    const x = Math.min(prev.x, box.x);
+    const y = Math.min(prev.y, box.y);
+    prev.w = Math.max(prev.x + prev.w, box.x + box.width) - x;
+    prev.h = Math.max(prev.y + prev.h, box.y + box.height) - y;
+    prev.x = x;
+    prev.y = y;
+    prev.text += command.text || "";
+  }
+  return [...byNode.values()];
+}
+
 function collectLayoutDiagnostics(): LayoutDiagnosticResult {
   const issues: LayoutDiagnosticIssue[] = [];
-  const labels = Array.from(canvas.querySelectorAll<SVGGraphicsElement>("text.label-root[data-node-id], text.label-node[data-node-id]"))
-    .map(svgBoxFor)
-    .filter((box): box is LayoutDiagnosticBox => Boolean(box));
-  const hits = Array.from(canvas.querySelectorAll<SVGGraphicsElement>("rect.node-hit[data-node-id], circle.scatter-node-circle[data-node-id]"))
-    .map(svgBoxFor)
-    .filter((box): box is LayoutDiagnosticBox => Boolean(box));
-  const edgeAnchorBoxes = Array.from(canvas.querySelectorAll<SVGGraphicsElement>(
-    [
-      "rect.root-box[data-node-id]",
-      "rect.folder-box[data-node-id]",
-      "path.folder-box[data-node-id]",
-      "path.node-shape[data-node-id]",
-      "text.label-root[data-node-id]",
-      "text.label-node[data-node-id]",
-      "rect.node-hit[data-node-id]",
-      "circle.scatter-node-circle[data-node-id]",
-    ].join(", "),
-  ))
-    .map(svgBoxFor)
-    .filter((box): box is LayoutDiagnosticBox => Boolean(box));
+  const snapshot = directSnapshot;
+  const request = directRequest;
+  const direct = canvas.dataset.directPaint === "1" && snapshot && request;
+  const labels = direct
+    ? labelBoxesFromPaint(snapshot.paintScene?.commands || [])
+    : Array.from(canvas.querySelectorAll<SVGGraphicsElement>("text.label-root[data-node-id], text.label-node[data-node-id]"))
+      .map(svgBoxFor)
+      .filter((box): box is LayoutDiagnosticBox => Boolean(box));
+  const hits = direct
+    ? snapshot.nodes.map((node) => ({ nodeId: node.id, text: node.label, x: node.x, y: node.y, w: node.width, h: node.height }))
+    : Array.from(canvas.querySelectorAll<SVGGraphicsElement>("rect.node-hit[data-node-id], circle.scatter-node-circle[data-node-id]"))
+      .map(svgBoxFor)
+      .filter((box): box is LayoutDiagnosticBox => Boolean(box));
+  const edgeAnchorBoxes = direct
+    ? hits
+    : Array.from(canvas.querySelectorAll<SVGGraphicsElement>(
+      [
+        "rect.root-box[data-node-id]",
+        "rect.folder-box[data-node-id]",
+        "path.folder-box[data-node-id]",
+        "path.node-shape[data-node-id]",
+        "text.label-root[data-node-id]",
+        "text.label-node[data-node-id]",
+        "rect.node-hit[data-node-id]",
+        "circle.scatter-node-circle[data-node-id]",
+      ].join(", "),
+    ))
+      .map(svgBoxFor)
+      .filter((box): box is LayoutDiagnosticBox => Boolean(box));
 
   function collectOverlapIssues(kind: "label-overlap" | "hit-overlap", boxes: LayoutDiagnosticBox[], threshold: number): void {
     for (let i = 0; i < boxes.length; i += 1) {
@@ -9541,21 +9605,70 @@ function collectLayoutDiagnostics(): LayoutDiagnosticResult {
       });
     });
   }
-  const edgeElements = Array.from(canvas.querySelectorAll<SVGGeometryElement>(
-    "path.edge[data-source-node-id][data-target-node-id], path.graph-link[data-source-node-id][data-target-node-id], line.graph-link[data-source-node-id][data-target-node-id]",
-  ));
-  edgeElements.forEach((edgeEl, index) => {
-    const sourceId = edgeEl.getAttribute("data-source-node-id") || "";
-    const targetId = edgeEl.getAttribute("data-target-node-id") || "";
-    const edgeId = edgeEl.getAttribute("data-edge-id") || edgeEl.getAttribute("data-link-id") || `edge-${index}`;
-    const isStructuredParentChildEdge = edgeEl.classList.contains("edge-tree");
-    const sourceBox = (isStructuredParentChildEdge ? layoutEdgeAnchorBoxByNodeId.get(sourceId) : null)
+  const pointAlong = (points: Array<{ x: number; y: number }>, distance: number): { x: number; y: number } => {
+    if (points.length === 0) return { x: 0, y: 0 };
+    if (points.length === 1 || distance <= 0) return points[0]!;
+    let left = distance;
+    for (let index = 1; index < points.length; index += 1) {
+      const previous = points[index - 1]!;
+      const next = points[index]!;
+      const step = Math.hypot(next.x - previous.x, next.y - previous.y);
+      if (left <= step || index === points.length - 1) {
+        const t = step === 0 ? 0 : Math.min(1, left / step);
+        return { x: previous.x + (next.x - previous.x) * t, y: previous.y + (next.y - previous.y) * t };
+      }
+      left -= step;
+    }
+    return points[points.length - 1]!;
+  };
+  const measuredEdges: Array<{ id: string; sourceId: string; targetId: string; parentChild: boolean; length: number; start: { x: number; y: number }; end: { x: number; y: number }; at: (distance: number) => { x: number; y: number } }> = [];
+  if (direct && request) {
+    for (const edge of request.edges) {
+      const points = samplePath(edge.d) || [];
+      if (points.length < 2) {
+        measuredEdges.push({
+          id: edge.id, sourceId: edge.sourceNodeId, targetId: edge.targetNodeId, parentChild: edge.kind === "edge",
+          length: 0, start: { x: Number.NaN, y: Number.NaN }, end: { x: Number.NaN, y: Number.NaN }, at: () => ({ x: 0, y: 0 }),
+        });
+        continue;
+      }
+      let length = 0;
+      for (let index = 1; index < points.length; index += 1) length += Math.hypot(points[index]!.x - points[index - 1]!.x, points[index]!.y - points[index - 1]!.y);
+      measuredEdges.push({
+        id: edge.id, sourceId: edge.sourceNodeId, targetId: edge.targetNodeId, parentChild: edge.kind === "edge",
+        length, start: points[0]!, end: points[points.length - 1]!, at: (distance) => pointAlong(points, distance),
+      });
+    }
+  } else {
+    const edgeElements = Array.from(canvas.querySelectorAll<SVGGeometryElement>(
+      "path.edge[data-source-node-id][data-target-node-id], path.graph-link[data-source-node-id][data-target-node-id], line.graph-link[data-source-node-id][data-target-node-id]",
+    ));
+    edgeElements.forEach((edgeEl, index) => {
+      const endpoints = svgEdgeEndpoints(edgeEl);
+      if (!endpoints) return;
+      measuredEdges.push({
+        id: edgeEl.getAttribute("data-edge-id") || edgeEl.getAttribute("data-link-id") || `edge-${index}`,
+        sourceId: edgeEl.getAttribute("data-source-node-id") || "",
+        targetId: edgeEl.getAttribute("data-target-node-id") || "",
+        parentChild: edgeEl.classList.contains("edge-tree"),
+        length: endpoints.length,
+        start: endpoints.start,
+        end: endpoints.end,
+        at: (distance) => edgeEl.getPointAtLength(distance),
+      });
+    });
+  }
+  measuredEdges.forEach((edge) => {
+    const sourceId = edge.sourceId;
+    const targetId = edge.targetId;
+    const edgeId = edge.id;
+    const sourceBox = (edge.parentChild ? layoutEdgeAnchorBoxByNodeId.get(sourceId) : null)
       || edgeAnchorBoxByNodeId.get(sourceId)
       || hitByNodeId.get(sourceId);
-    const targetBox = (isStructuredParentChildEdge ? layoutEdgeAnchorBoxByNodeId.get(targetId) : null)
+    const targetBox = (edge.parentChild ? layoutEdgeAnchorBoxByNodeId.get(targetId) : null)
       || edgeAnchorBoxByNodeId.get(targetId)
       || hitByNodeId.get(targetId);
-    const endpoints = svgEdgeEndpoints(edgeEl);
+    const endpoints = edge.length >= 2 ? { start: edge.start, end: edge.end, length: edge.length } : null;
     if (!sourceBox || !targetBox || !endpoints) {
       issues.push({
         kind: "edge-dangling-endpoint",
@@ -9602,7 +9715,7 @@ function collectLayoutDiagnostics(): LayoutDiagnosticResult {
     }
     const sampleCount = Math.min(36, Math.max(10, Math.floor(endpoints.length / 42)));
     for (let sample = 1; sample < sampleCount; sample += 1) {
-      const point = edgeEl.getPointAtLength((endpoints.length * sample) / sampleCount);
+      const point = edge.at((endpoints.length * sample) / sampleCount);
       for (const box of hits) {
         if (box.nodeId === sourceId || box.nodeId === targetId) continue;
         if (pointInsideBox(point, box, 3)) {
@@ -10103,6 +10216,7 @@ const dragOverlayFrame = new FrameInvalidation(() => {
   if (drag?.proposal?.kind === "reparent") next.add(drag.proposal.parentId);
   new Set([...paintedDragNodes, ...next]).forEach(refreshSvgNodeInteraction);
   paintedDragNodes.clear(); next.forEach(id => paintedDragNodes.add(id));
+  if (canvas.dataset.directPaint === "1" && canvasTiles && paintCanvas && !paintCanvas.hidden) canvasTiles.setChrome(canvasChrome());
   let markup = "";
   if (drag?.proposal?.kind === "reorder") {
     const p = drag.proposal;
@@ -14704,9 +14818,15 @@ function fitTarget(mode: FitMode, options: CameraMoveOptions = {}): boolean {
     if (canvas.dataset.directPaint === "1" && directRequest) {
       for (const node of directRequest.nodes) {
         if (selected && !selected.has(node.id)) continue;
-        include(node.visual.x, node.visual.y, node.visual.w, node.visual.h);
+        include(node.hit.x, node.hit.y, node.hit.w, node.hit.h);
       }
       if (!selected) for (const group of directRequest.groups) include(group.x, group.y, group.w, group.h);
+      for (const edge of directRequest.edges) {
+        if (selected && (!selected.has(edge.sourceNodeId) || !selected.has(edge.targetNodeId))) continue;
+        const points = samplePath(edge.d) || [];
+        for (const point of points) include(point.x, point.y, 1, 1);
+        if (edge.labelX != null && edge.labelY != null) include(edge.labelX, edge.labelY, 1, 1);
+      }
     }
     for (const fragment of Array.from(retainedSvgScene.elements())) {
       const key = fragment.dataset.renderKey || "";
@@ -16913,6 +17033,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
       startViews: scatterDragStartViews(rootIds),
     };
     canvas.setPointerCapture(event.pointerId);
+    event.stopPropagation();
     return;
   }
 
@@ -16928,6 +17049,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
 });
 
 function beginStructureNodeDrag(nodeId: string, event: PointerEvent, surface: Element): void {
+  event.stopPropagation();
   cancelCameraMotion();
   viewState.dragState = {
     mode: "structure",
@@ -17225,6 +17347,82 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
   if (!viewState.pinchState) startPinch();
 }, { capture: true });
 
+/** The direct picture is on #paint-canvas. The SVG element is transformed away from that picture, so a click on the board must use the paint hit test. */
+function handleDirectBoardPointer(event: PointerEvent): boolean {
+  if (canvas.dataset.directPaint !== "1" || !directRequest || annotationTool !== "select" || event.button !== 0) return false;
+  const target = event.target as Element | null;
+  // #paint-canvas does not receive hits. The cleared SVG still covers the picture, so a click on it uses the paint hit test.
+  if (!target || (target !== board && target !== paintCanvas && target !== canvas)) return false;
+  if (target.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return false;
+  const hit = directPointerHit(event, target);
+  if (hit?.linkId && map) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (currentSurfaceIsScatterMode() && scatterToolMode === "delete") deleteScatterEdge(hit.linkId);
+    else if (currentSurfaceIsScatterMode() && scatterToolMode === "colorize") colorizeScatterEdge(hit.linkId);
+    else selectGraphLink(hit.linkId);
+    focusBoard(board);
+    return true;
+  }
+  if (hit?.collapseId) {
+    event.preventDefault();
+    event.stopPropagation();
+    setSingleSelection(hit.collapseId, false);
+    if (viewState.collapsedIds.has(hit.collapseId)) {
+      viewState.collapsedIds.delete(hit.collapseId);
+      scheduleRender();
+      setStatus("Expanded collapsed branch.");
+    }
+    focusBoard(board);
+    return true;
+  }
+  const nodeId = hit?.nodeId ?? null;
+  if (map && currentSurfaceIsScatterMode() && !nodeId && scatterToolMode === "add-node") {
+    event.preventDefault();
+    event.stopPropagation();
+    addScatterNodeAt(event.clientX, event.clientY);
+    return true;
+  }
+  if (!map || !nodeId) return false;
+  if (currentSurfaceIsScatterMode()) {
+    if (performScatterNodeAction(nodeId)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
+    const rootIds = viewState.selectedNodeIds.has(nodeId)
+      ? getMovableSelectionRoots(viewState.selectedNodeIds)
+      : getMovableSelectionRoots(new Set([nodeId]));
+    viewState.dragState = {
+      mode: "scatter",
+      pointerId: event.pointerId,
+      sourceNodeId: nodeId,
+      sourceRootIds: rootIds,
+      proposal: null,
+      startX: event.clientX,
+      startY: event.clientY,
+      dragged: false,
+      toggleKey: event.ctrlKey || event.metaKey,
+      shiftKey: event.shiftKey,
+      startViews: scatterDragStartViews(rootIds),
+    };
+    canvas.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+    return true;
+  }
+  if (isReadOnlyLink()) {
+    event.preventDefault();
+    event.stopPropagation();
+    setSingleSelection(nodeId, event.shiftKey);
+    pinMarkdownHoverPreviewForNode(nodeId);
+    focusBoard(board);
+    scheduleRender();
+    return true;
+  }
+  beginStructureNodeDrag(nodeId, event, canvas);
+  return true;
+}
+
 board.addEventListener("pointerdown", (event: PointerEvent) => {
   if (event.button !== 0) {
     return;
@@ -17246,6 +17444,9 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
   }
   cancelCameraMotion();
 
+  if (handleDirectBoardPointer(event)) {
+    return;
+  }
   if (isNodePointerTarget(event.target)) {
     return;
   }
@@ -18209,7 +18410,7 @@ if (toolbarEl && !LOCAL_FS_VIEW_MODE) {
   });
 }
 
-void initializeDocument().then(() => {
+void initializeDocument().then(async () => {
   startupSequenceDone = true;
   if (fatalLoadError || !map) {
     return;
@@ -18263,6 +18464,9 @@ void initializeDocument().then(() => {
     render();
   }
   fitDocument({ animate: false }) || applyZoom();
+  // Learn a missing commands route before the first edit. The visual tests reload
+  // on the first POST they see; a commands 404 would arrive before the fallback.
+  await detectCommandsRoute(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`);
 
   // Skip home screen — go straight to map root
   // To open home screen, user can press the toggle shortcut
@@ -18274,6 +18478,189 @@ window.addEventListener("beforeunload", () => {
     void unregisterCollabEntity(false);
   }
 });
+
+function wholeLatexSource(text: string): boolean {
+  const source = text.trim();
+  return /^\$\$[\s\S]+\$\$$/.test(source) || /^\$[^$\n]+\$$/.test(source);
+}
+
+function paintViewportBox(x: number, y: number, width: number, height: number): { x: number; y: number; width: number; height: number } {
+  const rect = board.getBoundingClientRect();
+  const zoom = viewState.zoom || 1;
+  return {
+    x: rect.left + board.clientLeft + viewState.cameraX + x * zoom,
+    y: rect.top + board.clientTop + viewState.cameraY + y * zoom,
+    width: width * zoom,
+    height: height * zoom,
+  };
+}
+
+/** Read-only Tree/Disperse paint scene. Null on Lane, Radial, Axial and System, which keep an SVG scene. */
+function m3ePaintRead(): Record<string, unknown> | null {
+  const snapshot = directSnapshot;
+  const request = directRequest;
+  if (canvas.dataset.directPaint !== "1" || !snapshot || !request) return null;
+  const zoom = viewState.zoom || 1;
+  const camera = { x: viewState.cameraX, y: viewState.cameraY, zoom };
+  const textsByNode = new Map<string, string[]>();
+  const opacityByNode = new Map<string, number>();
+  const labelBoxByNode = new Map<string, { x: number; y: number; width: number; height: number }>();
+  const textCountByNode = new Map<string, number>();
+  const imageCountByNode = new Map<string, number>();
+  const spriteByNode = new Map<string, string>();
+  const fillOpacityByNode = new Map<string, string>();
+  const textFills = new Map<string, string>();
+  type PaintReadCommand = {
+    kind: string; nodeId?: string; text?: string;
+    style?: { opacity?: number; fill?: string };
+    bounds: { x: number; y: number; width: number; height: number };
+    sourceX?: number; sourceY?: number; sourceW?: number; sourceH?: number;
+  };
+  for (const command of (snapshot.paintScene?.commands || []) as PaintReadCommand[]) {
+    if (command.kind === "text" && command.text && !textFills.has(command.text)) textFills.set(command.text, command.style?.fill || "");
+    if (!command.nodeId) continue;
+    const opacity = command.style?.opacity ?? 1;
+    const previous = opacityByNode.get(command.nodeId);
+    opacityByNode.set(command.nodeId, previous === undefined ? opacity : Math.min(previous, opacity));
+    if (command.kind === "text" && command.text) {
+      const list = textsByNode.get(command.nodeId) || [];
+      list.push(command.text);
+      textsByNode.set(command.nodeId, list);
+      textCountByNode.set(command.nodeId, (textCountByNode.get(command.nodeId) || 0) + 1);
+      const box = command.bounds;
+      const prev = labelBoxByNode.get(command.nodeId);
+      if (!prev) labelBoxByNode.set(command.nodeId, { x: box.x, y: box.y, width: box.width, height: box.height });
+      else {
+        const x = Math.min(prev.x, box.x);
+        const y = Math.min(prev.y, box.y);
+        prev.width = Math.max(prev.x + prev.width, box.x + box.width) - x;
+        prev.height = Math.max(prev.y + prev.height, box.y + box.height) - y;
+        prev.x = x;
+        prev.y = y;
+      }
+    }
+    if (command.kind === "image") {
+      imageCountByNode.set(command.nodeId, (imageCountByNode.get(command.nodeId) || 0) + 1);
+      spriteByNode.set(command.nodeId, `${spriteByNode.get(command.nodeId) || ""}${command.sourceX ?? ""},${command.sourceY ?? ""},${command.sourceW ?? ""},${command.sourceH ?? ""};`);
+    }
+    const alpha = (command.style?.fill || "").match(/,([0-9.]+)\)$/);
+    if (alpha && alpha[1] !== "1" && !fillOpacityByNode.has(command.nodeId)) fillOpacityByNode.set(command.nodeId, alpha[1]!);
+  }
+  const sourceById = new Map(request.nodes.map((node) => [node.id, node]));
+  const boardBox = (x: number, y: number, width: number, height: number) => ({
+    left: camera.x + x * zoom,
+    right: camera.x + (x + width) * zoom,
+    top: camera.y + y * zoom,
+    bottom: camera.y + (y + height) * zoom,
+  });
+  const slimEdge = (edge: (typeof request.edges)[number]) => ({
+    id: edge.id,
+    kind: edge.kind,
+    sourceNodeId: edge.sourceNodeId,
+    targetNodeId: edge.targetNodeId,
+    d: edge.d,
+    color: edge.color,
+    width: edge.width,
+    opacity: edge.opacity ?? 1,
+    selected: Boolean(edge.selected),
+    dash: edge.dash || [],
+    label: edge.label || "",
+    labelX: edge.labelX ?? null,
+    labelY: edge.labelY ?? null,
+    direction: edge.direction || "none",
+    sourceSide: edge.sourceSide || "",
+    targetSide: edge.targetSide || "",
+  });
+  const nodes = snapshot.nodes.map((node) => {
+    const source = sourceById.get(node.id);
+    return {
+      id: node.id,
+      x: node.x,
+      y: node.y,
+      width: node.width,
+      height: node.height,
+      label: node.label,
+      labelLines: node.labelLines,
+      fontSize: node.fontSize ?? source?.fontSize ?? 0,
+      textColor: node.textColor || "",
+      shape: node.shape,
+      fill: node.fill,
+      stroke: node.stroke,
+      opacity: source?.opacity ?? 1,
+      commandOpacity: opacityByNode.get(node.id) ?? source?.opacity ?? 1,
+      selected: viewState.selectedNodeIds.has(node.id),
+      primary: viewState.selectedNodeId === node.id,
+      relationEndpoint: Boolean(source?.relationEndpoint),
+      isRoot: Boolean(source?.isRoot),
+      nodeType: source?.nodeType || "",
+      latex: Boolean(source && wholeLatexSource(source.text)),
+      tabular: Boolean(source?.table),
+      texts: textsByNode.get(node.id) || [],
+      textCount: textCountByNode.get(node.id) ?? 0,
+      imageCount: imageCountByNode.get(node.id) ?? 0,
+      spritePhase: spriteByNode.get(node.id) || "",
+      fillOpacity: fillOpacityByNode.get(node.id) || "1",
+      collapsedCount: source?.collapsedCount ?? 0,
+      grouped: Boolean(source && source.surface === "scatter" && (source.collapsedCount ?? 0) > 0),
+      network: Boolean(source?.agent?.network),
+      host: source?.agent?.card.realm || "",
+      lod: source?.agent ? agentNodeLod(source.agent.zoom || source.zoom || zoom) : "",
+      viewport: paintViewportBox(node.x, node.y, node.width, node.height),
+      board: boardBox(node.x, node.y, node.width, node.height),
+      labelViewport: (() => {
+        const box = labelBoxByNode.get(node.id);
+        return box ? paintViewportBox(box.x, box.y, box.width, box.height) : paintViewportBox(node.x, node.y, node.width, node.height);
+      })(),
+      frame: (() => {
+        const place = lastLayout?.pos[node.id];
+        if (!place) return null;
+        const rect = nodeSelectionFrameRect({
+          node: { isRoot: Boolean(source?.isRoot) },
+          position: place,
+          surface: { structuredMode: viewState.surfaceViewMode === "tree" ? "Tree" : "Disperse", rootless: viewState.surfaceViewMode !== "tree" },
+        } as Parameters<typeof nodeSelectionFrameRect>[0]);
+        const viewport = paintViewportBox(rect.x, rect.y, rect.w, rect.h);
+        return { x: rect.x, y: rect.y, width: rect.w, height: rect.h, right: viewport.x + viewport.width, bottom: viewport.y + viewport.height };
+      })(),
+    };
+  });
+  return {
+    direct: true,
+    surface: viewState.surfaceViewMode,
+    camera,
+    content: { minX: contentMinX, minY: contentMinY, width: contentWidth, height: contentHeight },
+    selectedNodeIds: [...viewState.selectedNodeIds],
+    primarySelectedNodeId: viewState.selectedNodeId || null,
+    selectedGraphLinkId,
+    nodes,
+    edges: request.edges.filter((edge) => edge.kind === "edge").map(slimEdge),
+    graphLinks: request.edges.filter((edge) => edge.kind === "graph-link").map(slimEdge),
+    groups: request.groups.map((group) => ({
+      id: group.id, memberIds: [...group.memberIds], x: group.x, y: group.y, width: group.w, height: group.h, selected: Boolean(group.selected),
+    })),
+    guide: request.guide,
+    annotations: request.annotations.map((item) => ({
+      id: item.id, kind: item.kind, d: item.d || "", text: item.text || "", x: item.x ?? 0, y: item.y ?? 0,
+      stroke: item.stroke || "", strokeWidth: item.strokeWidth ?? 0, fill: item.fill || "", opacity: item.opacity ?? 1,
+    })),
+    textFills: Object.fromEntries(textFills),
+    networkChrome: (() => {
+      const chrome = orreryNetwork.chromeRead();
+      return {
+        hosts: chrome.hosts,
+        flows: chrome.flows,
+        devices: chrome.devices.map((device) => ({ hostId: device.hostId, ...paintViewportBox(device.x, device.y, device.width, device.height) })),
+      };
+    })(),
+    rows: directRowHits.map((hit) => ({ ...hit, viewport: paintViewportBox(hit.x, hit.y, hit.w, hit.h) })),
+    tabularCount: request.nodes.filter((node) => node.table).length,
+    tabularTexts: request.nodes.filter((node) => node.table).flatMap((node) => textsByNode.get(node.id) || []),
+    reorderLine: (() => {
+      const line = directReorderLine();
+      return line ? { ...line, stroke: "#1b9c64" } : null;
+    })(),
+  };
+}
 
 // Read-only diagnostics for acceptance and profiling; no mutation API.
 function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
@@ -18290,6 +18677,7 @@ onImageReady((imageKey) => {
   canvasTiles?.invalidateImage(imageKey);
 });
 Object.assign(window, {
+  m3ePaintRead,
   m3eRenderDiagnostics,
   disperseDiagnostics: () => ({ snapshot: disperseForce.snapshot(), pendingFrame: scatterAnimationFrame !== null,
     renderer: { requested: REQUESTED_RENDERER, active: isWebGLRendererActive(), fallback: webglFallbackReason }, fastFrames: disperseFastFrames, fastGate: disperseFastGate, frameTimes: [...disperseFrameTimes], stepMs: disperseForce.lastStepMs, engine: "ot-barnes-hut", enabled: scatterAnimationEnabled, ...m3eRenderDiagnostics() }),

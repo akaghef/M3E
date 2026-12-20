@@ -39,7 +39,7 @@ export interface DirectCollectHooks {
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
   dimmed(id: string): boolean;
-  parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number };
+  parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number; sourceSide?: string; targetSide?: string };
   linkEnds(source: LayoutNodePosition, target: LayoutNodePosition, link: GraphLink): {
     source: { x: number; y: number; side?: string };
     target: { x: number; y: number; side?: string };
@@ -95,7 +95,6 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     if (!node || !place || (!hooks.scatter && underTabular(hooks, id))) continue;
     if (hooks.scatter && id === hooks.displayRootId) continue;
     const script = hooks.scriptNode(id);
-    if (!script.visible) continue;
     const isRoot = !hooks.scatter && id === hooks.displayRootId;
     const attributes: Record<string, string | undefined> = { ...node.attributes, ...hooks.styleAttributes(node) };
     if (script.color) attributes["m3e:bg"] = script.color;
@@ -142,7 +141,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       lock: hooks.lock(id),
       dropTarget: hooks.dropTargetId === id,
       collapsedCount: hooks.collapsedCount(node),
-      opacity: hooks.dimmed(id) ? 0.18 : 1,
+      opacity: hooks.dimmed(id) || !script.visible ? 0.18 : 1,
       layoutHeight: place.h,
       zoom: hooks.zoom,
       table,
@@ -175,8 +174,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       hooks.children(node.id).forEach((childId, index) => {
         const child = pos[childId];
         if (!child || !visible.has(childId)) return;
-        if (!hooks.scriptEdge(node.id, childId, null)) return;
-        hooks.onParent?.(node.id, childId);
+        const edgeShown = hooks.scriptEdge(node.id, childId, null);
+        if (edgeShown) hooks.onParent?.(node.id, childId);
         const routed = hooks.parentPath(place, child);
         const depth = place.depth || 0;
         const color = style["m3e:edge-color"] || hooks.palette[(depth + index) % hooks.palette.length] || hooks.theme.accent;
@@ -185,9 +184,10 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         edges.push({
           id, kind: "edge", d: routed.d, sourceNodeId: node.id, targetNodeId: childId, color,
           width: Number(style["m3e:edge-width"]) || 4, dash,
-          opacity: hooks.dimmed(node.id) || hooks.dimmed(childId) ? 0.18 : 1,
+          opacity: hooks.dimmed(node.id) || hooks.dimmed(childId) || !edgeShown ? 0.18 : 1,
           label: (hooks.stateNodes[childId]?.attributes?.["m3e:edge-label"] || "").trim() || parentLabels.get(`${node.id}->${childId}`),
           labelX: routed.labelX, labelY: routed.labelY,
+          sourceSide: routed.sourceSide, targetSide: routed.targetSide,
           selected: hooks.selectedLinkId === id,
         });
       });
@@ -212,9 +212,9 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     if (hooks.parentChild(source, target) || hooks.parentChild(hooks.stateNodes[sourceId] || source, hooks.stateNodes[targetId] || target)) continue;
     if ((!hooks.runtime(source.id) && !hooks.inScope(source.id)) || (!hooks.runtime(target.id) && !hooks.inScope(target.id))) continue;
     if (sourceId === targetId) continue;
-    if (!hooks.scriptEdge(sourceId, targetId, link.id)) continue;
+    const linkShown = hooks.scriptEdge(sourceId, targetId, link.id);
     const surfaceKey = link.id;
-    hooks.onGraph?.(surfaceKey, link, sourceId, targetId);
+    if (linkShown) hooks.onGraph?.(surfaceKey, link, sourceId, targetId);
     if (seenLinks.has(surfaceKey)) continue;
     seenLinks.add(surfaceKey);
     if (hooks.scatter) {
@@ -230,7 +230,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         labelX: line.mx, labelY: line.my - 10,
         direction: link.direction || "forward",
         dash: link.style === "dashed" ? [8, 6] : [],
-        opacity: (link.style === "soft" ? 0.7 : 0.95) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) ? 0.18 : 1),
+        opacity: (link.style === "soft" ? 0.7 : 0.95) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
         selected: hooks.selectedLinkId === link.id,
       });
       continue;
@@ -262,7 +262,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35 - 10,
       direction: link.direction || "forward",
       dash: link.style === "dashed" ? [8, 6] : [],
-      opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) ? 0.18 : 1),
+      opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
       selected: hooks.selectedLinkId === link.id,
     });
   }

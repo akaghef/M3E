@@ -1,4 +1,5 @@
 const {test,expect}=require("@playwright/test");
+const { nodeClass, rememberNode, rememberedNode, nodeWidth, edgePathByTarget, nodeWorld, nodeText, graphLinkPath } = require("../paint_scene");
 const base=require("../fixtures/shortcut_test.json");
 test.use({launchOptions:{args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]}});
 
@@ -38,24 +39,22 @@ for(const renderer of ["svg","webgl"]) {
 
     test("selection and range selection retain layout and unrelated SVG fragments",async({page})=>{
       const revision=await page.locator("#board").getAttribute("data-render-revision");
-      await page.evaluate(()=>{window.unrelatedSelectionLabel=document.querySelector('text[data-node-id="extra-299"]');});
+      await rememberNode(page, "extra-299");
       await page.keyboard.press("ArrowDown");
       await expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id","child-c");
-      await expect(page.locator('.node-hit[data-node-id="child-c"]')).toHaveClass(/primary-selected/);
-      await expect(page.locator('.node-hit[data-node-id="child-b"]')).not.toHaveClass(/selected/);
+      await expect.poll(() => nodeClass(page, "child-c")).toMatch(/primary-selected/);
+      await expect.poll(() => nodeClass(page, "child-b")).not.toMatch(/selected/);
       await page.keyboard.press("Shift+ArrowUp");
-      await expect(page.locator('.node-hit[data-node-id="child-b"]')).toHaveClass(/selected/);
-      await expect(page.locator('.node-hit[data-node-id="child-c"]')).toHaveClass(/selected/);
+      await expect.poll(() => nodeClass(page, "child-b")).toMatch(/selected/);
+      await expect.poll(() => nodeClass(page, "child-c")).toMatch(/selected/);
       expect(await page.locator("#board").getAttribute("data-render-revision")).toBe(revision);
-      expect(await page.evaluate(()=>window.unrelatedSelectionLabel===document.querySelector('text[data-node-id="extra-299"]'))).toBe(true);
+      expect(await rememberedNode(page, "extra-299")).toBe(true);
     });
 
     test("remeasures a resized label only, keeps distant DOM, updates curve and hit box",async({page},testInfo)=>{
-      await page.evaluate(()=>{
-        window.retainedLabel=document.querySelector('text[data-node-id="extra-299"]');
-        window.oldHit=document.querySelector('.node-hit[data-node-id="child-b"]').getAttribute("width");
-        window.oldEdge=document.querySelector('.edge[data-target-node-id="child-b"]').getAttribute("d");
-      });
+      await rememberNode(page, "extra-299");
+      const oldHit = await nodeWidth(page, "child-b");
+      const oldEdge = await edgePathByTarget(page, "child-b");
       await page.keyboard.press("F2");
       const editor=page.locator("textarea.inline-node-editor");
       await editor.fill("日本語の編集で横幅が伸びるラベル");
@@ -66,23 +65,23 @@ for(const renderer of ["svg","webgl"]) {
       expect(work.incremental).toBe(true); expect(work.measured).toBe(1);
       expect(work.nodes).toBeLessThan(10);
       expect(Number(await page.locator("#board").getAttribute("data-render-revision"))).toBe(Number(revision)+1);
-      expect(await page.evaluate(()=>window.retainedLabel===document.querySelector('text[data-node-id="extra-299"]'))).toBe(true);
-      expect(await page.evaluate(()=>Number(document.querySelector('.node-hit[data-node-id="child-b"]').getAttribute("width"))>Number(window.oldHit))).toBe(true);
+      expect(await rememberedNode(page, "extra-299")).toBe(true);
+      expect(Number(await nodeWidth(page, "child-b"))>Number(oldHit)).toBe(true);
       if(renderer==="webgl") {
         await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().nodes.find(n=>n.id==="child-b").label)).toContain("日本語");
-        const box=await page.locator('.node-hit[data-node-id="child-b"]').evaluate(el=>({x:Number(el.getAttribute("x")),width:Number(el.getAttribute("width"))}));
+        const box=await nodeWorld(page, "child-b");
         const hit=await page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().nodes.find(n=>n.id==="child-b"));
         expect(hit.x).toBe(box.x); expect(hit.width).toBe(box.width);
       }
       await page.keyboard.press("F2"); await editor.fill("複数行\n二行目\n三行目\n四行目"); await page.keyboard.press("Escape");
-      expect(await page.evaluate(()=>document.querySelector('.edge[data-target-node-id="child-b"]').getAttribute("d")!==window.oldEdge)).toBe(true);
+      expect(await edgePathByTarget(page, "child-b")).not.toBe(oldEdge);
       await page.keyboard.press("0"); await page.keyboard.press("F2"); await page.keyboard.press("Escape");
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       // The camera intentionally refines raster quality 120 ms after zoom stops.
       await page.waitForTimeout(200);
       await page.screenshot({path:testInfo.outputPath(`incremental-${renderer}.png`)});
       await page.keyboard.press("Meta+z");
-      await expect(page.locator('text.label-node[data-node-id="child-b"]')).toContainText("日本語");
+      await expect.poll(() => nodeText(page, "child-b")).toContain("日本語");
     });
 
     test("commit + sibling/child insertion renders once and preserves two Undo steps",async({page})=>{
@@ -97,9 +96,9 @@ for(const renderer of ["svg","webgl"]) {
       expect(work.measured).toBe(2);
       await page.keyboard.press("Escape"); await page.keyboard.press("Meta+z");
       await expect(page.locator("#meta")).toContainText("nodes: 307");
-      await expect(page.locator('text.label-node[data-node-id="child-b"]')).toHaveText("確定した名前");
+      await expect.poll(() => nodeText(page, "child-b")).toBe("確定した名前");
       await page.keyboard.press("Meta+z");
-      await expect(page.locator('text.label-node[data-node-id="child-b"]')).toHaveText("Child B");
+      await expect.poll(() => nodeText(page, "child-b")).toBe("Child B");
       await page.keyboard.press("F2"); await editor.fill("子を持つ親");
       const beforeTab=Number(await page.locator("#board").getAttribute("data-render-revision"));
       await page.keyboard.press("Tab");
@@ -109,15 +108,14 @@ for(const renderer of ["svg","webgl"]) {
     });
 
     test("alias followers and GraphLink geometry update with the resized target",async({page})=>{
-      const link=page.locator('path.graph-link[data-link-id="related"]');
-      const before=await link.getAttribute("d");
+      const before=await graphLinkPath(page, "related");
       await page.keyboard.press("F2");
       await page.locator("textarea.inline-node-editor").fill("参照先の文字を変更\n複数行のサイズ");
       await page.keyboard.press("Escape");
       const work=await page.locator("#board").evaluate(el=>JSON.parse(el.dataset.editWork));
       expect(work.measured).toBe(2);
-      await expect(page.locator('text.label-node[data-node-id="extra-299"]')).toContainText("参照先の文字を変更");
-      expect(await link.getAttribute("d")).not.toBe(before);
+      await expect.poll(() => nodeText(page, "extra-299")).toContain("参照先の文字を変更");
+      expect(await graphLinkPath(page, "related")).not.toBe(before);
       if(renderer==="webgl") {
         await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().nodes.find(n=>n.id==="extra-299").label)).toContain("参照先の文字を変更");
         expect(await page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().graphLinks[0].points.length)).toBeGreaterThan(2);

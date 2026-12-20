@@ -1,11 +1,16 @@
 const { test, expect } = require('@playwright/test');
 const { laneServer, applyLane } = require('./lane_helpers');
+const { read, nodeText } = require('../paint_scene');
 const base = require('../fixtures/shortcut_test.json');
 const open = laneServer(test);
 test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
 const work = page => page.locator('#board').evaluate(el => JSON.parse(el.dataset.editWork));
-const geometry = page => page.locator('.node-hit').evaluateAll(nodes => nodes.map(n =>
-  [n.dataset.nodeId, ...['x', 'y', 'width', 'height'].map(a => n.getAttribute(a))]));
+const geometry = async page => {
+  const scene = await read(page);
+  if (scene?.direct) return scene.nodes.map(node => [node.id, String(node.x), String(node.y), String(node.width), String(node.height)]);
+  return page.locator('.node-hit').evaluateAll(nodes => nodes.map(n =>
+    [n.dataset.nodeId, ...['x', 'y', 'width', 'height'].map(a => n.getAttribute(a))]));
+};
 
 // Real Core commit + SSE reload in a temporary workspace. Counters assert work
 // avoidance, not frame rate. Inspect every render, not only the last frame.
@@ -56,7 +61,7 @@ for (const renderer of ['svg', 'webgl']) {
     const records = await external(page, url, 'grandchild-a1', 'Visible edit\nsecond\nthird\nfourth');
     expect(records.some(w => w.layouts === 1 && w.measured === 1)).toBe(true);
     expect(await geometry(page)).not.toEqual(before);
-    await expect(page.locator('text[data-node-id="grandchild-a1"]')).toContainText('Visible edit');
+    await expect.poll(async () => nodeText(page, 'grandchild-a1')).toContain('Visible edit');
     await page.locator('#board').focus(); await page.keyboard.press('[');
     await expect(page.locator('#meta')).toHaveAttribute('data-scope-id', 'root');
     expect(await work(page)).toMatchObject({ layouts: 0, measured: 0, branches: 0 });
@@ -70,7 +75,7 @@ for (const renderer of ['svg', 'webgl']) {
     if (renderer === 'webgl') await expect.poll(() => page.evaluate(() => Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);
     const records = await external(page, url, 'grandchild-c1', 'Referenced text\nextra line\nmore');
     expect(records.some(w => w.layouts === 1 && w.measured === 1)).toBe(true);
-    await expect(page.locator('text[data-node-id="child-b"]')).toContainText('Referenced text');
+    await expect.poll(async () => nodeText(page, 'child-b')).toContain('Referenced text');
   });
 }
 test('Lane reuses placement for unrelated content and invalidates visible dimensions', async ({ page }) => {

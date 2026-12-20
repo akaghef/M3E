@@ -50,6 +50,9 @@ export interface DirectEdge {
   dash?: number[];
   opacity?: number;
   selected?: boolean;
+  /** Parent-child port sides. The same facts the SVG path attributes carried. */
+  sourceSide?: string;
+  targetSide?: string;
 }
 
 export interface DirectGroup {
@@ -76,7 +79,11 @@ export interface DirectAnnotation {
   fontSize?: number;
 }
 
-export interface DirectGuide { x1: number; y1: number; x2: number; y2: number }
+export interface DirectGuide {
+  x1: number; y1: number; x2: number; y2: number;
+  parentNodeId?: string;
+  childNodeId?: string;
+}
 
 export interface DirectSceneRequest {
   surface: DirectSurface;

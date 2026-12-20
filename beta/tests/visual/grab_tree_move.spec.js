@@ -1,4 +1,5 @@
 const {test,expect}=require("@playwright/test");
+const { edgePairs } = require("../paint_scene");
 const fixture=require("../fixtures/shortcut_test.json");
 test.use({launchOptions:{args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]}});
 test.beforeEach(async ({page},testInfo)=>{
@@ -12,7 +13,7 @@ test.beforeEach(async ({page},testInfo)=>{
 });
 test.afterEach(async ({},testInfo)=>{await testInfo.attachBrowserErrors();});
 
-const edges=page=>page.locator("#canvas .edge").evaluateAll(es=>es.map(e=>[e.dataset.sourceNodeId,e.dataset.targetNodeId]));
+const edges=page=>edgePairs(page);
 const order=page=>edges(page).then(es=>es.filter(([p])=>p==="root").map(([,id])=>id));
 async function load(page,renderer,platform="MacIntel",direction="right",access="edit",collapsed=false) {
   let saved=structuredClone(fixture); const writes=[];

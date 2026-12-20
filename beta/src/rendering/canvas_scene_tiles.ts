@@ -200,7 +200,18 @@ export class CanvasSceneTiles {
 
   private paintChrome(context: CanvasRenderingContext2D): void {
     const chrome = this.chrome;
-    if (!chrome || chrome.selectionInPaint) return;
+    if (!chrome) return;
+    const line = chrome.reorderLine;
+    if (line) {
+      const zoom = this.camera.zoom;
+      const x = Math.min(line.x1, line.x2);
+      const width = Math.abs(line.x2 - line.x1);
+      context.save();
+      context.fillStyle = "#1b9c64";
+      context.fillRect(x * zoom + this.camera.x, (line.y - 2) * zoom + this.camera.y, width * zoom, 4 * zoom);
+      context.restore();
+    }
+    if (chrome.selectionInPaint) return;
     const selected = new Set(chrome.selectedIds);
     const dragged = new Set(chrome.draggedIds);
     for (const node of chrome.nodes) {
@@ -244,4 +255,5 @@ export interface CanvasChrome {
   draggedIds: readonly string[];
   dropTargetId: string;
   selectionInPaint: boolean;
+  reorderLine?: { x1: number; x2: number; y: number } | null;
 }

@@ -4,6 +4,7 @@ const path = require("node:path");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const { test, expect } = require("@playwright/test");
+const { networkChrome, networkNodes, read, graphLinkLabel, graphLinkCount, clickLink } = require("../paint_scene");
 const { writeFakeAgmsg } = require("../helpers/fake_agmsg.cjs");
 const { formatOrreryDisplayTime } = require("../../dist/shared/orrery_observation");
 
@@ -31,20 +32,35 @@ function freePort() {
 }
 
 async function insideBoundary(page, device) {
-  const boundary = page.locator(`.orrery-device-boundary[data-orrery-device="${device}"] rect`);
-  await expect(boundary).toHaveCount(1);
-  const box = await boundary.boundingBox();
-  expect(box).toBeTruthy();
-  const cards = page.locator(`[data-orrery-host="${device}"]`);
-  const count = await cards.count();
-  expect(count).toBeGreaterThan(0);
-  for (let index = 0; index < count; index += 1) {
-    const card = await cards.nth(index).boundingBox();
-    expect(card).toBeTruthy();
-    expect(card.x).toBeGreaterThanOrEqual(box.x - 2);
-    expect(card.y).toBeGreaterThanOrEqual(box.y - 2);
-    expect(card.x + card.width).toBeLessThanOrEqual(box.x + box.width + 2);
-    expect(card.y + card.height).toBeLessThanOrEqual(box.y + box.height + 2);
+  const chrome = await networkChrome(page);
+  if (!chrome) {
+    const boundary = page.locator(`.orrery-device-boundary[data-orrery-device="${device}"] rect`);
+    await expect(boundary).toHaveCount(1);
+    const box = await boundary.boundingBox();
+    expect(box).toBeTruthy();
+    const cards = page.locator(`[data-orrery-host="${device}"]`);
+    const count = await cards.count();
+    expect(count).toBeGreaterThan(0);
+    for (let index = 0; index < count; index += 1) {
+      const card = await cards.nth(index).boundingBox();
+      expect(card).toBeTruthy();
+      expect(card.x).toBeGreaterThanOrEqual(box.x - 2);
+      expect(card.y).toBeGreaterThanOrEqual(box.y - 2);
+      expect(card.x + card.width).toBeLessThanOrEqual(box.x + box.width + 2);
+      expect(card.y + card.height).toBeLessThanOrEqual(box.y + box.height + 2);
+    }
+    return;
+  }
+  const frames = chrome.devices.filter((item) => item.hostId === device);
+  expect(frames).toHaveLength(1);
+  const box = frames[0];
+  const cards = (await networkNodes(page)).filter((node) => node.host === device);
+  expect(cards.length).toBeGreaterThan(0);
+  for (const card of cards) {
+    expect(card.viewport.x).toBeGreaterThanOrEqual(box.x - 2);
+    expect(card.viewport.y).toBeGreaterThanOrEqual(box.y - 2);
+    expect(card.viewport.x + card.viewport.width).toBeLessThanOrEqual(box.x + box.width + 2);
+    expect(card.viewport.y + card.viewport.height).toBeLessThanOrEqual(box.y + box.height + 2);
   }
 }
 
@@ -110,20 +126,33 @@ test("connector snapshot reaches NETWORK with one boundary per device and a hand
     const node = (nodeId, parentId, children, text) => ({ id: nodeId, parentId, children, text, nodeType: "text", collapsed: false, details: "", note: "", link: "", attributes: {} });
     expect((await request.post(`http://127.0.0.1:${port}/api/maps/${id}`, { data: { version: 1, savedAt: "2026-12-18T00:00:00.000Z", state: { rootId: "root", nodes: { root: node("root", null, [], "Authoring root") } } } })).ok()).toBeTruthy();
     await page.goto(`http://127.0.0.1:${port}/viewer.html?localMapId=${id}&network=1`);
-    await expect(page.locator("[data-orrery-host]")).toHaveCount(5);
+    await expect.poll(async () => (await networkChrome(page))?.hosts.length ?? await page.locator("[data-orrery-host]").count()).toBe(5);
     await page.locator("#orrery-network-panel summary").click();
     await page.getByRole("button", { name: "Pause", exact: true }).click();
     await page.getByRole("button", { name: "Fit map + NETWORK", exact: true }).click();
-    await expect(page.locator(".orrery-device-boundary")).toHaveCount(4);
+    await expect.poll(async () => (await networkChrome(page))?.devices.length ?? await page.locator(".orrery-device-boundary").count()).toBe(4);
     for (const device of ["mac", "win", "mini", "unknown"]) {
-      await expect(page.locator(`.orrery-device-boundary[data-orrery-device="${device}"] .orrery-device-label`)).toHaveText(device);
+      const chrome = await networkChrome(page);
+      if (chrome) expect(chrome.devices.find((item) => item.hostId === device)?.hostId).toBe(device);
+      else await expect(page.locator(`.orrery-device-boundary[data-orrery-device="${device}"] .orrery-device-label`)).toHaveText(device);
       await insideBoundary(page, device);
     }
-    const visible = async () => [
-      ...(await page.locator("[data-orrery-host]").allInnerTexts()),
-      ...(await page.locator(".graph-link-label").allInnerTexts()),
-      await page.locator("#orrery-network-detail").innerText(),
-    ].join("\n");
+    const visible = async () => {
+      const chrome = await networkChrome(page);
+      if (!chrome) {
+        return [
+          ...(await page.locator("[data-orrery-host]").allInnerTexts()),
+          ...(await page.locator(".graph-link-label").allInnerTexts()),
+          await page.locator("#orrery-network-detail").innerText(),
+        ].join("\n");
+      }
+      const scene = await read(page);
+      return [
+        ...(await networkNodes(page)).flatMap((node) => node.texts || []),
+        ...scene.graphLinks.map((link) => link.label || ""),
+        await page.locator("#orrery-network-detail").innerText(),
+      ].join("\n");
+    };
     const board = await visible();
     for (const raw of RAW_IDS) expect(board, raw).not.toContain(raw);
     expect(board).not.toContain("[to ");
@@ -132,13 +161,11 @@ test("connector snapshot reaches NETWORK with one boundary per device and a hand
     await page.screenshot({ path: path.join(shots, "three-device-overview.png") });
     const relation = runtime.relations.find((item) => item.evidenceIds.length === 2);
     const linkId = `orrery-relation:${encodeURIComponent(relation.id)}`;
-    const label = page.locator(`#canvas .graph-link-label[data-link-id="${linkId}"]`);
-    await expect(label).toContainText("3.0s");
-    await expect(label).toContainText("2 messages");
-    await expect(label).toContainText(shown("2026-12-18T00:00:02.000Z"));
-    const link = page.locator(`#canvas .graph-link-hit[data-link-id="${linkId}"]`);
-    await expect(link).toHaveCount(1);
-    await link.dispatchEvent("pointerdown", { pointerId: 21, button: 1 });
+    await expect.poll(() => graphLinkLabel(page, linkId)).toContain("3.0s");
+    await expect.poll(() => graphLinkLabel(page, linkId)).toContain("2 messages");
+    await expect.poll(() => graphLinkLabel(page, linkId)).toContain(shown("2026-12-18T00:00:02.000Z"));
+    await expect.poll(() => graphLinkCount(page, linkId)).toBe(1);
+    await clickLink(page, linkId, { button: "middle", pointerId: 21 });
     const detail = page.locator("#orrery-network-detail");
     await expect(detail).toContainText(`sent ${shown("2026-12-18T00:00:00.000Z")}`);
     await expect(detail).toContainText("hand-off 5.0s");
@@ -154,14 +181,13 @@ test("connector snapshot reaches NETWORK with one boundary per device and a hand
     for (const raw of RAW_IDS) expect(text, raw).not.toContain(raw);
     await page.screenshot({ path: path.join(shots, "three-device-relation.png") });
     const readRelation = runtime.relations.find((item) => item.evidenceIds.includes("agmsg:exchange:m4"));
-    const readLink = page.locator(`#canvas .graph-link-hit[data-link-id="${`orrery-relation:${encodeURIComponent(readRelation.id)}`}"]`);
-    await readLink.dispatchEvent("pointerdown", { pointerId: 22, button: 1 });
+    await clickLink(page, `orrery-relation:${encodeURIComponent(readRelation.id)}`, { button: "middle", pointerId: 22 });
     await expect(detail).toContainText(`arrived ${shown("2026-12-18T00:00:07.000Z")}`);
     await expect(detail).toContainText(`read ${shown("2026-12-18T00:00:08.000Z")}`);
     expect(await detail.innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
     fs.appendFileSync(messagesPath, `${JSON.stringify({ id: "flow1", team: "exchange", from: "alpha", to: "beta", at: "2026-12-18T00:00:20.000Z", body: "[to win:exchange/beta from mac]\nflow", type: "message_sent" })}\n`);
     fs.writeFileSync(path.join(storeDir, "wake"), "1");
-    await expect(page.locator(".orrery-flow-mark")).toHaveCount(1, { timeout: 15_000 });
+    await expect.poll(async () => (await networkChrome(page))?.flows ?? await page.locator(".orrery-flow-mark").count(), { timeout: 15_000 }).toBe(1);
     expect(fs.existsSync(path.join(root, "forbidden.log"))).toBe(false);
   } finally {
     connector.kill("SIGTERM");

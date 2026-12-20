@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { labelVisible } = require("../paint_scene");
 const { launchViewer, waitForRender } = require("../helpers/viewer_test_utils");
 
 test.describe("M3E Workbench UI", () => {
@@ -14,7 +15,7 @@ test.describe("M3E Workbench UI", () => {
 
     await expect(page.locator("#canvas")).toBeVisible();
     await expect(page.locator("#meta")).toContainText("nodes:");
-    await expect(page.locator("svg text").filter({ hasText: "Test Root" }).first()).toBeVisible();
+    await expect.poll(() => labelVisible(page, "Test Root", { root: true })).toBe(true);
 
     const rail = page.getByTestId("workbench-left-rail");
     await expect(rail.getByRole("button", { name: "Pen" })).toBeVisible();
@@ -65,7 +66,7 @@ test.describe("M3E Workbench UI", () => {
     await expect(panel).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show inspector" })).toBeVisible();
     await expect(page.locator("#canvas")).toBeVisible();
-    await expect(page.locator("svg text").filter({ hasText: "Test Root" }).first()).toBeVisible();
+    await expect.poll(() => labelVisible(page, "Test Root", { root: true })).toBe(true);
 
     await page.getByRole("button", { name: "Show inspector" }).click();
     await expect(page.getByTestId("workbench-right-panel")).toBeVisible();

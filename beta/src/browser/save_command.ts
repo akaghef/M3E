@@ -46,6 +46,20 @@ export function settleSaveCommand(): void {
   unconfirmed = null;
 }
 
+/** Maps whose `/commands` route answered 404. A reload can observe that 404
+ * before this page runs the whole-map fallback, so later saves skip the route. */
+const commandsRouteAbsent = new Set<string>();
+
+/** GET the commands route once. 404 means this server has no such route, as the
+ * visual test server does. 405 means the route exists and only accepts POST. */
+export async function detectCommandsRoute(saveUrl: string): Promise<void> {
+  if (commandsRouteAbsent.has(saveUrl)) return;
+  try {
+    const response = await fetch(`${saveUrl}/commands`, { method: "GET", cache: "no-store", redirect: "manual" });
+    if (response.status === 404) commandsRouteAbsent.add(saveUrl);
+  } catch { /* a network failure still tries the commands POST */ }
+}
+
 /**
  * Sends the edits since `base` as one Command.
  * Nothing changed: no request, answers as saved at `savedAt`.
@@ -66,8 +80,13 @@ export async function postSaveCommand(
     unconfirmed = null;
     return new Response(JSON.stringify(savedAt ? { ok: true, savedAt } : { ok: true }), { status: 200, headers: { "Content-Type": JSON_HEADERS } });
   }
+  if (commandsRouteAbsent.has(saveUrl)) {
+    unconfirmed = null;
+    return fetch(saveUrl, { method: "POST", headers, body: wholeBody() });
+  }
   const response = await fetch(`${saveUrl}/commands`, { method: "POST", headers, body: JSON.stringify(command) });
   if (response.status === 404) {
+    commandsRouteAbsent.add(saveUrl);
     unconfirmed = null;
     return fetch(saveUrl, { method: "POST", headers, body: wholeBody() });
   }

@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { clickNode, expectNode, nodeClass } = require("../paint_scene");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -49,7 +50,7 @@ async function openMap(page) {
   const { link } = await linked.json();
   await page.goto(`${baseUrl}/viewer.html?map=${encodeURIComponent(mapId)}&renderer=svg`);
   await expect(page.locator("#board")).toHaveAttribute("data-ready", "true");
-  await expect(page.locator(`.node-hit[data-node-id="${unrelated}"]`)).toBeVisible();
+  await expectNode(page, unrelated);
   return { mapUrl, linkId: link.id, unrelated };
 }
 
@@ -75,21 +76,21 @@ async function exportJson(page) {
 async function importJson(page, payload) {
   const rootId = payload.state.rootId;
   const otherId = Object.keys(payload.state.nodes).find((id) => id !== rootId);
-  await page.locator(`.node-hit[data-node-id="${otherId}"]`).click();
-  await expect(page.locator(`.node-hit[data-node-id="${otherId}"]`)).toHaveClass(/\bselected\b/);
+  await clickNode(page, otherId);
+  await expect.poll(async () => nodeClass(page, otherId)).toMatch(/\bselected\b/);
   await page.setInputFiles("#file-input", {
     name: "attributes.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(payload)),
   });
   // Import resets selection to the root, so repeated imports cannot pass early
   // just because the preceding import left the same status text behind.
-  await expect(page.locator(`.node-hit[data-node-id="${rootId}"]`)).toHaveClass(/\bselected\b/);
+  await expect.poll(async () => nodeClass(page, rootId)).toMatch(/\bselected\b/);
   await expect(page.locator("#status")).toHaveText("Loaded.");
 }
 
 test("viewer keeps API-created attributes after unrelated node edit, save and reload", async ({ page }) => {
   const { mapUrl, linkId, unrelated } = await openMap(page);
-  await page.locator(`.node-hit[data-node-id="${unrelated}"]`).click();
+  await clickNode(page, unrelated);
   await page.keyboard.press("F2");
   await page.locator("textarea.inline-node-editor").fill("Unrelated node edited");
   await page.keyboard.press("Escape");

@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { surfaceAction } = require("./lane_helpers");
+const { nodeText, textFills, worldRows, cssColor } = require("../paint_scene");
 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
@@ -37,7 +38,7 @@ async function load(page, renderer) {
     name: "theme.json", mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(fixture)),
   });
-  await expect(page.locator('#canvas .label-node[data-node-id="a"]')).toHaveText("Alpha");
+  await expect.poll(() => nodeText(page, "a")).toBe("Alpha");
 }
 
 // Expected colors are the existing viewer.css contract, independent of the
@@ -62,20 +63,10 @@ for (const renderer of ["webgl", "svg"]) {
       await expect(page.locator("#canvas")).toBeVisible();
       await expect(page.locator("#webgl-canvas")).toBeHidden();
     }
-    const readColors = () => page.evaluate((renderer) => {
-      const texts = ["Alpha", "Parent edge", "Relation", "10/20"];
-      if (renderer === "webgl") {
-        const commands = window.__m3eWebGLProjection.getSnapshot().paintScene.commands;
-        return Object.fromEntries(texts.map(text => [text,
-          commands.find(command => command.kind === "text" && command.text === text)?.style.fill]));
-      }
-      return Object.fromEntries(texts.map(text => [text,
-        [...document.querySelectorAll("#canvas text")].filter(el => el.textContent === text)
-          .map(el => getComputedStyle(el).fill)[0]]));
-    }, renderer);
+    const themeTexts = ["Alpha", "Parent edge", "Relation", "10/20"];
+    const readColors = () => textFills(page, themeTexts);
     await expect.poll(readColors).toEqual(colors.light);
-    const geometry = () => page.locator("#canvas .node-hit").evaluateAll(elements =>
-      elements.map(el => ["x", "y", "width", "height"].map(name => el.getAttribute(name))));
+    const geometry = () => worldRows(page);
     const beforeGeometry = await geometry();
     const documentHandle = await page.evaluateHandle(() => document);
     for (const theme of ["dark", "light"]) {
@@ -86,8 +77,8 @@ for (const renderer of ["webgl", "svg"]) {
       if (renderer === "webgl") {
         await expect.poll(() => page.evaluate(() =>
           window.__m3eWebGLProjection.getDebugState().textureUploads)).toBeGreaterThan(uploads);
-        await expect.poll(() => page.evaluate(() =>
-          window.__m3eWebGLProjection.getSnapshot().nodes.find(node => node.id === "a").textColor))
+        await expect.poll(async () => cssColor(await page.evaluate(() =>
+          window.__m3eWebGLProjection.getSnapshot().nodes.find(node => node.id === "a").textColor)))
           .toBe(colors[theme].Alpha);
       }
       expect(await geometry()).toEqual(beforeGeometry);

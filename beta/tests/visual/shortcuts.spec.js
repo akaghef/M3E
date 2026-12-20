@@ -18,6 +18,7 @@
  * Total: 7 nodes
  */
 const { test, expect } = require("@playwright/test");
+const { primaryCenter, edgeLabelVisible, clickLabel, labelCount } = require("../paint_scene");
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -60,16 +61,7 @@ function readMacClipboard() {
 }
 
 async function selectedVisualCenter(page) {
-  return page.evaluate(() => {
-    const selected = document.querySelector(
-      "circle.scatter-node-circle.primary-selected, path.node-shape.primary-selected, rect.root-box.primary-selected, g.node-group.selected"
-    );
-    if (!selected) {
-      throw new Error("Selected visual node is not rendered.");
-    }
-    const rect = selected.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  });
+  return primaryCenter(page);
 }
 
 async function linearPanelCenter(page) {
@@ -313,7 +305,7 @@ test.describe("T: template completion", () => {
 
     expect(await getNodeCount(page)).toBe(before + 6);
     await expectStatusContains(page, "Template applied: 5W1H (6 node(s), 0 skipped)");
-    await expect(page.locator("text").filter({ hasText: /^5W1H$/ })).toHaveCount(1);
+    await expect.poll(() => labelCount(page, "5W1H")).toBe(1);
   });
 });
 
@@ -730,7 +722,7 @@ test.describe("Incoming edge label shortcuts", () => {
     await editor.press("Enter");
     await waitForRender(page);
 
-    await expect(page.locator("text.edge-label", { hasText: "blocks" })).toBeVisible();
+    await expect.poll(() => edgeLabelVisible(page, "blocks")).toBe(true);
     await expectStatusContains(page, "Edge label updated.");
   });
 
@@ -750,7 +742,7 @@ test.describe("Incoming edge label shortcuts", () => {
     await editor.press("Enter");
     await waitForRender(page);
 
-    await expect(page.locator("text.edge-label", { hasText: "depends on" })).toBeVisible();
+    await expect.poll(() => edgeLabelVisible(page, "depends on")).toBe(true);
     await expectStatusContains(page, "Edge label updated.");
   });
 });
@@ -929,10 +921,8 @@ test.describe("Ctrl+G: group selected", () => {
     const initialCount = await getNodeCount(page);
 
     // Click Child A, then Ctrl+click Child B to multi-select.
-    const childA = page.locator("text.label-node", { hasText: "Child A" }).first();
-    const childB = page.locator("text.label-node", { hasText: "Child B" }).first();
-    await childA.click({ force: true });
-    await childB.click({ modifiers: ["Control"], force: true });
+    await clickLabel(page, "Child A");
+    await clickLabel(page, "Child B", { modifiers: ["Control"] });
 
     const selectedCount = await getSelectedCount(page);
     expect(selectedCount).toBe(2);

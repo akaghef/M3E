@@ -1,4 +1,5 @@
 const { expect }=require("@playwright/test");
+const { expectNode }=require("../paint_scene");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 
 // Use the application's existing server and persistence with disposable data.
@@ -29,7 +30,7 @@ function laneServer(test){
   await page.goto(`${baseUrl}/viewer.html?map=${mapId}&renderer=${options.renderer||"svg"}${options.scope?`&scope=${encodeURIComponent(options.scope)}`:""}`);
   await expect(page.locator("#board")).toHaveAttribute("data-ready","true");
   const initialNode=state.nodes.diagram ? "diagram" : state.rootId;
-  if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id="${initialNode}"]`)).toBeVisible();
+  if(!options.surfaceReady)await expectNode(page, initialNode);
   return {url,read:async()=> (await (await page.request.get(url)).json()).state};
  };
 }

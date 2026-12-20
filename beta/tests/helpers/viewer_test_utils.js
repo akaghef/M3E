@@ -7,6 +7,7 @@
  * events in a consistent way.
  */
 const { expect } = require("@playwright/test");
+const { selectedNodeId, nodeText, read } = require("../paint_scene");
 const fs = require("fs");
 const path = require("path");
 
@@ -67,10 +68,7 @@ async function getSelectedNodeLabel(page) {
  * @returns {Promise<string>} selected node ID
  */
 async function getSelectedNodeId(page) {
-  // The meta element contains a scope field with an ID-like string.
-  // However, to get the actual selected node ID, we look at the SVG element
-  // with the `selected` class.
-  const id = await page.locator("g.node-group.selected").first().getAttribute("data-node-id");
+  const id = await selectedNodeId(page);
   if (!id) {
     throw new Error("No selected node found in SVG");
   }
@@ -85,6 +83,8 @@ async function getSelectedNodeId(page) {
  * @returns {Promise<string>}
  */
 async function getNodeText(page, nodeId) {
+  const scene = await read(page);
+  if (scene?.direct) return nodeText(page, nodeId);
   const textEl = page.locator(`text[data-node-id="${nodeId}"]`).first();
   return (await textEl.textContent()) || "";
 }

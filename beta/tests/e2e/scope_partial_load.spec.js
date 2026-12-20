@@ -10,6 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const { test, expect } = require("@playwright/test");
+const { nodeText } = require("../paint_scene");
 const { largeScopedMap } = require("../fixtures/scope_view_large_map.js");
 
 const STORAGE = process.env.M3E_STORE_DIR ? "record-store" : "sqlite";
@@ -316,7 +317,7 @@ test("edits in scope view reach the whole map and nothing is lost", async ({ pag
   // A reload shows the edits (the moved node is now inside the entry, so it is not loaded).
   await page.reload();
   await expect(page.locator("#board")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
-  await expect(page.locator('text.label-node[data-node-id="s_g0"]').first()).toContainText("Own group 0 edited");
+  await expect.poll(() => nodeText(page, "s_g0")).toContain("Own group 0 edited");
   expect(log.wholeGets).toBe(0);
 });
 
@@ -378,7 +379,7 @@ test("a forced whole-map save is blocked in scope view", async ({ page, request 
 
   // Taking the server's version reloads the scope view, not the whole map.
   await page.locator("#conflict-use-remote").click();
-  await expect(page.locator('text.label-node[data-node-id="s_g0"]').first()).toContainText("Renamed by another writer", { timeout: 15_000 });
+  await expect.poll(() => nodeText(page, "s_g0"), { timeout: 15_000 }).toContain("Renamed by another writer");
   expect(log.wholeGets).toBe(0);
   expect(log.wholePosts).toBe(0);
 });
@@ -401,7 +402,7 @@ test("entries open in the same page and an external change reloads the scope vie
     },
   });
   expect(other.status()).toBe(200);
-  await expect(page.locator('text.label-node[data-node-id="s_g1"]').first()).toContainText("Changed elsewhere", { timeout: 15_000 });
+  await expect.poll(() => nodeText(page, "s_g1"), { timeout: 15_000 }).toContain("Changed elsewhere");
   expect(log.scopeViewGets.length).toBeGreaterThanOrEqual(2);
   expect(log.wholeGets).toBe(0);
 

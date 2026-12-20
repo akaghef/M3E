@@ -1,6 +1,6 @@
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
-import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands } from "./paint_factory";
+import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
 import { painterFor, registerContentPainter, resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { requestImage } from "./image_bitmaps";
@@ -66,7 +66,7 @@ function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[]
 const ARROW_END = "M 0 1 L 10 6 L 0 11 z";
 const ARROW_START = "M 10 1 L 0 6 L 10 11 z";
 
-function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] {
+function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
   const points = samplePath(edge.d) || [];
   const width = edge.selected ? Math.max(edge.width, 4.5) : edge.width;
   const color = edge.selected ? "#6f39ff" : edge.color;
@@ -91,7 +91,7 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] 
     const graphLink = edge.kind === "graph-link";
     const fontSize = graphLink ? 12 : 11;
     const weight = graphLink ? 700 : 600;
-    const fill = graphLink ? "#555555" : "#666666";
+    const fill = graphLink ? theme.linkLabel : theme.edgeLabel;
     const textWidth = labelWidth(edge.label, fontSize);
     const textX = edge.labelX - textWidth / 2;
     if (graphLink && surface === "tree") {
@@ -99,7 +99,7 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] 
       const pillX = edge.labelX - pillW / 2;
       const pillY = edge.labelY - 14;
       commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
-        fill: "rgba(255,255,255,0.9)", stroke: "rgba(122,53,255,0.22)", width: 1.2,
+        fill: theme.linkPill, stroke: theme.linkPillStroke, width: 1.2,
       }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
         sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
       }));
@@ -193,7 +193,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
       dash: [6, 4],
     }), { x: group.x, y: group.y, width: group.w, height: group.h }, { groupId: group.id, editorBody: false }));
   }
-  for (const edge of request.edges) commands.push(...edgeCommands(edge, request.surface));
+  for (const edge of request.edges) commands.push(...edgeCommands(edge, request.surface, request.theme));
   if (request.guide) {
     const { x1, y1, x2, y2 } = request.guide;
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;
@@ -219,7 +219,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
       }), points.length ? boundsOfPoints(points, 4) : { x: 0, y: 0, width: 1, height: 1 }, { editorBody: false }));
     } else if (annotation.kind === "text" && annotation.text) {
       commands.push(textCommand(annotation.text, annotation.x || 0, annotation.y || 0, annotation.fontSize || 16, paintStyle({
-        fill: annotation.fill || request.theme.ink,
+        fill: request.theme.annotationText,
       }), { editorBody: false }));
     }
   }
@@ -272,7 +272,19 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
   const snapshot: RenderSnapshot = {
     revision: `${request.surface}:${request.nodes.length}:${request.edges.length}`,
     nodes,
-    edges: request.edges.filter((edge) => edge.kind === "edge").map(toEdge).filter((edge) => edge.points.length >= 2),
+    edges: [
+      ...request.edges.filter((edge) => edge.kind === "edge").map(toEdge).filter((edge) => edge.points.length >= 2),
+      ...(request.guide ? [{
+        id: `guide:${request.guide.parentNodeId || ""}:${request.guide.childNodeId || ""}`,
+        sourceNodeId: request.guide.parentNodeId || "",
+        targetNodeId: request.guide.childNodeId || "",
+        points: [{ x: request.guide.x1, y: request.guide.y1 }, { x: request.guide.x2, y: request.guide.y2 }],
+        color: request.theme.guideStroke,
+        width: request.surface === "scatter" ? 3 : 1.4,
+        kind: "edge" as const,
+        direction: "none" as const,
+      }] : []),
+    ],
     graphLinks: request.edges.filter((edge) => edge.kind === "graph-link").map(toEdge).filter((edge) => edge.points.length >= 2),
     groups,
     bounds: { minX, minY, maxX, maxY },

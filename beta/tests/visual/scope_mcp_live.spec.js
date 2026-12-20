@@ -5,6 +5,7 @@ const path = require("node:path");
 const net = require("node:net");
 const { spawn } = require("node:child_process");
 const { isolatedProductServer, surfaceAction, ready } = require("./lane_helpers");
+const { nodeText, labelVisible, labelCount, labelId, clickNode, expectNode } = require("../paint_scene");
 
 // Real viewer and real MCP writes. Disposable data only. Never port 4173.
 for (const key of ["M3E_SYNC_REMOTE", "M3E_NEO4J_BOLT", "M3E_NEO4J_USER", "M3E_NEO4J_PASSWORD", "M3E_NEO4J_PASSWORD_FILE", "M3E_NEO4J_DATABASE", "M3E_RECORD_STORE"]) {
@@ -28,7 +29,7 @@ async function exercise(page, baseUrl, hasAttribution = false) {
   await expect(page.locator("#scope-view-badge")).toContainText("nodes loaded");
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   await expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id", "child-a");
-  await expect(page.locator('text[data-node-id="grandchild-a1"]')).toContainText("Grandchild A1");
+  await expect.poll(() => nodeText(page, "grandchild-a1")).toContain("Grandchild A1");
   await page.evaluate(() => { window.__iaStay = true; });
 
   const call = async (name, args) => {
@@ -43,26 +44,28 @@ async function exercise(page, baseUrl, hasAttribution = false) {
     target: `m3e://maps/${mapId}/nodes/child-a`,
     mfh: "# Imported heading\n## Imported child",
   });
-  await expect(page.locator("text").filter({ hasText: "Imported heading" }).first()).toBeVisible();
-  await expect(page.locator("text").filter({ hasText: "Imported child" }).first()).toBeVisible();
+  await expect.poll(() => labelVisible(page, "Imported heading")).toBe(true);
+  await expect.poll(() => labelVisible(page, "Imported child")).toBe(true);
   if (hasAttribution) {
     await page.keyboard.press("-");
     await page.keyboard.press("-");
-    const id = await page.locator("text").filter({ hasText: "Imported heading" }).first().getAttribute("data-node-id");
-    await page.locator(`rect.node-hit[data-node-id="${id}"]`).click({ timeout: 4000 });
+    const id = await labelId(page, "Imported heading");
+    await expectNode(page, id, 4000);
+    await clickNode(page, id);
     const attribution = page.getByTestId("node-attribution");
     await expect(attribution.getByText(/AI agent ·/)).toHaveCount(2);
     await expect(attribution).not.toContainText(/acct_|n_[0-9]/);
-    await page.locator('rect.root-box[data-node-id="child-a"]').click({ timeout: 4000 });
+    await expectNode(page, "child-a", 4000);
+    await clickNode(page, "child-a");
   }
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   expect(new URL(page.url()).searchParams.get("partial")).toBe("1");
   expect(await page.evaluate(() => window.__iaStay === true)).toBe(true);
 
   await call("m3e_delete", { context_id: context.context_id, target: imported.created[0].uri });
-  await expect(page.locator("text").filter({ hasText: "Imported heading" })).toHaveCount(0);
-  await expect(page.locator("text").filter({ hasText: "Imported child" })).toHaveCount(0);
-  await expect(page.locator('text[data-node-id="grandchild-a1"]')).toContainText("Grandchild A1");
+  await expect.poll(() => labelCount(page, "Imported heading")).toBe(0);
+  await expect.poll(() => labelCount(page, "Imported child")).toBe(0);
+  await expect.poll(() => nodeText(page, "grandchild-a1")).toContain("Grandchild A1");
   await expect(page.locator("#meta")).toHaveAttribute("data-scope-id", "child-a");
   await expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id", "child-a");
   expect(await page.evaluate(() => window.__iaStay === true)).toBe(true);

@@ -3,10 +3,11 @@
 // Temporary workspace through lane_helpers; no personal data.
 const { test, expect } = require('@playwright/test');
 const { laneServer } = require('./lane_helpers');
+const { clickNode, nodeIds } = require('../paint_scene');
 const base = require('../fixtures/shortcut_test.json');
 const open = laneServer(test);
 
-const shown = page => page.locator('.node-hit[data-node-id]').evaluateAll(nodes => [...new Set(nodes.map(n => n.dataset.nodeId))].sort());
+const shown = page => nodeIds(page);
 
 test('a child outside a scope shows beside the entry and not inside; Shift+F moves a child across', async ({ page }) => {
   const { read } = await open(page, structuredClone(base));
@@ -20,7 +21,7 @@ test('a child outside a scope shows beside the entry and not inside; Shift+F mov
   await page.keyboard.press(']');
   await expect(page.locator('#meta')).toHaveAttribute('data-scope-id', 'child-a');
   await expect.poll(() => shown(page)).toEqual(['child-a', 'grandchild-a1', 'grandchild-a2']);
-  await page.locator('.node-hit[data-node-id="grandchild-a1"]').first().click();
+  await clickNode(page, 'grandchild-a1');
   await expect(page.locator('#meta')).toHaveAttribute('data-selected-node-id', 'grandchild-a1');
   await page.keyboard.press('Shift+F');
   await expect.poll(() => shown(page)).toEqual(['child-a', 'grandchild-a2']);
