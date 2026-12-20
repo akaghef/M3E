@@ -20,6 +20,7 @@ export class CanvasSceneTiles {
   private editingNodeId: string | null = null;
   private cssWidth = 1;
   private cssHeight = 1;
+  private chrome: CanvasChrome | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.scratch = document.createElement("canvas");
@@ -60,6 +61,12 @@ export class CanvasSceneTiles {
 
   scene(): PaintScene {
     return this.slots.scene;
+  }
+
+  /** The same selection, hover, drag, and drop frames WebGL draws over the tiles. */
+  setChrome(chrome: CanvasChrome | null): void {
+    this.chrome = chrome;
+    this.present();
   }
 
   /** Replace one node's commands and drop only the tiles those commands touch. */
@@ -130,10 +137,11 @@ export class CanvasSceneTiles {
       paintCommand(scratch, command, this.paths[slot]);
     }
     const tile = document.createElement("canvas");
-    tile.width = tile.height = TILE_PIXELS;
+    const span = TILE_PIXELS + GUTTER * 2;
+    tile.width = tile.height = span;
     const target = tile.getContext("2d");
     if (!target) throw new Error("Canvas 2D is unavailable.");
-    target.drawImage(this.scratch, GUTTER, GUTTER, TILE_PIXELS, TILE_PIXELS, 0, 0, TILE_PIXELS, TILE_PIXELS);
+    target.drawImage(this.scratch, 0, 0);
     return tile;
   }
 
@@ -162,6 +170,7 @@ export class CanvasSceneTiles {
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
     const size = TILE_PIXELS / this.scale;
     const needed = tileCoordinates(cameraBounds(this.camera, this.cssWidth, this.cssHeight), this.scale);
+    const gutterCss = (GUTTER / this.scale) * this.camera.zoom;
     for (const { x, y } of needed) {
       const key = `${this.scale}:${x}:${y}`;
       let tile = this.tiles.get(key);
@@ -169,9 +178,70 @@ export class CanvasSceneTiles {
         tile = this.raster({ x: x * size, y: y * size, width: size, height: size });
         this.tiles.set(key, tile);
       }
-      const dx = x * size * this.camera.zoom + this.camera.x;
-      const dy = y * size * this.camera.zoom + this.camera.y;
-      context.drawImage(tile, dx, dy, size * this.camera.zoom, size * this.camera.zoom);
+      const x0 = x * size * this.camera.zoom + this.camera.x;
+      const y0 = y * size * this.camera.zoom + this.camera.y;
+      const x1 = (x + 1) * size * this.camera.zoom + this.camera.x;
+      const y1 = (y + 1) * size * this.camera.zoom + this.camera.y;
+      const left = Math.round(x0 * dpr) / dpr;
+      const top = Math.round(y0 * dpr) / dpr;
+      const right = Math.round(x1 * dpr) / dpr;
+      const bottom = Math.round(y1 * dpr) / dpr;
+      const destW = Math.max(0, right - left);
+      const destH = Math.max(0, bottom - top);
+      context.save();
+      context.beginPath();
+      context.rect(left, top, destW, destH);
+      context.clip();
+      context.drawImage(tile, left - gutterCss, top - gutterCss, destW + gutterCss * 2, destH + gutterCss * 2);
+      context.restore();
+    }
+    this.paintChrome(context);
+  }
+
+  private paintChrome(context: CanvasRenderingContext2D): void {
+    const chrome = this.chrome;
+    if (!chrome || chrome.selectionInPaint) return;
+    const selected = new Set(chrome.selectedIds);
+    const dragged = new Set(chrome.draggedIds);
+    for (const node of chrome.nodes) {
+      if (selected.has(node.id)) this.fillFrame(context, node, "#6f39ff", node.id === chrome.primaryId ? 4 : 2, node.opacity ?? 1);
+      if (dragged.has(node.id)) this.fillFrame(context, node, "#d99a16", 3, node.opacity ?? 1);
+      if (node.id === chrome.dropTargetId) this.fillFrame(context, node, "#1b9c64", 4, node.opacity ?? 1);
     }
   }
+
+  /** Same rectangle as the WebGL overlay: a frame of `width` world pixels, one world pixel outside the node. */
+  private fillFrame(
+    context: CanvasRenderingContext2D,
+    node: { x: number; y: number; width: number; height: number },
+    color: string,
+    width: number,
+    opacity: number,
+  ): void {
+    const pad = width + 1;
+    const x = node.x - pad;
+    const y = node.y - pad;
+    const w = node.width + pad * 2;
+    const h = node.height + pad * 2;
+    const zoom = this.camera.zoom;
+    const toX = (value: number) => value * zoom + this.camera.x;
+    const toY = (value: number) => value * zoom + this.camera.y;
+    context.save();
+    context.globalAlpha = opacity;
+    context.fillStyle = color;
+    context.fillRect(toX(x), toY(y), w * zoom, width * zoom);
+    context.fillRect(toX(x), toY(y + h - width), w * zoom, width * zoom);
+    context.fillRect(toX(x), toY(y), width * zoom, h * zoom);
+    context.fillRect(toX(x + w - width), toY(y), width * zoom, h * zoom);
+    context.restore();
+  }
+}
+
+export interface CanvasChrome {
+  nodes: Array<{ id: string; x: number; y: number; width: number; height: number; opacity?: number }>;
+  selectedIds: readonly string[];
+  primaryId: string;
+  draggedIds: readonly string[];
+  dropTargetId: string;
+  selectionInPaint: boolean;
 }

@@ -92,7 +92,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
   for (const id of hooks.layout.order) {
     const node = hooks.stateNodes[id];
     const place = pos[id];
-    if (!node || !place || underTabular(hooks, id)) continue;
+    if (!node || !place || (!hooks.scatter && underTabular(hooks, id))) continue;
     if (hooks.scatter && id === hooks.displayRootId) continue;
     const script = hooks.scriptNode(id);
     if (!script.visible) continue;
@@ -104,8 +104,10 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     const badge = hooks.badge(node);
     if (badge === "scope") attributes["m3e:badge"] = "scope";
     const agent = hooks.agentPaint(node) ?? undefined;
-    const formula = latexOf(node.text || "");
-    const text = formula ? (node.text || "") : hooks.label(node);
+    const rawText = node.text || "";
+    const formula = latexOf(rawText);
+    const treeFormula = Boolean(formula) && !hooks.scatter;
+    const text = treeFormula ? rawText : hooks.label(node);
     const painter = resolvePainter({
       extensions: node.extensions, nodeType: node.nodeType || "text", isRoot, surface,
       id, text, body: node.details || "", attributes, agent,
@@ -120,7 +122,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       : treeHit(place, isRoot, hooks.nodeHitHeight);
     const kind = componentKind(attributes, node.nodeType || "text");
     const spec = kind === "tabular" ? tabularProps(attributes) : null;
-    const table = spec
+    const table = spec && !hooks.scatter
       ? tableModelFromChildren(hooks.tableChildren(id), spec.density, spec.maxHeight, -20, place.h / 2 + 20 + visual.h / 2)
       : undefined;
     nodes.push({
@@ -130,7 +132,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       nodeType: node.nodeType || "text",
       extensions: node.extensions ? [...node.extensions] : [],
       attributes,
-      labelLines: formula ? [formula.latex] : (place.labelLines?.length ? place.labelLines : [text]),
+      labelLines: treeFormula && formula ? [formula.latex] : formula ? [rawText] : (place.labelLines?.length ? place.labelLines : [text]),
       fontSize: place.fontSize || (isRoot ? 42 : hooks.scatter ? 16 : 44),
       visual, hit, surface, isRoot,
       selected: hooks.selectedIds.has(id),

@@ -110,3 +110,19 @@ Done on this branch, not pushed. Tree and Disperse still build no SVG scene.
 - Folder flow preview stays empty on Tree and Disperse. `buildFlowPreviewLayout` returns null outside System.
 - A tabular component does not grow the layout box. The next sibling can overlap the table, as the SVG `foreignObject` did.
 - An authored agent card draws the far and middle levels inside the stable near box, so the hit target stays the near size.
+
+## Reviewer fixes after 8c58204
+
+- MathJax `<rect>`, `<line>`, `<polygon>`, `<polyline>`, and nested `<svg>` become paint paths. An element the converter does not know throws `Unsupported MathJax SVG element <name>` from the loader catch, so the test sees `mathjax:…` instead of a missing bar. Unit tests cover `\frac`, `\sqrt`, `\overline`, `\hat`, a tall `\left(\right)` matrix, `pmatrix`, and a `<use>` throw.
+- Disperse does not attach a table model and does not skip tabular children, so the table node and its rows stay circles. A LaTeX node on Disperse stays on the text painter: the disc remains and the cached formula is drawn at the label (`r * 2 + 7`, centered on the disc).
+- The Tree table uses the CSS content box. Regular rows are 29px, the header is 28px, columns share the foreignObject width from the 200/150 bases, the header rule is `#dddddd` at 2px, and there is no zebra fill. The extra foreignObject 16px is not painted.
+- The authored agent title is 17px. The front surface stroke keeps the semantic colour at opacity 0.38 and width 1. The folder badge is the uppercase word `SCOPE` with `0.04em` tracking, and the box uses the SVG frame pad (14px each side, 6px shorter).
+- The canvas path copies the tile gutter and clips each tile to its snapped interior. It draws the same selection, drag, and drop frame as the WebGL outline. `selectionInPaint` stays unset.
+- The projection test double implements `accepts: () => true`. The drag assertions are unchanged.
+
+## Reviewer-fix evidence
+
+- `npx vitest run tests/unit/direct_kinds.test.ts tests/unit/webgl_projection.test.ts` — 2 files, 20 passed.
+- `tsc --noEmit` on `tsconfig.renderer.json` and `tsconfig.layout.json`, then `npm run build` — exit 0.
+- Port 4175, `kinds.json`, page errors [] once WebGL has activated. Tree WebGL nodes are root, plain, c1, tex, meet, table, agent, fold (the rows are not nodes). Texts include `NAME`, `OWNER`, `STATE`, `Alpha`, `SCOPE` at 18, `Agent task` at 17. No command text contains `\int`. Disperse nodes include `table`, `r1`, `r2`, and `tex`, and the table headers are absent. `renderer=svg` keeps `#paint-canvas` visible, `#webgl-canvas` hidden, and `svgSceneBuilt: false`.
+- Screenshots `/tmp/shot-a-fix-surface_tree.png`, `shot-a-fix-surface_scatter.png`, and `shot-a-fix-surface_tree_renderer_svg.png`. The fraction bar and the square-root overline are drawn on Tree for both renderers. The rectangular selection frame is on both. Disperse keeps discs, including the table rows, and draws the formula beside the formula disc.

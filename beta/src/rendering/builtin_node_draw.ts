@@ -6,6 +6,7 @@ import {
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
 import { folderPreviewCommands } from "./folder_preview_paint";
 import { sanitizeAgentIconAvatar } from "./agent_icon";
+import { paintLatexAt } from "./latex_paint";
 
 const STATUS_COLORS: Record<string, string> = {
   placeholder: "#999999",
@@ -95,6 +96,16 @@ function boxCommand(input: NodePaintInput, fill: string, stroke: string, width: 
   }), { x: 0, y: 0, width: input.width, height: input.height }, { editorBody: true });
 }
 
+/** Tree folder box uses the same pad as the SVG selection frame: 14px each side, 6px shorter. */
+function folderFrame(input: NodePaintInput): { x: number; y: number; w: number; h: number } {
+  if (input.isRoot) {
+    const h = input.layoutHeight || input.height;
+    return { x: 0, y: (input.height - h) / 2, w: input.width, h };
+  }
+  const h = Math.max(8, input.height - 12);
+  return { x: -14, y: 6, w: input.width + 28, h };
+}
+
 function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
   const r = Math.max(8, Math.min(input.width, input.height) / 2);
   const selected = input.selected;
@@ -115,17 +126,21 @@ function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
   const fontSize = input.fontSize;
   const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? "#6f39ff" : input.theme.label);
   const text = linesOf(input).join(" ");
-  const weight = input.isRoot ? 500 : selected ? 600 : 450;
-  commands.push(textCommand(text, r * 2 + 7, r + fontSize * 0.35, fontSize, paintStyle({
-    fill: color,
-    stroke: "#ffffff",
-    width: 4,
-    strokeFirst: true,
-  }), {
-    font: fontCss(fontSize, weight, false, input.theme.fontFamily),
-    decoration: input.primary && !input.isRoot ? "underline" : "none",
-    editorBody: true,
-  }));
+  const formula = paintLatexAt(text, fontSize, color, r * 2 + 7, r);
+  if (formula) commands.push(...formula.map((command) => ({ ...command, editorBody: true })));
+  else {
+    const weight = input.isRoot ? 500 : selected ? 600 : 450;
+    commands.push(textCommand(text, r * 2 + 7, r + fontSize * 0.35, fontSize, paintStyle({
+      fill: color,
+      stroke: "#ffffff",
+      width: 4,
+      strokeFirst: true,
+    }), {
+      font: fontCss(fontSize, weight, false, input.theme.fontFamily),
+      decoration: input.primary && !input.isRoot ? "underline" : "none",
+      editorBody: true,
+    }));
+  }
   commands.push(...statusCommands(input));
   return commands;
 }
@@ -181,8 +196,13 @@ const folderPainter: NodePainter = {
   measure: textPainter.measure,
   draw(input) {
     if (input.surface === "scatter") return scatterDisc(input);
+    const frame = folderFrame(input);
     const commands: PaintCommand[] = [
-      boxCommand(input, "#ffffff", "#9a6b1f", 3, 8),
+      pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 8), paintStyle({
+        fill: input.attributes["m3e:bg"] || "#ffffff",
+        stroke: input.attributes["m3e:border"] || "#9a6b1f",
+        width: input.selected ? (input.primary ? 3 : 2) : 3,
+      }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: true }),
       ...labelCommands(input, 12, false),
       ...statusCommands(input),
     ];
@@ -192,8 +212,9 @@ const folderPainter: NodePainter = {
       const pill = count > 0 ? Math.max(26, String(Math.max(1, count)).length * 14 + 14) : 0;
       const pad = input.isRoot ? 28 : 18;
       const x = input.width + (pill ? pad + pill / 2 + 8 : 18);
-      commands.push(textCommand("scope", x, input.height / 2 + 6, 18, paintStyle({ fill: "#9a6b1f" }), {
+      commands.push(textCommand("SCOPE", x, input.height / 2 + 6, 18, paintStyle({ fill: "#9a6b1f" }), {
         font: fontCss(18, 700, false, input.theme.fontFamily),
+        letterSpacing: "0.04em",
         editorBody: true,
       }));
     }

@@ -5128,7 +5128,21 @@ function showCanvasPaint(): void {
   paintCanvas.hidden = false;
   tiles.resize();
   tiles.setScene(scene);
+  tiles.setChrome(canvasChrome());
   tiles.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
+}
+
+function canvasChrome() {
+  const drag = viewState.dragState;
+  const nodes = directSnapshot?.nodes || [];
+  return {
+    nodes: nodes.map((node) => ({ id: node.id, x: node.x, y: node.y, width: node.width, height: node.height, opacity: node.opacity })),
+    selectedIds: [...viewState.selectedNodeIds],
+    primaryId: viewState.selectedNodeId || "",
+    draggedIds: drag?.dragged ? [drag.sourceNodeId] : [],
+    dropTargetId: drag?.proposal?.kind === "reparent" ? drag.proposal.parentId : "",
+    selectionInPaint: Boolean(directSnapshot?.selectionInPaint),
+  };
 }
 
 function refreshCanvasCamera(): void {

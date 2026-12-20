@@ -20,11 +20,25 @@ export function latexOf(text: string): LatexSource | null {
 
 type Matrix = PaintMatrix;
 
+interface FormulaPath {
+  d: string;
+  matrix: Matrix;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+}
+
 interface CachedFormula {
   widthEx: number;
   heightEx: number;
   viewBox: [number, number, number, number];
-  paths: Array<{ d: string; matrix: Matrix; fill: string }>;
+  paths: FormulaPath[];
+}
+
+interface PaintStyleState {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
 }
 
 const cache = new Map<string, CachedFormula>();
@@ -66,8 +80,8 @@ function ensureLatex(text: string): void {
   if (cache.has(key) || pending.has(key) || failed.has(key)) return;
   pending.add(key);
   convertLatexToSvg(source.latex, source.display).then((svg) => {
-    pending.delete(key);
     const parsed = pathsFromMathJaxSvg(svg);
+    pending.delete(key);
     if (parsed) cache.set(key, parsed);
     else failed.add(key);
     for (const listener of listeners) listener(text);
@@ -79,6 +93,8 @@ function ensureLatex(text: string): void {
   });
 }
 
+const IGNORED_SVG = new Set(["title", "desc", "metadata", "defs"]);
+
 /** MathJax SVG, with glyph paths and no shared font cache, becomes paint paths. */
 export function pathsFromMathJaxSvg(svg: string): CachedFormula | null {
   const open = /<svg\b([^>]*)>/i.exec(svg);
@@ -88,26 +104,87 @@ export function pathsFromMathJaxSvg(svg: string): CachedFormula | null {
   const heightEx = parseEx(attributes.height);
   const viewBox = (attributes.viewBox || "0 0 1 1").trim().split(/[\s,]+/).map(Number);
   if (widthEx <= 0 || heightEx <= 0 || viewBox.length !== 4 || viewBox.some((value) => !Number.isFinite(value))) return null;
-  const body = svg.slice(open.index + open[0].length).replace(/<\/svg>[\s\S]*$/i, "");
-  const paths: CachedFormula["paths"] = [];
-  const stack: Matrix[] = [IDENTITY];
-  const tokens = body.match(/<\/?[\w:-]+\b[^>]*>/g) || [];
+  const unitsPerEx = viewBox[2]! / widthEx;
+  const paths: FormulaPath[] = [];
+  const stack: Array<{ matrix: Matrix; style: PaintStyleState; kind: "g" | "svg" }> = [{
+    matrix: IDENTITY,
+    style: { fill: "currentColor", stroke: "none", strokeWidth: 0 },
+    kind: "svg",
+  }];
+  const rest = svg.slice(open.index + open[0].length);
+  const tokens = rest.match(/<\/?[\w:-]+\b[^>]*>/g) || [];
+  let depth = 1;
   for (const token of tokens) {
+    const name = (/^<\/?([\w:-]+)/.exec(token)?.[1] || "").toLowerCase();
+    if (!name) continue;
     if (token.startsWith("</")) {
-      if (token.startsWith("</g") && stack.length > 1) stack.pop();
+      if (name === "svg") {
+        depth -= 1;
+        if (depth === 0) break;
+        if (stack.length > 1 && stack[stack.length - 1]!.kind === "svg") stack.pop();
+      } else if (name === "g" && stack.length > 1 && stack[stack.length - 1]!.kind === "g") stack.pop();
       continue;
     }
+    if (IGNORED_SVG.has(name)) continue;
     const parsed = tagAttributes(token);
+    const parent = stack[stack.length - 1]!;
     const transform = parsed.transform ? parseTransform(parsed.transform) : IDENTITY;
-    const current = multiply(stack[stack.length - 1]!, transform);
-    if (token.startsWith("<g") && !token.endsWith("/>")) stack.push(current);
-    if (!token.startsWith("<path")) continue;
-    const d = parsed.d;
+    const matrix = multiply(parent.matrix, transform);
+    const style: PaintStyleState = {
+      fill: parsed.fill || parent.style.fill,
+      stroke: parsed.stroke || parent.style.stroke,
+      strokeWidth: parsed["stroke-width"] !== undefined ? Number(parsed["stroke-width"]) : parent.style.strokeWidth,
+    };
+    const selfClosing = /\/>\s*$/.test(token);
+    if (name === "g") {
+      if (!selfClosing) stack.push({ matrix, style, kind: "g" });
+      continue;
+    }
+    if (name === "svg") {
+      const viewport = svgViewport(parsed, unitsPerEx);
+      const next = multiply(matrix, viewport);
+      if (!selfClosing) {
+        stack.push({ matrix: next, style, kind: "svg" });
+        depth += 1;
+      }
+      continue;
+    }
+    const d = name === "path" ? parsed.d || ""
+      : name === "rect" ? rectPath(parsed)
+      : name === "line" ? linePath(parsed)
+      : name === "polygon" ? polygonPath(parsed, true)
+      : name === "polyline" ? polygonPath(parsed, false)
+      : null;
+    if (d === null) throw new Error(`Unsupported MathJax SVG element <${name}>`);
     if (!d) continue;
-    paths.push({ d, matrix: current, fill: parsed.fill || "currentColor" });
+    const stroked = name === "line";
+    paths.push({
+      d,
+      matrix,
+      fill: stroked ? "none" : style.fill,
+      stroke: stroked ? (style.stroke !== "none" ? style.stroke : style.fill) : style.stroke,
+      strokeWidth: stroked ? (style.strokeWidth > 0 ? style.strokeWidth : 1) : style.strokeWidth,
+    });
   }
   if (!paths.length) return null;
   return { widthEx, heightEx, viewBox: viewBox as [number, number, number, number], paths };
+}
+
+/** Place a cached formula. Null until MathJax has produced paths; the caller keeps the source label. */
+export function paintLatexAt(
+  text: string,
+  fontSize: number,
+  fill: string,
+  x: number,
+  yCenter: number,
+): PaintCommand[] | null {
+  const source = latexOf(text);
+  if (!source) return null;
+  void ensureLatex(text);
+  const cached = cache.get(cacheKey(source));
+  if (!cached) return null;
+  const pixelH = cached.heightEx * latexEx(fontSize);
+  return formulaCommands(cached, fontSize, fill, x, yCenter - pixelH / 2);
 }
 
 function drawLatex(input: NodePaintInput): PaintCommand[] {
@@ -119,31 +196,16 @@ function drawLatex(input: NodePaintInput): PaintCommand[] {
       font: fontCss(input.fontSize, 450, false, input.theme.fontFamily),
     })];
   }
-  const ex = latexEx(input.fontSize);
-  const pixelW = cached.widthEx * ex;
-  const pixelH = cached.heightEx * ex;
-  const offsetX = 4;
-  const offsetY = Math.max(0, (input.height - pixelH) / 2);
-  const [minX, minY, boxW, boxH] = cached.viewBox;
-  const scaleX = pixelW / boxW;
-  const scaleY = pixelH / boxH;
-  const view: Matrix = [scaleX, 0, 0, scaleY, offsetX - minX * scaleX, offsetY - minY * scaleY];
   const fill = input.attributes["m3e:color"] || input.theme.label;
-  const bounds = { x: offsetX, y: offsetY, width: Math.max(1, pixelW), height: Math.max(1, pixelH) };
-  return cached.paths.map((path) => {
-    const matrix = multiply(view, path.matrix);
-    return pathCommand(path.d, paintStyle({
-      fill: path.fill === "none" ? "none" : fill,
-      stroke: "none",
-    }), bounds, { matrix });
-  });
+  const pixelH = cached.heightEx * latexEx(input.fontSize);
+  return formulaCommands(cached, input.fontSize, fill, 4, Math.max(0, (input.height - pixelH) / 2));
 }
 
 const latexPainter: NodePainter = {
   key: "latex",
   attributes: ["m3e:color"],
   layout: "own",
-  select: (input) => Boolean(latexOf(input.text || input.body)),
+  select: (input) => input.surface !== "scatter" && Boolean(latexOf(input.text || input.body)),
   measure: (input) => latexBox(input.text || input.body, input.fontSize),
   draw: drawLatex,
 };
@@ -157,6 +219,95 @@ function tagAttributes(tag: string): Record<string, string> {
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(tag))) attributes[match[1]!] = match[2]!;
   return attributes;
+}
+
+function formulaCommands(cached: CachedFormula, fontSize: number, fill: string, offsetX: number, offsetY: number): PaintCommand[] {
+  const ex = latexEx(fontSize);
+  const pixelW = cached.widthEx * ex;
+  const pixelH = cached.heightEx * ex;
+  const [minX, minY, boxW, boxH] = cached.viewBox;
+  const scaleX = pixelW / boxW;
+  const scaleY = pixelH / boxH;
+  const view: Matrix = [scaleX, 0, 0, scaleY, offsetX - minX * scaleX, offsetY - minY * scaleY];
+  const bounds = { x: offsetX, y: offsetY, width: Math.max(1, pixelW), height: Math.max(1, pixelH) };
+  return cached.paths.map((path) => {
+    const matrix = multiply(view, path.matrix);
+    const paintFill = path.fill === "none" ? "none" : path.fill === "currentColor" ? fill : path.fill;
+    const paintStroke = path.strokeWidth > 0 && path.stroke !== "none"
+      ? (path.stroke === "currentColor" ? fill : path.stroke)
+      : "none";
+    return pathCommand(path.d, paintStyle({
+      fill: paintFill,
+      stroke: paintStroke,
+      width: paintStroke === "none" ? 0 : path.strokeWidth,
+    }), bounds, { matrix });
+  });
+}
+
+function svgViewport(attributes: Record<string, string>, unitsPerEx: number): Matrix {
+  const view = (attributes.viewBox || "0 0 1 1").trim().split(/[\s,]+/).map(Number);
+  const vx = view[0] || 0;
+  const vy = view[1] || 0;
+  const vw = view[2] || 1;
+  const vh = view[3] || 1;
+  const width = lengthInParent(attributes.width, unitsPerEx) || vw;
+  const height = lengthInParent(attributes.height, unitsPerEx) || vh;
+  const x = lengthInParent(attributes.x, unitsPerEx);
+  const y = lengthInParent(attributes.y, unitsPerEx);
+  const scaleX = width / vw;
+  const scaleY = height / vh;
+  return [scaleX, 0, 0, scaleY, x - vx * scaleX, y - vy * scaleY];
+}
+
+function lengthInParent(value: string | undefined, unitsPerEx: number): number {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return 0;
+  const ex = /^(-?\d+(?:\.\d+)?)ex$/.exec(trimmed);
+  if (ex) return Number(ex[1]) * unitsPerEx;
+  const plain = /^(-?\d+(?:\.\d+)?)(?:px)?$/.exec(trimmed);
+  return plain ? Number(plain[1]) : 0;
+}
+
+function rectPath(attributes: Record<string, string>): string {
+  const x = numberAttr(attributes.x);
+  const y = numberAttr(attributes.y);
+  const w = numberAttr(attributes.width);
+  const h = numberAttr(attributes.height);
+  if (w === 0 || h === 0) return "";
+  const rx = numberAttr(attributes.rx);
+  const ry = numberAttr(attributes.ry || attributes.rx);
+  if (rx <= 0 && ry <= 0) return `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`;
+  const radiusX = Math.min(rx, w / 2);
+  const radiusY = Math.min(ry, h / 2);
+  return [
+    `M ${x + radiusX} ${y}`,
+    `H ${x + w - radiusX}`,
+    `A ${radiusX} ${radiusY} 0 0 1 ${x + w} ${y + radiusY}`,
+    `V ${y + h - radiusY}`,
+    `A ${radiusX} ${radiusY} 0 0 1 ${x + w - radiusX} ${y + h}`,
+    `H ${x + radiusX}`,
+    `A ${radiusX} ${radiusY} 0 0 1 ${x} ${y + h - radiusY}`,
+    `V ${y + radiusY}`,
+    `A ${radiusX} ${radiusY} 0 0 1 ${x + radiusX} ${y}`,
+    "Z",
+  ].join(" ");
+}
+
+function linePath(attributes: Record<string, string>): string {
+  return `M ${numberAttr(attributes.x1)} ${numberAttr(attributes.y1)} L ${numberAttr(attributes.x2)} ${numberAttr(attributes.y2)}`;
+}
+
+function polygonPath(attributes: Record<string, string>, close: boolean): string {
+  const values = (attributes.points || "").trim().split(/[\s,]+/).map(Number).filter((value) => Number.isFinite(value));
+  if (values.length < 4) return "";
+  let d = `M ${values[0]} ${values[1]}`;
+  for (let index = 2; index + 1 < values.length; index += 2) d += ` L ${values[index]} ${values[index + 1]}`;
+  return close ? `${d} Z` : d;
+}
+
+function numberAttr(value: string | undefined): number {
+  const number = Number(value || 0);
+  return Number.isFinite(number) ? number : 0;
 }
 
 function parseEx(value: string | undefined): number {

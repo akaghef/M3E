@@ -93,11 +93,21 @@ function stackSurfaces(width: number, height: number, actorCount: number, fill: 
   for (let layer = actorCount - 1; layer >= 0; layer -= 1) {
     const offset = layer * STACK;
     const front = layer === 0;
-    commands.push(pathCommand(roundRectPath(offset + 0.75, (actorCount - 1) * STACK - offset + 0.75, width - 1.5, height - 1.5, radius), paintStyle({
+    const originX = offset + 0.75;
+    const originY = (actorCount - 1) * STACK - offset + 0.75;
+    const box = { x: offset, y: (actorCount - 1) * STACK - offset, width, height };
+    commands.push(pathCommand(roundRectPath(originX, originY, width - 1.5, height - 1.5, radius), paintStyle({
       fill: front ? fill : "rgba(255,255,255,0.7)",
-      stroke: front && attention ? "#e5b91f" : stroke,
-      width: front && attention ? 2.5 : strokeWidth,
-    }), { x: offset, y: (actorCount - 1) * STACK - offset, width, height }));
+      stroke: "none",
+    }), box));
+    if (front) {
+      commands.push(pathCommand(roundRectPath(originX, originY, width - 1.5, height - 1.5, radius), paintStyle({
+        fill: "none",
+        stroke: attention ? "#e5b91f" : stroke,
+        width: attention ? 2.5 : strokeWidth,
+        strokeOpacity: attention ? 1 : 0.38,
+      }), box));
+    }
   }
   return commands;
 }
@@ -149,8 +159,8 @@ function drawAuthored(input: NodePaintInput, card: AgentCardData): PaintCommand[
     commands.push(textCommand(shown, cursor, innerY + 19, 12, paintStyle({ fill: "#242c37" }), { font: fontCss(12, 650) }));
     cursor += Array.from(shown).reduce((sum, char) => sum + agentCardCharacterWidth(char, 12), 0) + 13;
   });
-  const title = wrapAgentCardText(card.title, textWidth - 5, 11).slice(0, 1);
-  commands.push(textCommand(title[0] || "", textX, innerY + 42, 11, paintStyle({ fill: "#242c37" }), { font: fontCss(11, 650) }));
+  const title = wrapAgentCardText(card.title, textWidth - 4, 17).slice(0, 1);
+  commands.push(textCommand(title[0] || "", textX, innerY + 42, 17, paintStyle({ fill: "#242c37" }), { font: fontCss(17, 650) }));
   commands.push(pathCommand(`M ${textX} ${innerY + 49} H ${textRight}`, paintStyle({ fill: "none", stroke: "#bcc7d7", width: 0.8 }), { x: textX, y: innerY + 48, width: textWidth, height: 2 }));
   wrapAgentCardText(card.message, textWidth - 5, 11).slice(0, 2).forEach((line, index) => {
     commands.push(textCommand(line, textX, innerY + 65 + index * 15, 11, paintStyle({ fill: "#485261" }), { font: fontCss(11, 450) }));
