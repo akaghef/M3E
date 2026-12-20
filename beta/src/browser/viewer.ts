@@ -106,7 +106,7 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
-import { connectionOf, emptyPaintInput, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
@@ -728,14 +728,27 @@ const scopeLayoutCaches = new ScopeDerivedCache(() => ({
 }));
 let activeLayoutCache = scopeLayoutCaches.get("");
 let layoutMetricCache = activeLayoutCache.metrics;
-/** MathJax, fonts, and the label measurer change widths after the first layout. Drop the metric cache and paint again. */
+/** A formula or a font that arrives after the first layout changes widths. Drop the metric cache and paint again. */
 function invalidateMeasuredLayout(): void {
   layoutMetricCache.begin(true);
   scheduleRender();
 }
+/** Width of one sample per label weight: what the last render measured with. */
+let paintedFontMetrics = "";
+function labelFontMetrics(): string {
+  return [450, 500, 600, 700].map((weight) => drawnTextWidth("Mgil0円あ図", 100, weight)).join(",");
+}
+function installLabelMeasurer(): void {
+  setLabelMeasurer(drawnTextWidth);
+  paintedFontMetrics = labelFontMetrics();
+}
+/** A finished font load matters only when it changed the widths the last render used. */
+function onFontsLoaded(): void {
+  if (paintedFontMetrics && paintedFontMetrics !== labelFontMetrics()) invalidateMeasuredLayout();
+}
 onLatexReady(() => invalidateMeasuredLayout());
-document.fonts?.ready?.then(() => invalidateMeasuredLayout()).catch(() => { /* a rejected font set still keeps the fallback metrics */ });
-document.fonts?.addEventListener?.("loadingdone", () => invalidateMeasuredLayout());
+document.fonts?.ready?.then(onFontsLoaded).catch(() => { /* a rejected font set still keeps the fallback metrics */ });
+document.fonts?.addEventListener?.("loadingdone", onFontsLoaded);
 const nodeSvgCache = new DerivedNodeCache<ReturnType<typeof renderNodeSvg>>();
 const edgeSvgCache = new DerivedNodeCache<string>();
 let treeSpanCache = activeLayoutCache.spans;
@@ -8167,7 +8180,7 @@ function buildLayout(state: AppState): LayoutResult {
       const nodeStyles = effectiveNodeStyleAttrs(node);
       const label = diagramLabel(node, nodeStyles);
       const previewLayout = buildFlowPreviewLayout(node);
-      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node)?.h, previewLayout?.totalWidth, previewLayout?.totalHeight]);
+      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node), previewLayout?.totalWidth, previewLayout?.totalHeight]);
       boxSizes[nodeId] = layoutMetricCache.get(nodeId, metricKey, () => {
         const cardSize = nodeCardSize(node);
         if (cardSize) return cardSize;
@@ -8380,6 +8393,7 @@ function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | 
   if (viewType) attributes["m3e:view-type"] = viewType;
   const agent = node.attributes?.["m3e:agent"];
   if (agent) attributes["m3e:agent"] = agent;
+  for (const key of extensionAttributeKeys(node.extensions)) attributes[key] = node.attributes?.[key];
   return emptyPaintInput({
     id: node.id,
     text,
@@ -8563,7 +8577,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     return false;
   }
   syncThinkingModeUi();
-  setLabelMeasurer((text, size) => drawnTextWidth(text, size, 450));
+  installLabelMeasurer();
   canvas.dataset.directPaint = "1";
   canvas.dataset.directSurface = scatter ? "scatter" : "tree";
   canvas.dataset.svgSceneBuilt = "0";
@@ -8617,6 +8631,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     onParent: (parent, child) => lineSelection.parent(parent, child),
     annotations: directAnnotations(state),
     zoom: viewState.zoom,
+    derived: (node) => {
+      const sigma = sigmaContextFor(state);
+      return sigma.defsFor(node).length ? evaluateDerived(state, sigma, node.id) : undefined;
+    },
     agentPaint: (node) => orreryNetwork.agentPaint(node.id) ?? directAuthoredAgent(node),
     preview: (id, visual, placeH) => directFolderPreview(state.nodes[id]!, visual, placeH),
     tableChildren: (id) => {
@@ -8780,7 +8798,7 @@ function renderScene(incremental: boolean): void {
 
   const state = orreryNetwork.readView(map.state);
   if (viewState.surfaceViewMode === "tree" || currentSurfaceIsScatterMode()) {
-    setLabelMeasurer((text, size) => drawnTextWidth(text, size, 450));
+    installLabelMeasurer();
   }
   if (!viewState.currentScopeRootId || !state.nodes[viewState.currentScopeRootId]) {
     viewState.currentScopeRootId = state.rootId;

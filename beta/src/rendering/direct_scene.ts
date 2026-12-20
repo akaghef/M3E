@@ -9,6 +9,7 @@ import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types"
 import "./builtin_node_draw";
 import "./agent_icon";
 import "./meeting_card_paint";
+import "./money_card_paint";
 import "./agent_card_paint";
 import "./latex_paint";
 import "./tabular_paint";
@@ -45,6 +46,7 @@ function paintInput(node: DirectNode): NodePaintInput {
     table: node.table,
     agent: node.agent,
     preview: node.preview,
+    derived: node.derived,
     theme: node.theme,
   };
 }

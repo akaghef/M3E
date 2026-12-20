@@ -5,6 +5,15 @@ import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from ".
 
 export type DirectSurface = "tree" | "scatter";
 
+/** One Σ value of a node (Database_Spec 9.1), computed before the painter runs. */
+export interface NodeDerivedValue {
+  value?: number | Record<string, number>;
+  /** Nodes the Σ value gathered. */
+  n: number;
+  /** Of those, nodes that held no number. */
+  missing: number;
+}
+
 /**
  * Everything a node painter may read. No DOM, no other nodes.
  * `width` and `height` are the rectangle the painter draws inside.
@@ -36,6 +45,8 @@ export interface NodePaintInput {
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;
+  /** Σ values of this node, keyed by Σ name. Absent when its types define none. */
+  derived?: Record<string, NodeDerivedValue>;
   theme: DirectTheme;
 }
 
@@ -89,9 +100,15 @@ function extensionName(entry: string): string {
   return entry.replace(/@[1-9]\d*$/, "");
 }
 
+/** Attribute keys that the painters of these extensions declare. Layout passes them to `measure`. */
+export function extensionAttributeKeys(extensions: readonly string[] | undefined): string[] {
+  return (extensions || []).flatMap((entry) => painters.get(extensionName(entry))?.attributes ?? []);
+}
+
 /**
  * One painter draws the interior. The first registered extension in string order wins,
  * then the tree display root, then the built-in kind, then plain text.
+ * An alias is a core kind and is always drawn as an alias (Database_Spec 10.1).
  */
 export function resolvePainter(args: {
   extensions?: readonly string[];
@@ -107,7 +124,7 @@ export function resolvePainter(args: {
   height?: number;
   agent?: AgentPaintPayload;
 }): NodePainter {
-  const extensions = [...(args.extensions || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const extensions = args.nodeType === "alias" ? [] : [...(args.extensions || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const entry of extensions) {
     const painter = painters.get(extensionName(entry));
     if (painter) return painter;
@@ -182,6 +199,7 @@ export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePain
     table: partial.table,
     agent: partial.agent,
     preview: partial.preview,
+    derived: partial.derived,
     theme: partial.theme || DEFAULT_THEME,
   };
 }

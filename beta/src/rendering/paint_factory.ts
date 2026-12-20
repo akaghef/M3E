@@ -65,15 +65,16 @@ export function fontCss(fontSize: number, weight: number, italic = false, family
   return `${italic ? "italic " : ""}${weight} ${fontSize}px ${family}`;
 }
 
-let measureLabel = (text: string, fontSize: number): number => text.length * fontSize * 0.5;
+type LabelMeasurer = (text: string, fontSize: number, weight: number) => number;
+let measureLabel: LabelMeasurer = (text, fontSize) => text.length * fontSize * 0.5;
 
 /** Installed by the viewer with the same canvas measure the layout already uses. */
-export function setLabelMeasurer(measure: (text: string, fontSize: number) => number): void {
+export function setLabelMeasurer(measure: LabelMeasurer): void {
   measureLabel = measure;
 }
 
-export function labelWidth(text: string, fontSize: number): number {
-  return measureLabel(text || "", fontSize);
+export function labelWidth(text: string, fontSize: number, weight = 450): number {
+  return measureLabel(text || "", fontSize, weight);
 }
 
 export function pathCommand(path: string, style: PaintStyle, bounds: PaintBounds, extra: Partial<PaintCommand> = {}): PaintCommand {

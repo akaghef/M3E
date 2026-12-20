@@ -1,6 +1,6 @@
 import type { GraphLink, TreeNode } from "../shared/types";
 import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
-import { resolvePainter } from "../rendering/node_draw_registry";
+import { resolvePainter, type NodeDerivedValue } from "../rendering/node_draw_registry";
 import type { DirectTheme } from "../rendering/paint_factory";
 import type { DirectAnnotation, DirectEdge, DirectNode, DirectSceneRequest } from "../rendering/direct_types";
 import { componentKind, tabularProps } from "../rendering/component_kind";
@@ -51,6 +51,8 @@ export interface DirectCollectHooks {
   onParent?(parent: string, child: string): void;
   annotations: DirectAnnotation[];
   zoom: number;
+  /** Σ values of a node whose types or own list define them; undefined otherwise. */
+  derived(node: TreeNode): Record<string, NodeDerivedValue> | undefined;
   agentPaint(node: TreeNode): AgentPaintPayload | null;
   preview(id: string, visual: { x: number; y: number; w: number; h: number }, placeH: number): FolderPreviewPayload | null;
   tableChildren(id: string): TableViewChild[];
@@ -147,6 +149,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       table,
       agent,
       preview: hooks.preview(id, visual, place.h) ?? undefined,
+      derived: hooks.derived(node),
       theme: hooks.theme,
     });
   }

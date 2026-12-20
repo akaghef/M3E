@@ -151,3 +151,12 @@ Commit `730b72f`. Not pushed. The test conversion stays accepted.
 - `behave.cjs`, both builds: `clickSelectsNode` false, `afterParentEdgeClick` `selected: Beta (1) `, `dropTarget` `drop-target: reorder in Alpha @ 0`, `dragReparentSaved` true, `undoSaved` false, `inlineEditSaved` false, `pageErrors` [].
 - `latex.cjs` from the baseline folder, this build, 6 of 6 loads. Tree read and GPU tex boxes `607,97,287,92`, root boxes `80,308,280,104`, `gpuStillSource` false (1199 ms, 473 ms, 1338 ms). Scatter tex boxes `678,107,48,48`, `gpuStillSource` false (946 ms, 1350 ms, 940 ms). The pre-change build has no `m3ePaintRead`, so the script timed out at 30 s and wrote no baseline latex shots.
 - `shot.cjs` on `kinds.json`: this build, tree, scatter, and `renderer=svg`, diagnostics `{directPaint:true, svgSceneBuilt:false, sceneElementCount:0}`, page errors 0. The pre-change build returns null diagnostics and page errors 0. The Tree shot shows the fraction, the square-root bar, the meeting card, the table, `SCOPE`, and the selection frame on the root.
+
+## dev-beta merge, money card and font check (2026-12-21)
+
+- `68ebf0f` merges origin/dev-beta (d726deb). Disperse node size is the painter's own measure, then the card size, then the agent card.
+- The money extension has its own painter, `beta/src/rendering/money_card_paint.ts`, registered by extension name. Reference images from dev-beta are in `render-direct-paint-baseline/money-reference/`, the direct ones in `screens/shot-s5-money-*.png`. Remaining difference: the text uses the map's label font, not `system-ui`, so digit shapes and widths differ slightly.
+- Σ values reach painters as `NodePaintInput.derived` (`Record<string, NodeDerivedValue>`), filled for any node whose types or own list define them. `codex/task-node` uses the same name and type.
+- Layout passes the attributes an extension painter declares to its `measure`. `labelWidth` takes a font weight.
+- An alias is always drawn by the alias painter, also when it carries an extension.
+- A finished font load repaints only when it changed the label widths the last render used. Before, every load caused one extra render. `render_updates.spec.js` and `formula_repaint.spec.js` passed 60 of 60 with `--repeat-each=10`.

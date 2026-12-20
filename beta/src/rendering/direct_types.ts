@@ -1,6 +1,6 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
-import type { DirectSurface } from "./node_draw_registry";
+import type { DirectSurface, NodeDerivedValue } from "./node_draw_registry";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export interface DirectBox { x: number; y: number; w: number; h: number }
@@ -32,6 +32,7 @@ export interface DirectNode {
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;
+  derived?: Record<string, NodeDerivedValue>;
   theme: DirectTheme;
 }
 
