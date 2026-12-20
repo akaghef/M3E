@@ -3,6 +3,11 @@ import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
 import { resolvePainter } from "../rendering/node_draw_registry";
 import type { DirectTheme } from "../rendering/paint_factory";
 import type { DirectAnnotation, DirectEdge, DirectNode, DirectSceneRequest } from "../rendering/direct_types";
+import { componentKind, tabularProps } from "../rendering/component_kind";
+import { latexOf } from "../rendering/latex_paint";
+import { tableModelFromChildren } from "../rendering/tabular_paint";
+import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
+import type { TableViewChild } from "./table_view";
 
 export interface DirectCollectHooks {
   stateNodes: Record<string, TreeNode>;
@@ -45,6 +50,10 @@ export interface DirectCollectHooks {
   onGraph?(key: string, link: GraphLink, source: string, target: string): void;
   onParent?(parent: string, child: string): void;
   annotations: DirectAnnotation[];
+  zoom: number;
+  agentPaint(node: TreeNode): AgentPaintPayload | null;
+  preview(id: string, visual: { x: number; y: number; w: number; h: number }, placeH: number): FolderPreviewPayload | null;
+  tableChildren(id: string): TableViewChild[];
 }
 
 function treeVisual(pos: LayoutNodePosition, nodeHitHeight: number): { x: number; y: number; w: number; h: number } {
@@ -63,6 +72,19 @@ function scatterCircle(pos: LayoutNodePosition): { x: number; y: number; w: numb
   return { x: pos.x, y: pos.y - r, w: r * 2, h: r * 2 };
 }
 
+function underTabular(hooks: DirectCollectHooks, id: string): boolean {
+  const seen = new Set<string>();
+  let current = hooks.stateNodes[id]?.parentId || "";
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const parent = hooks.stateNodes[current];
+    if (!parent) return false;
+    if (componentKind(parent.attributes, parent.nodeType || "text") === "tabular") return true;
+    current = parent.parentId || "";
+  }
+  return false;
+}
+
 export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneRequest {
   const surface = hooks.scatter ? "scatter" : "tree";
   const pos = hooks.layout.pos;
@@ -70,12 +92,25 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
   for (const id of hooks.layout.order) {
     const node = hooks.stateNodes[id];
     const place = pos[id];
-    if (!node || !place || hooks.runtime(id)) continue;
+    if (!node || !place || underTabular(hooks, id)) continue;
     if (hooks.scatter && id === hooks.displayRootId) continue;
     const script = hooks.scriptNode(id);
     if (!script.visible) continue;
     const isRoot = !hooks.scatter && id === hooks.displayRootId;
-    const painter = resolvePainter({ extensions: node.extensions, nodeType: node.nodeType || "text", isRoot, surface });
+    const attributes: Record<string, string | undefined> = { ...node.attributes, ...hooks.styleAttributes(node) };
+    if (script.color) attributes["m3e:bg"] = script.color;
+    const alias = hooks.alias(node);
+    if (alias !== "none") attributes["m3e:alias-state"] = alias;
+    const badge = hooks.badge(node);
+    if (badge === "scope") attributes["m3e:badge"] = "scope";
+    const agent = hooks.agentPaint(node) ?? undefined;
+    const formula = latexOf(node.text || "");
+    const text = formula ? (node.text || "") : hooks.label(node);
+    const painter = resolvePainter({
+      extensions: node.extensions, nodeType: node.nodeType || "text", isRoot, surface,
+      id, text, body: node.details || "", attributes, agent,
+      fontSize: place.fontSize, width: place.w, height: place.h,
+    });
     const own = painter.layout === "own";
     const visual = hooks.scatter
       ? (own ? { x: place.x, y: place.y - place.h / 2, w: place.w, h: place.h } : scatterCircle(place))
@@ -83,21 +118,19 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     const hit = hooks.scatter
       ? { ...visual, shape: own ? "rect" as const : "circle" as const }
       : treeHit(place, isRoot, hooks.nodeHitHeight);
-    const attributes: Record<string, string | undefined> = { ...node.attributes, ...hooks.styleAttributes(node) };
-    if (script.color) attributes["m3e:bg"] = script.color;
-    const alias = hooks.alias(node);
-    if (alias !== "none") attributes["m3e:alias-state"] = alias;
-    const badge = hooks.badge(node);
-    if (badge === "scope") attributes["m3e:badge"] = "scope";
-    const text = hooks.label(node);
+    const kind = componentKind(attributes, node.nodeType || "text");
+    const spec = kind === "tabular" ? tabularProps(attributes) : null;
+    const table = spec
+      ? tableModelFromChildren(hooks.tableChildren(id), spec.density, spec.maxHeight, -20, place.h / 2 + 20 + visual.h / 2)
+      : undefined;
     nodes.push({
       id,
       text,
-      body: node.text || "",
+      body: node.details || "",
       nodeType: node.nodeType || "text",
       extensions: node.extensions ? [...node.extensions] : [],
       attributes,
-      labelLines: place.labelLines?.length ? place.labelLines : [text],
+      labelLines: formula ? [formula.latex] : (place.labelLines?.length ? place.labelLines : [text]),
       fontSize: place.fontSize || (isRoot ? 42 : hooks.scatter ? 16 : 44),
       visual, hit, surface, isRoot,
       selected: hooks.selectedIds.has(id),
@@ -108,6 +141,11 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       dropTarget: hooks.dropTargetId === id,
       collapsedCount: hooks.collapsedCount(node),
       opacity: hooks.dimmed(id) ? 0.18 : 1,
+      layoutHeight: place.h,
+      zoom: hooks.zoom,
+      table,
+      agent,
+      preview: hooks.preview(id, visual, place.h) ?? undefined,
       theme: hooks.theme,
     });
   }

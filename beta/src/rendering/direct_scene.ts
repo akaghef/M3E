@@ -1,12 +1,22 @@
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
 import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands } from "./paint_factory";
-import { resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
+import { painterFor, registerContentPainter, resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { requestImage } from "./image_bitmaps";
+import type { RowHit } from "./scene_hit";
 import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
 import "./builtin_node_draw";
 import "./agent_icon";
+import "./meeting_card_paint";
+import "./agent_card_paint";
+import "./latex_paint";
+import "./tabular_paint";
+
+for (const key of ["meeting-card", "agent-card", "latex"]) {
+  const painter = painterFor(key);
+  if (painter) registerContentPainter(painter);
+}
 
 export type { CollapseHit } from "./common_scene_paint";
 export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide } from "./direct_types";
@@ -30,6 +40,11 @@ function paintInput(node: DirectNode): NodePaintInput {
     relationEndpoint: node.relationEndpoint,
     collapsedGroup: node.surface === "scatter" && (node.collapsedCount ?? 0) > 0,
     collapsedCount: node.collapsedCount,
+    layoutHeight: node.layoutHeight,
+    zoom: node.zoom,
+    table: node.table,
+    agent: node.agent,
+    preview: node.preview,
     theme: node.theme,
   };
 }
@@ -39,7 +54,8 @@ export function nodePaintCommands(node: DirectNode): PaintCommand[] {
   const local = painter.draw(paintInput(node)).map((command) => ({ ...command, editorBody: command.editorBody !== false }));
   const placed = placeCommands(local, node.visual.x, node.visual.y, node.id);
   const common = commonNodePaint(node).commands;
-  return scaleOpacity([...placed, ...common], node.opacity ?? 1);
+  const table = tableExtras(node).commands;
+  return scaleOpacity([...placed, ...table, ...common], node.opacity ?? 1);
 }
 
 function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[] {
@@ -142,13 +158,32 @@ export function paintDirectNodes(request: DirectSceneRequest, ids: ReadonlySet<s
 export interface BuiltDirectScene {
   snapshot: RenderSnapshot;
   collapseHits: CollapseHit[];
+  rowHits: RowHit[];
   sceneElementCount: 0;
   svgSceneBuilt: false;
+}
+
+function tableExtras(node: DirectNode): { commands: PaintCommand[]; hits: RowHit[] } {
+  if (!node.table) return { commands: [], hits: [] };
+  const painter = painterFor("tabular");
+  if (!painter) return { commands: [], hits: [] };
+  const input = paintInput(node);
+  const commands = placeCommands(painter.draw(input), node.visual.x, node.visual.y, node.id);
+  const hits = (painter.hits?.(input) || []).map((hit) => ({
+    nodeId: hit.nodeId,
+    x: hit.x + node.visual.x,
+    y: hit.y + node.visual.y,
+    w: hit.w,
+    h: hit.h,
+  }));
+  return { commands, hits };
 }
 
 export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene {
   const commands: PaintCommand[] = [];
   const collapseHits: CollapseHit[] = [];
+  const rowHits: RowHit[] = [];
+  if (request.extraCommands?.length) commands.push(...request.extraCommands);
   for (const group of request.groups) {
     const path = roundRectPath(group.x, group.y, group.w, group.h, 12);
     commands.push(pathCommand(path, paintStyle({
@@ -171,6 +206,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     const common = commonNodePaint(node);
     if (common.collapse) collapseHits.push(common.collapse);
     commands.push(...nodePaintCommands(node));
+    rowHits.push(...tableExtras(node).hits);
   }
   for (const annotation of request.annotations) {
     if (annotation.kind === "pen" && annotation.d) {
@@ -242,5 +278,5 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     bounds: { minX, minY, maxX, maxY },
     paintScene: { commands },
   };
-  return { snapshot, collapseHits, sceneElementCount: 0, svgSceneBuilt: false };
+  return { snapshot, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
 }

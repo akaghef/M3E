@@ -4,6 +4,7 @@ import {
   circlePath, diamondPath, fontCss, imageCommand, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand,
 } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
+import { folderPreviewCommands } from "./folder_preview_paint";
 import { sanitizeAgentIconAvatar } from "./agent_icon";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -185,6 +186,7 @@ const folderPainter: NodePainter = {
       ...labelCommands(input, 12, false),
       ...statusCommands(input),
     ];
+    commands.push(...folderPreviewCommands(input));
     if (input.attributes["m3e:badge"] === "scope") {
       const count = input.collapsedCount ?? 0;
       const pill = count > 0 ? Math.max(26, String(Math.max(1, count)).length * 14 + 14) : 0;

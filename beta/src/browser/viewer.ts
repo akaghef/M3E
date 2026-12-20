@@ -106,7 +106,9 @@ import { collectDirectScene } from "./direct_surface";
 import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
 import { connectionOf, emptyPaintInput, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
-import { hitTestDirect } from "../rendering/scene_hit";
+import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
+import { onLatexReady } from "../rendering/latex_paint";
+import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
 import { DEFAULT_THEME, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageReady } from "../rendering/image_bitmaps";
 import type { CollapseHit } from "../rendering/common_scene_paint";
@@ -672,7 +674,10 @@ const agentPane = new AgentPane(board, toolbarEl);
 const agentActivity = new AgentActivityOverlay(board, entries => agentPane.setAgents(entries));
 board.addEventListener("m3e:agent-pane-layout-changed", () => applyZoom());
 const orreryNetwork = new OrreryNetwork({ board, canvas, toolbar: toolbarEl, render: () => render(), fit: () => { fitDocument(); }, cycleFit: (reverse) => cycleFit(reverse), point: clientToCanvasPoint,
-  observe: snapshot => agentActivity.setSnapshot(snapshot) });
+  observe: snapshot => agentActivity.setSnapshot(snapshot),
+  directHit: (event) => event instanceof PointerEvent ? directPointerHit(event, event.target instanceof Element ? event.target : null) : null,
+  edgePath: (linkId) => directRequest?.edges.find((edge) => edge.id === linkId)?.d ?? null,
+});
 let fatalLoadError = false;
 let visibleOrder: string[] = [];
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -698,6 +703,11 @@ const scopeLayoutCaches = new ScopeDerivedCache(() => ({
 }));
 let activeLayoutCache = scopeLayoutCaches.get("");
 let layoutMetricCache = activeLayoutCache.metrics;
+onLatexReady(() => {
+  if (canvas.dataset.directPaint !== "1") return;
+  layoutMetricCache.begin(true);
+  scheduleRender();
+});
 const nodeSvgCache = new DerivedNodeCache<ReturnType<typeof renderNodeSvg>>();
 const edgeSvgCache = new DerivedNodeCache<string>();
 let treeSpanCache = activeLayoutCache.spans;
@@ -778,6 +788,9 @@ let webglLastSnapshot: RenderSnapshot | null = null;
 let directSnapshot: RenderSnapshot | null = null;
 let directRequest: DirectSceneRequest | null = null;
 let directCollapseHits: CollapseHit[] = [];
+let directRowHits: RowHit[] = [];
+let paintedAgentBand = "";
+let agentFrameHandle = 0;
 let webglActivationFrame: number | null = null;
 let webglDragBaseSnapshot: RenderSnapshot | null = null;
 let webglGraphLinkControls: HTMLElement | null = null;
@@ -5137,7 +5150,7 @@ function directPointerHit(event: PointerEvent, target: Element | null): { nodeId
     || target?.getAttribute("data-link-port-handle") || target?.getAttribute("data-link-port-choice")) return null;
   const world = directClientToWorld(event.clientX, event.clientY);
   if (!world) return null;
-  const hit = hitTestDirect(directRequest.nodes, directRequest.edges, directCollapseHits, world, 8 / Math.max(0.1, viewState.zoom));
+  const hit = hitTestDirect(directRequest.nodes, directRequest.edges, directCollapseHits, world, 8 / Math.max(0.1, viewState.zoom), directRowHits);
   if (!hit) return null;
   if (hit.kind === "collapse") return { collapseId: hit.nodeId };
   if (hit.kind === "node") return { nodeId: hit.nodeId };
@@ -5313,6 +5326,7 @@ function applyZoom(options: ViewportApplyOptions = {}): void {
   const metricStartedAt = performance.now();
   try {
     agentActivity.setViewport(viewState.cameraX, viewState.cameraY, viewState.zoom);
+    syncAgentLodBand();
     syncNodeResizeHandle();
     if (isWebGLRendererActive()) {
       webglProjection?.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
@@ -7754,7 +7768,8 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
   const measureFont = config.mode === "tree"
     ? (nodeId === displayRootId ? VIEWER_TUNING.typography.rootFont : VIEWER_TUNING.typography.nodeFont)
     : (nodeId === displayRootId ? config.rootFontSize : config.fontSize);
-  const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"));
+  const latexMeasure = viewState.surfaceViewMode === "tree" || viewState.surfaceViewMode === "scatter";
+  const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"), { latex: latexMeasure });
   if (own) return { w: own.w, h: own.h, fontSize: measureFont };
   const agent = readAgentNode(node);
   if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
@@ -7921,7 +7936,7 @@ function buildLayout(state: AppState): LayoutResult {
       const agent = readAgentNode(state.nodes[id]);
       const label = scatterDisplayLabel(state.nodes[id]);
       const measureInput = directMeasureInput(state.nodes[id]!, fontSize, "scatter");
-      const own = ownNodeMeasure(measureInput);
+      const own = ownNodeMeasure(measureInput, { latex: true });
       const localConnection = connectionOf(measureInput);
       const cardSize = own || (parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent));
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
@@ -8170,19 +8185,129 @@ function directStyleAttributes(node: TreeNode): Record<string, string | undefine
 }
 
 function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | "scatter"): NodePaintInput {
-  const text = uiLabel(node);
+  const formula = isLatexNode(node);
+  const text = formula ? (node.text || "") : uiLabel(node);
+  const attributes = directStyleAttributes(node);
+  const component = node.attributes?.[NODE_COMPONENT_ATTR];
+  if (component) attributes["m3e:component"] = component;
+  const viewType = node.attributes?.[LEGACY_VIEW_TYPE_ATTR];
+  if (viewType) attributes["m3e:view-type"] = viewType;
+  const agent = node.attributes?.["m3e:agent"];
+  if (agent) attributes["m3e:agent"] = agent;
   return emptyPaintInput({
     id: node.id,
     text,
-    body: node.text || "",
+    body: node.details || "",
     nodeType: node.nodeType || "text",
     extensions: node.extensions ? [...node.extensions] : [],
-    attributes: directStyleAttributes(node),
+    attributes,
     labelLines: splitLabelLines(text),
     fontSize,
     surface,
     isRoot: false,
+    zoom: viewState.zoom,
   });
+}
+
+function directAuthoredAgent(node: TreeNode): AgentPaintPayload | null {
+  const card = readAgentNode(node);
+  if (!card) return null;
+  const sprite = petCatalog.some((pet) => pet.id === card.icon)
+    ? resolvePetSprite(card.icon, card.lifecycleState, initialLifecycleAnimationMapping, true)
+    : undefined;
+  return { card, sprite, displayAt: Date.now(), frameTime: performance.now(), zoom: viewState.zoom, network: false };
+}
+
+function directFolderPreview(node: TreeNode, visual: { x: number; y: number; w: number; h: number }, placeH: number): FolderPreviewPayload | null {
+  const layout = buildFlowPreviewLayout(node);
+  if (!layout || !map) return null;
+  const frameH = Math.max(VIEWER_TUNING.layout.nodeHitHeight, placeH) - 12;
+  const originX = -14;
+  const originY = (visual.h - frameH) / 2;
+  const children = layout.childIds.flatMap((childId) => {
+    const child = map?.state.nodes[childId];
+    const place = layout.positions[childId];
+    if (!child || !place) return [];
+    return [{
+      id: childId,
+      label: diagramLabel(child, readNodeStyleAttrs(child.attributes || {}, child.certainty)),
+      x: originX + place.x,
+      y: originY + place.y,
+      w: place.w,
+      h: place.h,
+      scope: isFolderNode(child),
+    }];
+  });
+  const ids = new Set(children.map((child) => child.id));
+  const links = Object.values(map.state.links || {}).flatMap((raw) => {
+    const link = normalizeGraphLink(raw);
+    const source = map?.state.nodes[link.sourceNodeId];
+    const target = map?.state.nodes[link.targetNodeId];
+    if (!source || !target || !ids.has(link.sourceNodeId) || !ids.has(link.targetNodeId) || isParentChildPair(source, target)) return [];
+    const label = (link.label || link.relationType || "").trim();
+    return [{ source: link.sourceNodeId, target: link.targetNodeId, label: label || undefined }];
+  });
+  return { children, links };
+}
+
+function agentLodBand(zoom: number): string {
+  return zoom < 0.4 ? "far" : zoom < 0.8 ? "middle" : "near";
+}
+
+function repaintDirectIds(ids: Set<string>): void {
+  if (!directRequest || !directSnapshot || ids.size === 0) return;
+  const paint = paintDirectNodes(directRequest, ids);
+  if (isWebGLRendererActive() && webglProjection && webglLastSnapshot) {
+    const scene = webglProjection.updateNodePaint(paint, ids);
+    if (scene) {
+      webglLastSnapshot = { ...webglLastSnapshot, paintScene: scene };
+      directSnapshot = { ...directSnapshot, paintScene: scene };
+    }
+    return;
+  }
+  if (canvasTiles && paintCanvas && !paintCanvas.hidden) {
+    canvasTiles.updateNodes(paint, ids);
+    directSnapshot = { ...directSnapshot, paintScene: canvasTilesScene() };
+  }
+}
+
+function canvasTilesScene(): NonNullable<RenderSnapshot["paintScene"]> {
+  return canvasTiles?.scene() ?? directSnapshot?.paintScene ?? { commands: [] };
+}
+
+function syncAgentLodBand(): void {
+  const band = agentLodBand(viewState.zoom);
+  if (canvas.dataset.directPaint !== "1" || !directRequest) {
+    paintedAgentBand = band;
+    return;
+  }
+  for (const node of directRequest.nodes) if (node.agent) node.agent.zoom = viewState.zoom;
+  if (band === paintedAgentBand) return;
+  paintedAgentBand = band;
+  const ids = new Set(directRequest.nodes.filter((node) => node.agent && !node.agent.network).map((node) => node.id));
+  repaintDirectIds(ids);
+}
+
+function startAgentFrames(): void {
+  if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
+  agentFrameHandle = 0;
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const tick = (): void => {
+    agentFrameHandle = 0;
+    if (canvas.dataset.directPaint !== "1" || !directRequest) return;
+    const now = performance.now();
+    const ids = new Set<string>();
+    for (const node of directRequest.nodes) {
+      const sprite = node.agent?.sprite;
+      if (!node.agent || node.agent.network || !sprite?.animate || sprite.gridStatus !== "visually-verified-regions" || (sprite.sourceFrames?.length || 0) < 2) continue;
+      node.agent.frameTime = now;
+      ids.add(node.id);
+    }
+    if (!ids.size) return;
+    repaintDirectIds(ids);
+    agentFrameHandle = requestAnimationFrame(tick);
+  };
+  agentFrameHandle = requestAnimationFrame(tick);
 }
 
 function directAlias(node: TreeNode): "none" | "read" | "write" | "broken" {
@@ -8240,6 +8365,9 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     directSnapshot = null;
     directRequest = null;
     directCollapseHits = [];
+    directRowHits = [];
+    if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
+    agentFrameHandle = 0;
     hideCanvasPaint();
     return false;
   }
@@ -8269,7 +8397,6 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     palette: VIEWER_TUNING.palette.edgeColors,
     nodeHitHeight: VIEWER_TUNING.layout.nodeHitHeight,
     label: (node) => directNodeLabel(node, scatter),
-    children: (id) => state.nodes[id] ? visibleChildren(state.nodes[id]) : [],
     inScope: isNodeInScope,
     runtime: (id) => orreryNetwork.isRuntimeNode(id),
     parentChild: isParentChildPair,
@@ -8298,6 +8425,20 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     onGraph: (key, link, source, target) => lineSelection.graph(key, link, source, target),
     onParent: (parent, child) => lineSelection.parent(parent, child),
     annotations: directAnnotations(state),
+    zoom: viewState.zoom,
+    agentPaint: (node) => orreryNetwork.agentPaint(node.id) ?? directAuthoredAgent(node),
+    preview: (id, visual, placeH) => directFolderPreview(state.nodes[id]!, visual, placeH),
+    tableChildren: (id) => {
+      const parent = state.nodes[id];
+      return parent ? directTableViewChildren(parent, state.nodes) : [];
+    },
+    children: (id) => {
+      const parent = state.nodes[id];
+      if (!parent) return [];
+      const visible = visibleChildren(parent);
+      const extra = (parent.children || []).filter((child) => orreryNetwork.isRuntimeNode(child) && !visible.includes(child));
+      return extra.length ? [...visible, ...extra] : visible;
+    },
   });
   lineSelection.finish();
   const relation = lineSelection.relationPaint();
@@ -8312,10 +8453,14 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     if (edge) edge.selected = true;
   }
   if (scatter) request.guide = lineSelection.guideLine();
+  request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
   directSnapshot = built.snapshot;
   directRequest = request;
   directCollapseHits = built.collapseHits;
+  directRowHits = built.rowHits;
+  paintedAgentBand = agentLodBand(viewState.zoom);
+  startAgentFrames();
   retainedSvgScene.update(canvas, [], true);
   const bounds = built.snapshot.bounds;
   contentMinX = bounds.minX;
@@ -9981,6 +10126,7 @@ function scheduleSelectionRefresh(): void {
       const built = buildDirectScene(directRequest);
       directSnapshot = built.snapshot;
       directCollapseHits = built.collapseHits;
+      directRowHits = built.rowHits;
       showCanvasPaint();
     } else if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);

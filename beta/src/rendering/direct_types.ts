@@ -1,5 +1,7 @@
+import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
 import type { DirectSurface } from "./node_draw_registry";
+import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export interface DirectBox { x: number; y: number; w: number; h: number }
 
@@ -25,6 +27,11 @@ export interface DirectNode {
   collapsedCount?: number;
   /** 1 is fully shown. A view filter uses 0.18 for a dimmed node. */
   opacity?: number;
+  layoutHeight?: number;
+  zoom?: number;
+  table?: TablePaintModel;
+  agent?: AgentPaintPayload;
+  preview?: FolderPreviewPayload;
   theme: DirectTheme;
 }
 
@@ -82,4 +89,6 @@ export interface DirectSceneRequest {
   /** World size used when the layout has no nodes. */
   width: number;
   height: number;
+  /** World-space commands that are not owned by one node, such as NETWORK device chrome. */
+  extraCommands?: PaintCommand[];
 }

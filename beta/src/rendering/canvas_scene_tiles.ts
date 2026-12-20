@@ -58,6 +58,40 @@ export class CanvasSceneTiles {
     this.present();
   }
 
+  scene(): PaintScene {
+    return this.slots.scene;
+  }
+
+  /** Replace one node's commands and drop only the tiles those commands touch. */
+  updateNodes(updates: PaintScene, ids: Set<string>): void {
+    const byId = new Map<string, PaintCommand[]>();
+    for (const command of updates.commands) {
+      const owner = command.ownerId || command.nodeId;
+      if (!owner || !ids.has(owner)) continue;
+      const bucket = byId.get(owner) || [];
+      bucket.push(command);
+      byId.set(owner, bucket);
+    }
+    const dirty: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (const id of ids) {
+      this.slots.replace(id, byId.get(id) || [], (slot, command) => {
+        const old = this.slots.commands[slot];
+        if (old) dirty.push(old.bounds);
+        dirty.push(command.bounds);
+        this.index.replace(slot, command);
+        if (!old || old.kind !== command.kind || old.path !== command.path) {
+          this.paths[slot] = command.kind === "path" && command.path ? new Path2D(command.path) : undefined;
+        }
+      }, (slot) => {
+        const old = this.slots.commands[slot];
+        if (old) dirty.push(old.bounds);
+        this.index.remove(slot);
+        delete this.paths[slot];
+      });
+    }
+    this.dropTiles(dirty);
+  }
+
   resize(): void {
     const rect = this.canvas.getBoundingClientRect();
     this.cssWidth = Math.max(1, rect.width);
@@ -101,6 +135,21 @@ export class CanvasSceneTiles {
     if (!target) throw new Error("Canvas 2D is unavailable.");
     target.drawImage(this.scratch, GUTTER, GUTTER, TILE_PIXELS, TILE_PIXELS, 0, 0, TILE_PIXELS, TILE_PIXELS);
     return tile;
+  }
+
+  private dropTiles(dirty: Array<{ x: number; y: number; width: number; height: number }>): void {
+    if (!this.scale) this.scale = tileScaleFor(this.camera.zoom * this.deviceScale());
+    const size = TILE_PIXELS / this.scale;
+    const gutter = GUTTER / this.scale;
+    for (const key of [...this.tiles.keys()]) {
+      const parts = key.split(":");
+      const x = Number(parts[1]) * size - gutter;
+      const y = Number(parts[2]) * size - gutter;
+      const box = { x, y, width: size + gutter * 2, height: size + gutter * 2 };
+      const hit = dirty.some((item) => item.x < box.x + box.width && item.x + item.width > box.x && item.y < box.y + box.height && item.y + item.height > box.y);
+      if (hit) this.tiles.delete(key);
+    }
+    this.present();
   }
 
   private present(): void {

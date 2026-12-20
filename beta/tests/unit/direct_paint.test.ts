@@ -58,7 +58,7 @@ describe("node draw registry", () => {
     expect(resolvePainter({ nodeType: "folder", isRoot: true, surface: "tree" }).key).toBe("root");
     expect(resolvePainter({ nodeType: "folder", isRoot: true, surface: "scatter" }).key).toBe("folder");
     expect(resolvePainter({ nodeType: "alias", isRoot: false, surface: "tree" }).key).toBe("alias");
-    expect(resolvePainter({ nodeType: "meeting-card", isRoot: false, surface: "tree" }).key).toBe("text");
+    expect(resolvePainter({ nodeType: "meeting-card", isRoot: false, surface: "tree" }).key).toBe("meeting-card");
     expect(resolvePainter({ nodeType: "unknown", isRoot: false, surface: "scatter" }).key).toBe("text");
   });
 

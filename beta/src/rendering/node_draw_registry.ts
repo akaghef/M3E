@@ -1,6 +1,7 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
 import { DEFAULT_THEME } from "./paint_factory";
+import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export type DirectSurface = "tree" | "scatter";
 
@@ -28,6 +29,13 @@ export interface NodePaintInput {
   collapsedGroup?: boolean;
   /** Hidden children. The folder scope word steps past the count pill when this is set. */
   collapsedCount?: number;
+  /** Layout box height before the visual box grew to the hit height. Table placement uses it. */
+  layoutHeight?: number;
+  /** Camera zoom. Agent level of detail reads it. Layout measure does not. */
+  zoom?: number;
+  table?: TablePaintModel;
+  agent?: AgentPaintPayload;
+  preview?: FolderPreviewPayload;
   theme: DirectTheme;
 }
 
@@ -47,14 +55,26 @@ export interface NodePainter {
   layout?: "default" | "own";
   /** Where edges meet this node. Absent means the shared scatter disc. */
   connection?(input: NodePaintInput): ConnectionCircle | null;
+  /** When true, this painter replaces the node body. Checked after extension painters. */
+  select?(input: NodePaintInput): boolean;
+  /** Extra local hit rectangles, for example table rows. They do not replace the node painter. */
+  hits?(input: NodePaintInput): Array<{ nodeId: string; x: number; y: number; w: number; h: number }>;
   measure(input: NodePaintInput): { w: number; h: number };
   draw(input: NodePaintInput): PaintCommand[];
 }
 
 const painters = new Map<string, NodePainter>();
+const contentPainters: NodePainter[] = [];
 
 export function registerNodePainter(painter: NodePainter): void {
   painters.set(painter.key, painter);
+}
+
+/** Content matchers run after extension painters. A repeat registration moves the painter to the end. */
+export function registerContentPainter(painter: NodePainter): void {
+  const index = contentPainters.findIndex((item) => item.key === painter.key);
+  if (index >= 0) contentPainters.splice(index, 1);
+  contentPainters.push(painter);
 }
 
 export function unregisterNodePainter(key: string): void {
@@ -78,11 +98,38 @@ export function resolvePainter(args: {
   nodeType?: string;
   isRoot: boolean;
   surface: DirectSurface;
+  id?: string;
+  text?: string;
+  body?: string;
+  attributes?: Record<string, string | undefined>;
+  fontSize?: number;
+  width?: number;
+  height?: number;
+  agent?: AgentPaintPayload;
 }): NodePainter {
   const extensions = [...(args.extensions || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const entry of extensions) {
     const painter = painters.get(extensionName(entry));
     if (painter) return painter;
+  }
+  if (contentPainters.length) {
+    const probe = emptyPaintInput({
+      id: args.id,
+      text: args.text,
+      body: args.body,
+      nodeType: args.nodeType,
+      extensions: args.extensions ? [...args.extensions] : [],
+      attributes: args.attributes,
+      fontSize: args.fontSize,
+      width: args.width,
+      height: args.height,
+      surface: args.surface,
+      isRoot: args.isRoot,
+      agent: args.agent,
+    });
+    for (const painter of contentPainters) {
+      if (painter.select?.(probe)) return painter;
+    }
   }
   if (args.isRoot && args.surface === "tree") {
     const root = painters.get("root");
@@ -95,10 +142,14 @@ export function resolvePainter(args: {
   return text;
 }
 
-/** Size from a painter that owns its measure. Null when layout should keep the shared text measure. */
-export function ownNodeMeasure(input: NodePaintInput): { w: number; h: number } | null {
+/**
+ * Size from a painter that owns its measure. Null when layout should keep the shared text measure.
+ * LaTeX owns its measure only when the caller is on Tree or Disperse. Lane still uses its own measure.
+ */
+export function ownNodeMeasure(input: NodePaintInput, options?: { latex?: boolean }): { w: number; h: number } | null {
   const painter = resolvePainter(input);
   if (painter.layout !== "own") return null;
+  if (painter.key === "latex" && !options?.latex) return null;
   return painter.measure(input);
 }
 
@@ -126,6 +177,11 @@ export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePain
     relationEndpoint: partial.relationEndpoint ?? false,
     collapsedGroup: partial.collapsedGroup ?? false,
     collapsedCount: partial.collapsedCount,
+    layoutHeight: partial.layoutHeight,
+    zoom: partial.zoom,
+    table: partial.table,
+    agent: partial.agent,
+    preview: partial.preview,
     theme: partial.theme || DEFAULT_THEME,
   };
 }

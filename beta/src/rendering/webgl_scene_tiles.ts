@@ -41,6 +41,11 @@ export interface PaintCommand {
   clip?: "rect" | "circle";
   imageW?: number;
   imageH?: number;
+  /** Source rectangle on the bitmap. Absent means the whole image. */
+  sourceX?: number;
+  sourceY?: number;
+  sourceW?: number;
+  sourceH?: number;
 }
 export interface PaintScene {
   commands: PaintCommand[];
@@ -405,7 +410,14 @@ export function paintCommand(context: CanvasRenderingContext2D, command: PaintCo
       context.arc(cx, cy, Math.min(imageW, imageH) / 2, 0, Math.PI * 2);
       context.clip();
     }
-    context.drawImage(bitmap, command.x || 0, command.y || 0, imageW, imageH);
+    if (command.sourceW && command.sourceH) {
+      context.drawImage(
+        bitmap, command.sourceX || 0, command.sourceY || 0, command.sourceW, command.sourceH,
+        command.x || 0, command.y || 0, imageW, imageH,
+      );
+    } else {
+      context.drawImage(bitmap, command.x || 0, command.y || 0, imageW, imageH);
+    }
     context.restore();
     return;
   }

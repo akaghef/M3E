@@ -87,9 +87,11 @@ export function textCommand(
 export function imageCommand(
   imageKey: string, x: number, y: number, imageW: number, imageH: number,
   clip: "rect" | "circle",
+  source?: { x: number; y: number; w: number; h: number },
 ): PaintCommand {
   return {
     kind: "image", imageKey, clip, x, y, imageW, imageH,
+    sourceX: source?.x, sourceY: source?.y, sourceW: source?.w, sourceH: source?.h,
     style: paintStyle({ fill: "none", stroke: "none", opacity: 1 }),
     matrix: IDENTITY,
     bounds: { x, y, width: imageW, height: imageH },
@@ -191,6 +193,31 @@ export function samplePath(d: string): PathPoint[] | null {
     if (!Number.isFinite(x + y)) return null;
   }
   return points.length >= 2 ? points : null;
+}
+
+/** Point at fraction `t` along a sampled path. `t` is clamped to 0..1. */
+export function pointOnPath(d: string, t: number): PathPoint | null {
+  const points = samplePath(d);
+  if (!points || points.length < 2) return null;
+  const clamped = Math.max(0, Math.min(1, t));
+  const lengths = [0];
+  let total = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    total += Math.hypot(points[index]!.x - points[index - 1]!.x, points[index]!.y - points[index - 1]!.y);
+    lengths.push(total);
+  }
+  if (total === 0) return points[0]!;
+  const target = total * clamped;
+  for (let index = 1; index < points.length; index += 1) {
+    if (lengths[index]! + 1e-6 >= target) {
+      const span = lengths[index]! - lengths[index - 1]! || 1;
+      const u = (target - lengths[index - 1]!) / span;
+      const a = points[index - 1]!;
+      const b = points[index]!;
+      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+    }
+  }
+  return points[points.length - 1]!;
 }
 
 export function boundsOfPoints(points: PathPoint[], pad: number): PaintBounds {

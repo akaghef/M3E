@@ -46,15 +46,9 @@ Disperse:
 - E2E on port 14173: 20 failed, 11 passed, 1 skipped. The failures wait on SVG `text.label-node`, `.node-hit`, or graph-link counts on Tree, Disperse, and NETWORK.
 - Visual on port 14174: 181 failed, 67 passed, 6 skipped. The pause-note failures are in this run: `camera_follow.spec.js:86`, `fit_cycle.spec.js:114` (svg and webgl), most of `edge_graphlink_edit.spec.js` (8), `lane_view.spec.js` (4; the note named 2), `scope_layout_diff.spec.js` (7; the note named 3). The larger new set is viewer tests that still query SVG scene nodes on Tree and Disperse. A few status checks also saw `Local save failed (server error (HTTP 404))`. WebGL tests were run beside the unit suite, which the pause note already says can move failures around.
 
-## Remaining kinds (plain label on Tree and Disperse)
+## Remaining kinds
 
-- meeting-card
-- LaTeX / KaTeX
-- agent card (`agent_node.ts`)
-- tabular component
-- NETWORK view
-
-Their old measure sizes are still used so other surfaces do not jump. Draw on Tree and Disperse is the text fallback inside that box. No SVG scene path is kept for them on those surfaces.
+Painted on Tree and Disperse in Stage 2. Lane, Radial, Axial, and System still use the SVG emitters.
 
 ## Out of this run
 
@@ -82,12 +76,37 @@ Done on this branch, not pushed:
   - `surface=tree&renderer=svg`: same diagnostics, `#paint-canvas` visible, `#webgl-canvas` hidden, scene children 0, the map is drawn (root, parent edges, `blocks`, `relates` pill). The rectangular selection outline is the WebGL interaction layer, so this path shows the painted root box and the DOM resize handle.
   - `surface=scatter`: same diagnostics, scene children 0, `relates` without a pill.
 
+## Stage 2
+
+Done on this branch, not pushed. Tree and Disperse still build no SVG scene.
+
+- LaTeX: `mathjax-full@3.2.2` loads on the first formula through `mathjax_loader.js` (literal imports, so the viewer bundle contains MathJax; TypeScript does not compile that file). SVG glyph paths become `PaintCommand` paths. The cache key is the formula and display mode. The first frame may draw the source; `onLatexReady` clears the layout metric cache and repaints. A failed formula is remembered so the listener cannot loop. KaTeX stays on Lane, Radial, Axial, and System. `ownNodeMeasure` applies the LaTeX size only when the caller passes `{ latex: true }` (Tree and Disperse).
+- Closing `</path>` no longer pops the transform stack. Only `</g>` does. A later glyph keeps the outer `scale(1,-1)`.
+- meeting-card: rects, pills, title, summary, and footer from the same fields. Size 356×200. Selected by the component attribute or `nodeType` `meeting-card`. The registry test that used meeting-card as the unregistered fallback now expects the `meeting-card` painter. The `unknown` type still falls back to `text`.
+- tabular: rects, header text, row text, and row rules under the parent. The parent painter stays `text`. Row hits use the child id and are tested after the collapse pill. Descendants of a tabular component are not drawn as nodes. The layout box does not grow by the table, which is how the SVG `foreignObject` was placed, so the next sibling can overlap the table.
+- agent card: authored cards follow `agent_node.ts` (sprite crop is one image command, so a frame tick does not change the command count; far/middle/near draw inside the stable near box). NETWORK cards follow `agent_card.ts` and are selected by `agent.network`, not a branch in `viewer.ts`. Animated authored cards repaint through `updateNodePaint` / canvas `updateNodes`. A LOD band change may replace the scene when the command count changes.
+- NETWORK: runtime nodes are collected. `agentPaint` supplies the card. `paintChrome` adds the device frame and flow circles as extra commands. Pointer capture uses the paint hit when the SVG attributes are absent, and only for runtime ids. Edge samples use `pointOnPath` when the SVG element is absent. A live runtime was not attached in the probe, so the NETWORK picture is not in the screenshots.
+- Folder flow preview commands are drawn by the folder painter from a payload. `buildFlowPreviewLayout` is null outside System, so Tree and Disperse folders do not grow a preview. The System SVG path still draws its own preview.
+- The Tree and Disperse render returns before the SVG scene loop. Shared emitters (`renderParentChildEdges`, `renderMeetingCard`, `renderNodeSvg`, `renderLatexHtml`, `renderTabularComponent`, `renderFolderPreview`, the orrery SVG card) stay, because Lane, Radial, Axial, and System still call them.
+
+## Stage 2 evidence
+
+- `npx vitest run tests/unit/direct_kinds.test.ts tests/unit/direct_paint.test.ts tests/unit/disperse_frame.test.ts tests/unit/edge_graphlink_selection_adapter.test.ts` — 4 files, 41 passed. `direct_kinds` covers the MathJax path transform, meeting card, table hits, agent sprite crop, folder preview text, the LaTeX measure gate, and `pointOnPath`.
+- `npm run build` in `beta/` — exit 0. The browser bundle has `mathjax_loader` and the MathJax chunks (`svg` about 1.2 MB).
+- Probe on port 4175, one map with a plain node, `$E=mc^2$`, a meeting card, a compact table, an authored agent card (`black-dragon-pet`), and a scope folder. Page errors [].
+  - `surface=tree`, `surface=tree&renderer=svg`, and `surface=scatter`: `{directPaint:true, svgSceneBuilt:false, sceneElementCount:0}`, `#canvas` children 0. The formula reads `E = mc²`. The meeting card shows 判断, 未決, Standup, the summary, and Ada. The table shows NAME, OWNER, Alpha, Ada. The agent card shows the sprite, title, and message.
+- `repro.cjs` on the Stage 1 Disperse graph, port 4175: `selected by click 1 | errors before interaction 0 | after 0 []`.
+- `behave.cjs` on port 4175: `clickSelectsNode` false, `afterParentEdgeClick` `selected: Beta (1) `, `dropTarget` `drop-target: reorder in Alpha @ 0`, `dragReparentSaved` true, `undoSaved` false, `inlineEditSaved` false, `pageErrors` []. Same misses as the Stage 1 run.
+
 ## Open issues
 
-- LaTeX, meeting-card, tabular, the agent card, NETWORK nodes and edges, and the folder flow preview are still the text fallback or unpainted. Stage 2.
 - Tests that read SVG geometry on Tree and Disperse are not converted. Thresholds were not edited. Stage 3.
 - A cross-origin image without CORS can taint the tile canvas.
 - Inline edit's agent-title branch still queries SVG and misses on these surfaces. The layout fallback remains.
 - Disperse fast frames move straight `scatterLinkId` shafts, marker arrows, and commands that are text or a non-shaft path without `sourceNodeId`. A path that cannot be rewritten still returns null and the caller full-renders.
 - Scope enter selects the scope root. Undo and collapse are not preserved across an in-page scope move. That matches the previous viewer.
-- Full visual and e2e suites have not been rerun in this stage. The reviewer runs those.
+- Full visual and e2e suites have not been rerun in this stage. The reviewer runs those. Side-by-side screenshots for the Stage 2 kinds and `measure.cjs` are Stage 3 acceptance, not this commit.
+- NETWORK chrome and runtime cards are wired. This probe had no live orrery snapshot, so that picture is unchecked.
+- Folder flow preview stays empty on Tree and Disperse. `buildFlowPreviewLayout` returns null outside System.
+- A tabular component does not grow the layout box. The next sibling can overlap the table, as the SVG `foreignObject` did.
+- An authored agent card draws the far and middle levels inside the stable near box, so the hit target stays the near size.
