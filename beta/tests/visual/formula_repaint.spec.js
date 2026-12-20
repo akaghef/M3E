@@ -1,6 +1,7 @@
 const { test, expect } = require("@playwright/test");
 
-test.use({ viewport: { width: 1600, height: 1000 } });
+test.use({ viewport: { width: 1600, height: 1000 },
+  launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 const FORMULA = "$$\\int_0^1 \\frac{x^2}{\\sqrt{1+x}}\\,dx$$";
 
@@ -63,6 +64,8 @@ for (const surface of ["tree", "scatter"]) {
     test(`formula layout, scene and paint stay together on ${surface} ${renderer}`, async ({ page }) => {
       test.setTimeout(30_000);
       await openFormula(page, surface, renderer);
+      // Without this, a browser that lacks WebGL would pass on the canvas path.
+      await expect.poll(() => page.evaluate(() => Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(renderer === "webgl");
       await expect.poll(() => page.evaluate(agreement), { timeout: 15_000 }).toBe("ok");
     });
   }

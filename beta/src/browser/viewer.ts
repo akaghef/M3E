@@ -8733,6 +8733,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   updateScopeSummary();
   updateMapTitle();
   renderLinearPanel();
+  // An active projection is published above without the activation step that also placed the memo panel.
+  syncLinearPanelPosition();
   patchDocumentScene = () => false;
   return true;
 }

@@ -160,3 +160,5 @@ Commit `730b72f`. Not pushed. The test conversion stays accepted.
 - Layout passes the attributes an extension painter declares to its `measure`. `labelWidth` takes a font weight.
 - An alias is always drawn by the alias painter, also when it carries an extension.
 - A finished font load repaints only when it changed the label widths the last render used. Before, every load caused one extra render. `render_updates.spec.js` and `formula_repaint.spec.js` passed 60 of 60 with `--repeat-each=10`.
+- Found by the `codex/task-node` session: the direct path publishes an active projection without the activation step, so the memo panel kept its old place when the tree changed size without an edit or a camera move. `renderDirectSurface` now places it after every render. `overlay_follow.spec.js` fails on fc90036 (737 px off) and passes now.
+- `formula_repaint.spec.js` and `overlay_follow.spec.js` start Chromium with software WebGL and assert that the projection is active. Without that, their `webgl` variants ran on the canvas path.
