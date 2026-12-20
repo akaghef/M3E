@@ -85,7 +85,7 @@ Done on this branch, not pushed. Tree and Disperse still build no SVG scene.
 - meeting-card: rects, pills, title, summary, and footer from the same fields. Size 356×200. Selected by the component attribute or `nodeType` `meeting-card`. The registry test that used meeting-card as the unregistered fallback now expects the `meeting-card` painter. The `unknown` type still falls back to `text`.
 - tabular: rects, header text, row text, and row rules under the parent. The parent painter stays `text`. Row hits use the child id and are tested after the collapse pill. Descendants of a tabular component are not drawn as nodes. The layout box does not grow by the table, which is how the SVG `foreignObject` was placed, so the next sibling can overlap the table.
 - agent card: authored cards follow `agent_node.ts` (sprite crop is one image command, so a frame tick does not change the command count; far/middle/near draw inside the stable near box). NETWORK cards follow `agent_card.ts` and are selected by `agent.network`, not a branch in `viewer.ts`. Animated authored cards repaint through `updateNodePaint` / canvas `updateNodes`. A LOD band change may replace the scene when the command count changes.
-- NETWORK: runtime nodes are collected. `agentPaint` supplies the card. `paintChrome` adds the device frame and flow circles as extra commands. Pointer capture uses the paint hit when the SVG attributes are absent, and only for runtime ids. Edge samples use `pointOnPath` when the SVG element is absent. A live runtime was not attached in the probe, so the NETWORK picture is not in the screenshots.
+- NETWORK: runtime nodes are collected. `agentPaint` supplies the card. `paintChrome` adds the device frame and flow circles as extra commands. Pointer capture uses the paint hit when the SVG attributes are absent, and only for runtime ids. Edge samples use `pointOnPath` when the SVG element is absent. Relation selection from that hit is `f9f8382`. This finish did not attach a new live orrery; `screens/network-viewer.png` is the earlier picture.
 - Folder flow preview commands are drawn by the folder painter from a payload. `buildFlowPreviewLayout` is null outside System, so Tree and Disperse folders do not grow a preview. The System SVG path still draws its own preview.
 - The Tree and Disperse render returns before the SVG scene loop. Shared emitters (`renderParentChildEdges`, `renderMeetingCard`, `renderNodeSvg`, `renderLatexHtml`, `renderTabularComponent`, `renderFolderPreview`, the orrery SVG card) stay, because Lane, Radial, Axial, and System still call them.
 
@@ -100,13 +100,12 @@ Done on this branch, not pushed. Tree and Disperse still build no SVG scene.
 
 ## Open issues
 
-- Tests that read SVG geometry on Tree and Disperse are not converted. Thresholds were not edited. Stage 3.
+- The Stage 3 test conversion is accepted. Thresholds were not edited. Suite results after `730b72f` are in the f9f8382 section below. `measure.cjs` is still for the reviewer.
 - A cross-origin image without CORS can taint the tile canvas.
-- Inline edit's agent-title branch still queries SVG and misses on these surfaces. The layout fallback remains.
+- Inline edit reads an SVG `[data-agent-node-id] [data-field="title"]` when that element exists. On direct paint the editor is placed from the fontSize-17 title command bounds in the paint scene.
 - Disperse fast frames move straight `scatterLinkId` shafts, marker arrows, and commands that are text or a non-shaft path without `sourceNodeId`. A path that cannot be rewritten still returns null and the caller full-renders.
 - Scope enter selects the scope root. Undo and collapse are not preserved across an in-page scope move. That matches the previous viewer.
-- Full visual and e2e suites have not been rerun in this stage. The reviewer runs those. Side-by-side screenshots for the Stage 2 kinds and `measure.cjs` are Stage 3 acceptance, not this commit.
-- NETWORK chrome and runtime cards are wired. This probe had no live orrery snapshot, so that picture is unchecked.
+- NETWORK relation selection uses the paint hit (`f9f8382`). A new live orrery snapshot was not taken in this finish.
 - Folder flow preview stays empty on Tree and Disperse. `buildFlowPreviewLayout` returns null outside System.
 - A tabular component does not grow the layout box. The next sibling can overlap the table, as the SVG `foreignObject` did.
 - An authored agent card draws the far and middle levels inside the stable near box, so the hit target stays the near size.
@@ -126,3 +125,29 @@ Done on this branch, not pushed. Tree and Disperse still build no SVG scene.
 - `tsc --noEmit` on `tsconfig.renderer.json` and `tsconfig.layout.json`, then `npm run build` — exit 0.
 - Port 4175, `kinds.json`, page errors [] once WebGL has activated. Tree WebGL nodes are root, plain, c1, tex, meet, table, agent, fold (the rows are not nodes). Texts include `NAME`, `OWNER`, `STATE`, `Alpha`, `SCOPE` at 18, `Agent task` at 17. No command text contains `\int`. Disperse nodes include `table`, `r1`, `r2`, and `tex`, and the table headers are absent. `renderer=svg` keeps `#paint-canvas` visible, `#webgl-canvas` hidden, and `svgSceneBuilt: false`.
 - Screenshots `/tmp/shot-a-fix-surface_tree.png`, `shot-a-fix-surface_scatter.png`, and `shot-a-fix-surface_tree_renderer_svg.png`. The fraction bar and the square-root overline are drawn on Tree for both renderers. The rectangular selection frame is on both. Disperse keeps discs, including the table rows, and draws the formula beside the formula disc.
+
+## Reviewer result for f9f8382
+
+Commit `730b72f`. Not pushed. The test conversion stays accepted.
+
+- A resolved formula clears the layout metric cache and schedules one render. That render publishes the scene, and an already-active WebGL projection presents the same generation. `render()` writes the resize handle when the outer render finishes, so a selection refresh that skipped the handle while a render was queued lands on the scene that just painted. Fonts use the same cache clear (`document.fonts.ready` and `loadingdone`). A decoded image repaints the existing tile or projection and does not rebuild layout. Label width is measured during layout; a late font is the path that changes it.
+- Saves still POST `/commands` and, on 404, POST the whole map. The 404 is not remembered, and load does not GET `/commands`. `nodeWidth` returns null while the paint scene is unpublished, so the long-label poll retries instead of waiting on an SVG hit Tree never creates. Expectations are unchanged.
+- Context menu, double-click, and hover use `paintNodeId`: the DOM id when an element has one, otherwise the paint hit. Drop uses `findNodeAtCanvasPoint` on the layout. Pointer down uses `directPointerHit` after the attribute read. Lane, the entity list, the filter scene, the graph-link adapter, and the workbench still query SVG, on surfaces that still build it.
+- Agent LOD writes the view zoom onto network cards only. Authored cards keep zoom 1.
+- The folder badge literal in the unit test is `SCOPE`.
+- `formula_repaint.spec.js` covers tree and scatter, WebGL and the canvas path.
+
+### Suite results against baseline-results.json
+
+- Visual, port 14174, `--workers=1`: 214 passed, 38 failed, 6 skipped (17.6m). Thirty-seven failures were already `unexpected`. The one that was `expected` is `render_interaction_updates.spec.js :: webgl Tree multi-selection moves together and one Undo restores both`. Alone, `--workers=1 --repeat-each=2`: 2 passed. Counted as a flake. `formula_repaint.spec.js`: 4 passed.
+- E2E, port 14173, `--workers=1`: 26 passed, 5 failed, 1 skipped (2.2m). All five were already `unexpected`: root displayed after load, Tab adds a child, Enter edits text, the orrery connector snapshot, and reorder/undo/reparent stored. No test failed that baseline recorded as `expected`.
+- Unit, `NO_COLOR` and `FORCE_COLOR` unset, `npm run test:unit`: 1571 passed, 14 skipped, no failing test. 31 files failed to load because `M3E_TEST_NEO4J_BOLT` is unset.
+
+### Port 4175 scripts
+
+`measure.cjs` was not run. Screens are in `.kiro/specs/node-draw-seam/render-direct-paint-baseline/screens/`.
+
+- `repro.cjs` on `/tmp/m3e-disperse-graph.json`: paint `selected by click 1 | errors before 0 | after 0 []`. Baseline build: the same.
+- `behave.cjs`, both builds: `clickSelectsNode` false, `afterParentEdgeClick` `selected: Beta (1) `, `dropTarget` `drop-target: reorder in Alpha @ 0`, `dragReparentSaved` true, `undoSaved` false, `inlineEditSaved` false, `pageErrors` [].
+- `latex.cjs` from the baseline folder, this build, 6 of 6 loads. Tree read and GPU tex boxes `607,97,287,92`, root boxes `80,308,280,104`, `gpuStillSource` false (1199 ms, 473 ms, 1338 ms). Scatter tex boxes `678,107,48,48`, `gpuStillSource` false (946 ms, 1350 ms, 940 ms). The pre-change build has no `m3ePaintRead`, so the script timed out at 30 s and wrote no baseline latex shots.
+- `shot.cjs` on `kinds.json`: this build, tree, scatter, and `renderer=svg`, diagnostics `{directPaint:true, svgSceneBuilt:false, sceneElementCount:0}`, page errors 0. The pre-change build returns null diagnostics and page errors 0. The Tree shot shows the fraction, the square-root bar, the meeting card, the table, `SCOPE`, and the selection frame on the root.
