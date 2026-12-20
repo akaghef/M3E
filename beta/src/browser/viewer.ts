@@ -89,7 +89,7 @@ import { resolveMarkdownFilePreviewTarget, type MarkdownFilePreviewTarget } from
 import { parseMmText, treeToMm } from "../shared/mm_exporter";
 import { nearestEdgePortSideForGraphLinkEdit } from "./edge_adapters/graphlink_endpoint_edit";
 import { buildTableViewModel, directTableViewChildren, renderTableViewHtml } from "./table_view";
-import { detectCommandsRoute, postSaveCommand, SaveStateTracker, type SaveTouches } from "./save_command";
+import { postSaveCommand, SaveStateTracker, type SaveTouches } from "./save_command";
 import { sameValue } from "../shared/map_changes";
 import { childrenOnScope, edgeScopeRootOf, isWithinScope, parentScopeRootOf } from "../shared/scope_plane";
 import { scopeView } from "./scope_view_client";
@@ -703,11 +703,14 @@ const scopeLayoutCaches = new ScopeDerivedCache(() => ({
 }));
 let activeLayoutCache = scopeLayoutCaches.get("");
 let layoutMetricCache = activeLayoutCache.metrics;
-onLatexReady(() => {
-  if (canvas.dataset.directPaint !== "1") return;
+/** MathJax, fonts, and the label measurer change widths after the first layout. Drop the metric cache and paint again. */
+function invalidateMeasuredLayout(): void {
   layoutMetricCache.begin(true);
   scheduleRender();
-});
+}
+onLatexReady(() => invalidateMeasuredLayout());
+document.fonts?.ready?.then(() => invalidateMeasuredLayout()).catch(() => { /* a rejected font set still keeps the fallback metrics */ });
+document.fonts?.addEventListener?.("loadingdone", () => invalidateMeasuredLayout());
 const nodeSvgCache = new DerivedNodeCache<ReturnType<typeof renderNodeSvg>>();
 const edgeSvgCache = new DerivedNodeCache<string>();
 let treeSpanCache = activeLayoutCache.spans;
@@ -800,6 +803,10 @@ let directRowHits: RowHit[] = [];
 let paintedAgentBand = "";
 let agentFrameHandle = 0;
 let webglActivationFrame: number | null = null;
+/** Bumped every time Tree or Disperse replaces its paint scene. WebGL presents that generation. */
+let directSceneGeneration = 0;
+let presentedSceneGeneration = -1;
+let webglNeedsPresent = false;
 let webglDragBaseSnapshot: RenderSnapshot | null = null;
 let webglGraphLinkControls: HTMLElement | null = null;
 let webglGraphLinkDragState: {
@@ -1769,6 +1776,30 @@ function eventNodeId(target: EventTarget | null): string | null {
   return target instanceof Element
     ? target.closest("[data-node-id]")?.getAttribute("data-node-id") || null
     : null;
+}
+
+let directHoverNodeId: string | null = null;
+
+/** DOM id when the SVG scene still has one; otherwise the paint hit. */
+function paintNodeId(event: { clientX: number; clientY: number; target: EventTarget | null }): string | null {
+  const target = event.target instanceof Element ? event.target : null;
+  return eventNodeId(target) ?? directPointerHit(event, target)?.nodeId ?? null;
+}
+
+function syncPaintHover(event: PointerEvent): void {
+  if (canvas.dataset.directPaint !== "1" || (event.pointerType && event.pointerType !== "mouse")) return;
+  if (viewState.dragState || viewState.panState || viewState.pinchState) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
+  const nodeId = paintNodeId(event);
+  if (nodeId === directHoverNodeId) return;
+  directHoverNodeId = nodeId;
+  cancelMarkdownHoverOpen();
+  if (!nodeId) {
+    if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
+    return;
+  }
+  scheduleMarkdownHoverOpen(nodeId);
 }
 
 function renderLocalFsRow(entry: LocalFsEntry, depth: number, container: HTMLElement): void {
@@ -5175,7 +5206,7 @@ function directClientToWorld(clientX: number, clientY: number): { x: number; y: 
   };
 }
 
-function directPointerHit(event: PointerEvent, target: Element | null): { nodeId?: string; linkId?: string; collapseId?: string } | null {
+function directPointerHit(event: { clientX: number; clientY: number }, target: Element | null): { nodeId?: string; linkId?: string; collapseId?: string } | null {
   // Geometry only. Authoring keeps its own left-button check. NETWORK selects a runtime card on the middle button.
   if (canvas.dataset.directPaint !== "1" || !directRequest) return null;
   if (target?.getAttribute("data-node-id") || target?.getAttribute("data-link-id") || target?.getAttribute("data-collapse-node-id")
@@ -5238,7 +5269,9 @@ function activateWebGLProjection(): void {
     webglProjection.resize();
     if (!lastLayout) return;
     try {
-      webglLastSnapshot = buildWebGLRenderSnapshot(lastLayout);
+      webglLastSnapshot = canvas.dataset.directPaint === "1" && directSnapshot
+        ? directSnapshot
+        : buildWebGLRenderSnapshot(lastLayout);
       webglProjection.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
       webglProjection.setSnapshot(webglLastSnapshot);
       webglPaintedSelection = new Set(viewState.selectedNodeIds);
@@ -5264,7 +5297,19 @@ function activateWebGLProjection(): void {
     syncLinearPanelPosition();
     syncWebGLInteraction();
     syncInlineEditorPosition();
+    // A nested render may have replaced the scene after the copy above.
+    if (canvas.dataset.directPaint === "1" && directSnapshot && webglLastSnapshot !== directSnapshot) {
+      webglLastSnapshot = directSnapshot;
+      webglProjection.setSnapshot(webglLastSnapshot);
+    }
+    const presentedGeneration = directSceneGeneration;
     webglProjection.present();
+    if (canvas.dataset.directPaint === "1" && (directSceneGeneration !== presentedGeneration || directSnapshot !== webglLastSnapshot)) {
+      webglNeedsPresent = true;
+    } else {
+      presentedSceneGeneration = presentedGeneration;
+      webglNeedsPresent = false;
+    }
     (globalThis as any).__m3eWebGLProjection = {
       getDebugState: () => webglProjection?.getDebugState(),
       getSnapshot: () => webglLastSnapshot,
@@ -5281,15 +5326,41 @@ function activateWebGLProjection(): void {
   }
 }
 
+/** Publish the scene already on screen. The first activation stays on the animation frame so fit can settle. */
+function publishActiveWebGLScene(): boolean {
+  if (!webglRendererActive || !webglProjection || !directSnapshot || !webglSurfaceSupported()) return false;
+  try {
+    webglLastSnapshot = directSnapshot;
+    webglProjection.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
+    webglProjection.setSnapshot(webglLastSnapshot);
+    webglProjection.present();
+    presentedSceneGeneration = directSceneGeneration;
+    webglNeedsPresent = false;
+    return true;
+  } catch (error) {
+    webglFallbackReason = error instanceof Error ? error.message : String(error);
+    deactivateWebGLProjection();
+    if (canvas.dataset.directPaint === "1") showCanvasPaint();
+    return false;
+  }
+}
+
 function scheduleWebGLProjectionActivation(): void {
-  // Coalesce onto the pending presentation. Repeated physics renders must not
-  // cancel it forever and leave the animated view on its SVG fallback.
+  // Coalesce onto the pending presentation. A scene that arrives while that
+  // frame is waiting must still be presented; dropping it leaves source text
+  // on the GPU after MathJax has already rebuilt the read scene.
+  webglNeedsPresent = true;
   if (webglActivationFrame !== null) return;
   // Keep SVG visible until same-turn camera fitting has settled. This prevents
   // the first WebGL frame from locking in the pre-fit 100% camera.
   webglActivationFrame = requestAnimationFrame(() => {
     webglActivationFrame = null;
-    if (webglSurfaceSupported()) activateWebGLProjection();
+    if (!webglSurfaceSupported()) return;
+    webglNeedsPresent = false;
+    activateWebGLProjection();
+    if (webglSurfaceSupported() && lastLayout && (webglNeedsPresent || presentedSceneGeneration !== directSceneGeneration)) {
+      scheduleWebGLProjectionActivation();
+    }
   });
 }
 
@@ -5387,6 +5458,9 @@ function applyZoom(options: ViewportApplyOptions = {}): void {
     }
     syncViewportDependents();
   } finally {
+    // A camera write during this call must move the handle with the frame.
+    // The frame is read live; the handle is only rewritten here.
+    syncNodeResizeHandle();
     renderUpdateMetrics.record("applyZoom", performance.now() - metricStartedAt);
   }
 }
@@ -5617,6 +5691,29 @@ function syncInlineEditorPosition(): void {
     });
     setEditedSvgLabelVisibility(nodeId, false);
     return;
+  }
+  if (readAgentNode(node) && canvas.dataset.directPaint === "1") {
+    const title = directSnapshot?.paintScene?.commands.find((command) =>
+      command.nodeId === nodeId && command.kind === "text" && command.fontSize === 17);
+    if (title) {
+      const zoom = viewState.zoom;
+      Object.assign(inlineEditor.input.style, {
+        left: `${viewState.cameraX + title.bounds.x * zoom}px`,
+        top: `${viewState.cameraY + title.bounds.y * zoom}px`,
+        width: `${Math.max(title.bounds.width * zoom, 180 * zoom)}px`,
+        minWidth: "0",
+        minHeight: `${(title.fontSize || 17) * 1.4 * zoom}px`,
+        fontSize: `${(title.fontSize || 17) * zoom}px`,
+        lineHeight: "1.4",
+        fontWeight: "650",
+        color: title.style.fill,
+        padding: "0",
+        transform: "none",
+        textAlign: "left",
+      });
+      setEditedSvgLabelVisibility(nodeId, false);
+      return;
+    }
   }
   const isRootLabel = nodeId === map.state.rootId;
   const nodeStyles = readNodeStyleAttrs(node.attributes || {}, node.certainty);
@@ -5924,6 +6021,18 @@ window.addEventListener("m3e:prepare-progressive-navigation", () => {
 });
 
 window.addEventListener("m3e:query-node-pn-anchor", (event) => {
+  if (canvas.dataset.directPaint === "1" && directSnapshot) {
+    const node = directSnapshot.nodes.find((entry) => entry.id === viewState.selectedNodeId);
+    if (!node) return;
+    const rect = board.getBoundingClientRect();
+    (event as CustomEvent).detail.rect = {
+      x: rect.left + board.clientLeft + viewState.cameraX + node.x * viewState.zoom,
+      y: rect.top + board.clientTop + viewState.cameraY + node.y * viewState.zoom,
+      w: node.width * viewState.zoom,
+      h: node.height * viewState.zoom,
+    };
+    return;
+  }
   if (!webglRendererActive) {
     // Selection classes are painted on the next frame. Resolve the current
     // selection by identity so opening immediately after a click is stable.
@@ -7676,6 +7785,12 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
     disperseFastGate = `active=${isWebGLRendererActive()} snapshot=${Boolean(webglLastSnapshot)} editor=${Boolean(inlineEditor)} network=${orreryNetwork.enabled}`;
     return false;
   }
+  // A position tick only translates the commands already presented. Replaying
+  // them after MathJax rebuilds the scene puts the source text back.
+  if (webglNeedsPresent || presentedSceneGeneration !== directSceneGeneration) {
+    disperseFastGate = "scene";
+    return false;
+  }
   const next = dispersePositionFrame(webglLastSnapshot, lastLayout, snapshot);
   if (!next) { disperseFastGate = `topology=${webglLastSnapshot.nodes.length}/${snapshot.nodes.length} links=${webglLastSnapshot.graphLinks.length}`; return false; }
   disperseFastFrames++; disperseFastGate = "positions";
@@ -8070,7 +8185,14 @@ function updateMapTitle(): void {
 }
 
 let _renderScheduled = false;
+let renderDepth = 0;
+let renderAgain = false;
 function scheduleRender(): void {
+  // MathJax or a font can resolve while this render is still measuring the old widths.
+  if (renderDepth > 0) {
+    renderAgain = true;
+    return;
+  }
   if (_renderScheduled) {
     return;
   }
@@ -8252,7 +8374,7 @@ function directAuthoredAgent(node: TreeNode): AgentPaintPayload | null {
   const sprite = petCatalog.some((pet) => pet.id === card.icon)
     ? resolvePetSprite(card.icon, card.lifecycleState, initialLifecycleAnimationMapping, true)
     : undefined;
-  return { card, sprite, displayAt: Date.now(), frameTime: performance.now(), zoom: viewState.zoom, network: false };
+  return { card, sprite, displayAt: Date.now(), frameTime: performance.now(), zoom: 1, network: false };
 }
 
 function directFolderPreview(node: TreeNode, visual: { x: number; y: number; w: number; h: number }, placeH: number): FolderPreviewPayload | null {
@@ -8318,11 +8440,16 @@ function syncAgentLodBand(): void {
     paintedAgentBand = band;
     return;
   }
-  for (const node of directRequest.nodes) if (node.agent) node.agent.zoom = viewState.zoom;
+  // An authored card keeps its near detail across ordinary zoom. Only a NETWORK card follows the camera.
+  const networkIds = new Set<string>();
+  for (const node of directRequest.nodes) {
+    if (!node.agent?.network) continue;
+    node.agent.zoom = viewState.zoom;
+    networkIds.add(node.id);
+  }
   if (band === paintedAgentBand) return;
   paintedAgentBand = band;
-  const ids = new Set(directRequest.nodes.filter((node) => node.agent && !node.agent.network).map((node) => node.id));
-  repaintDirectIds(ids);
+  repaintDirectIds(networkIds);
 }
 
 function startAgentFrames(): void {
@@ -8493,6 +8620,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
   directSnapshot = built.snapshot;
+  directSceneGeneration += 1;
   directRequest = request;
   directCollapseHits = built.collapseHits;
   directRowHits = built.rowHits;
@@ -8530,7 +8658,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     layouts: activeLayoutCache.result.computed, branches: treeSpanCache.computed, nodes: request.nodes.length, edges: request.edges.length, fragments: 0 });
   if (webglSurfaceSupported()) {
     hideCanvasPaint();
-    scheduleWebGLProjectionActivation();
+    if (!(webglRendererActive && publishActiveWebGLScene())) scheduleWebGLProjectionActivation();
+    else if (webglActivationFrame !== null) webglNeedsPresent = true;
   } else {
     deactivateWebGLProjection();
     showCanvasPaint();
@@ -8564,11 +8693,22 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
 }
 
 function render(incremental = false): void {
+  renderDepth += 1;
   const metricStartedAt = performance.now();
   try {
     renderScene(incremental);
   } finally {
     renderUpdateMetrics.record("render", performance.now() - metricStartedAt);
+    renderDepth -= 1;
+    if (renderDepth === 0) {
+      // Selection refresh skips its own handle write while this render is queued.
+      // Publish the handle from the scene that just landed, or the frame moves alone.
+      syncNodeResizeHandle();
+      if (renderAgain) {
+        renderAgain = false;
+        scheduleRender();
+      }
+    }
   }
 }
 
@@ -16912,7 +17052,7 @@ webglCanvas?.addEventListener("dblclick", (event: MouseEvent) => {
 
 canvas.addEventListener("pointerover", (event: PointerEvent) => {
   if (event.pointerType && event.pointerType !== "mouse") return;
-  const nodeId = eventNodeId(event.target);
+  const nodeId = paintNodeId(event);
   if (!nodeId) return;
   if (eventNodeId(event.relatedTarget) === nodeId) return;
   scheduleMarkdownHoverOpen(nodeId);
@@ -16920,6 +17060,14 @@ canvas.addEventListener("pointerover", (event: PointerEvent) => {
 
 canvas.addEventListener("pointerout", (event: PointerEvent) => {
   if (event.pointerType && event.pointerType !== "mouse") return;
+  if (canvas.dataset.directPaint === "1") {
+    const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
+    if (related && board.contains(related)) return;
+    directHoverNodeId = null;
+    cancelMarkdownHoverOpen();
+    if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
+    return;
+  }
   const nodeId = eventNodeId(event.target);
   if (!nodeId || eventNodeId(event.relatedTarget) === nodeId) return;
   cancelMarkdownHoverOpen();
@@ -17228,29 +17376,47 @@ canvas.addEventListener("pointerup", finishNodeDrag);
 canvas.addEventListener("pointercancel", finishNodeDrag);
 canvas.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 webglCanvas?.addEventListener("lostpointercapture", cancelStructureNodeDrag);
-canvas.addEventListener("dblclick", (event: MouseEvent) => {
-  const nodeId = (event.target as Element | null)?.getAttribute("data-node-id") ??
-    ((event.target as HTMLElement | null)?.dataset?.["nodeId"] ?? null);
-  if (!map || !nodeId) {
-    return;
-  }
+function openInlineEditAt(event: MouseEvent): void {
+  const nodeId = paintNodeId(event);
+  if (!map || !nodeId) return;
   selectNode(nodeId);
   startInlineEdit(nodeId, { selectAll: false });
-});
+}
 
-// Right-click context menu for scope lock on folder nodes
-canvas.addEventListener("contextmenu", (event: MouseEvent) => {
-  const target = event.target as Element | null;
-  const nodeId = target?.closest("[data-node-id]")?.getAttribute("data-node-id");
-  if (!nodeId || !map) {
-    return;
-  }
+function openScopeContextMenu(event: MouseEvent): void {
+  const nodeId = paintNodeId(event);
+  if (!nodeId || !map) return;
   const node = map.state.nodes[nodeId];
-  if (!node || !isFolderNode(node)) {
-    return;
-  }
+  if (!node || !isFolderNode(node)) return;
   event.preventDefault();
   showScopeLockContextMenu(event.clientX, event.clientY, nodeId);
+}
+
+function eventIsOnSvgCanvas(event: Event): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  return Boolean(target && (target === canvas || canvas.contains(target)));
+}
+
+canvas.addEventListener("dblclick", (event: MouseEvent) => {
+  openInlineEditAt(event);
+});
+board.addEventListener("dblclick", (event: MouseEvent) => {
+  if (eventIsOnSvgCanvas(event)) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
+  openInlineEditAt(event);
+});
+
+// Right-click context menu for scope lock on folder nodes.
+// The direct picture has no SVG node elements, so the id comes from the paint hit.
+canvas.addEventListener("contextmenu", (event: MouseEvent) => {
+  openScopeContextMenu(event);
+});
+board.addEventListener("contextmenu", (event: MouseEvent) => {
+  if (eventIsOnSvgCanvas(event)) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
+  openScopeContextMenu(event);
 });
 
 board.addEventListener("wheel", (event: WheelEvent) => {
@@ -17467,6 +17633,7 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
 });
 
 board.addEventListener("pointermove", (event: PointerEvent) => {
+  syncPaintHover(event);
   if (updatePenStroke(event)) {
     return;
   }
@@ -18465,9 +18632,6 @@ void initializeDocument().then(async () => {
     render();
   }
   fitDocument({ animate: false }) || applyZoom();
-  // Learn a missing commands route before the first edit. The visual tests reload
-  // on the first POST they see; a commands 404 would arrive before the fallback.
-  await detectCommandsRoute(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`);
 
   // Skip home screen — go straight to map root
   // To open home screen, user can press the toggle shortcut
@@ -18513,11 +18677,23 @@ function m3ePaintRead(): Record<string, unknown> | null {
   const textFills = new Map<string, string>();
   type PaintReadCommand = {
     kind: string; nodeId?: string; text?: string;
+    sourceNodeId?: string;
     style?: { opacity?: number; fill?: string };
     bounds: { x: number; y: number; width: number; height: number };
     sourceX?: number; sourceY?: number; sourceW?: number; sourceH?: number;
   };
+  const order: string[] = [];
+  const seenNodePaint = new Set<string>();
+  let sawLinks = false;
   for (const command of (snapshot.paintScene?.commands || []) as PaintReadCommand[]) {
+    if (!sawLinks && command.sourceNodeId && !command.nodeId) {
+      order.push("links");
+      sawLinks = true;
+    }
+    if (command.nodeId && !seenNodePaint.has(command.nodeId)) {
+      seenNodePaint.add(command.nodeId);
+      order.push(`node:${command.nodeId}`);
+    }
     if (command.kind === "text" && command.text && !textFills.has(command.text)) textFills.set(command.text, command.style?.fill || "");
     if (!command.nodeId) continue;
     const opacity = command.style?.opacity ?? 1;
@@ -18645,6 +18821,7 @@ function m3ePaintRead(): Record<string, unknown> | null {
       stroke: item.stroke || "", strokeWidth: item.strokeWidth ?? 0, fill: item.fill || "", opacity: item.opacity ?? 1,
     })),
     textFills: Object.fromEntries(textFills),
+    order,
     networkChrome: (() => {
       const chrome = orreryNetwork.chromeRead();
       return {
@@ -18674,6 +18851,10 @@ function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSce
 }
 onImageReady((imageKey) => {
   if (canvas.dataset.directPaint !== "1") return;
+  if (!webglProjection && !canvasTiles) {
+    scheduleRender();
+    return;
+  }
   webglProjection?.repaintImage(imageKey);
   canvasTiles?.invalidateImage(imageKey);
 });

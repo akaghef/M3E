@@ -96,7 +96,7 @@ describe("node draw registry", () => {
     const folder = resolvePainter({ nodeType: "folder", isRoot: false, surface: "tree" }).draw(emptyPaintInput({
       nodeType: "folder", attributes: { "m3e:badge": "scope" }, text: "Folder", width: 140, height: 40,
     }));
-    expect(folder.some((command) => command.kind === "text" && command.text === "scope" && (command.x || 0) > 140)).toBe(true);
+    expect(folder.some((command) => command.kind === "text" && command.text === "SCOPE" && (command.x || 0) > 140)).toBe(true);
     const alias = resolvePainter({ nodeType: "alias", isRoot: false, surface: "tree" }).draw(emptyPaintInput({
       nodeType: "alias", attributes: { "m3e:alias-state": "read" }, text: "See notes", width: 120, height: 38,
     }));

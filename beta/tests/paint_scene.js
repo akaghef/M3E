@@ -592,7 +592,11 @@ async function worldRows(page) {
 async function nodeWidth(page, id) {
   const scene = await read(page);
   if (scene?.direct) return nodeOf(scene, id)?.width ?? null;
-  const value = await page.locator(`.node-hit[data-node-id="${cssId(id)}"]`).first().getAttribute("width");
+  // Tree and Disperse publish no SVG hit. getAttribute would wait for an element that never
+  // arrives and hold a poll past the moment the paint scene becomes readable.
+  const locator = page.locator(`.node-hit[data-node-id="${cssId(id)}"]`).first();
+  if (await locator.count() === 0) return null;
+  const value = await locator.getAttribute("width");
   return value == null ? null : Number(value);
 }
 

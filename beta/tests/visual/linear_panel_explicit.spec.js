@@ -14,7 +14,17 @@ async function append(page, url, text) {
   const context = await call('m3e_context', { action: 'enter', target: `m3e://maps/${mapId}` });
   await call('m3e_create', { context_id: context.context_id, kind: 'node', text });
   await call('m3e_context', { action: 'leave', context_id: context.context_id });
-  await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+  const direct = await page.evaluate(() => window.m3ePaintRead?.()?.direct === true);
+  if (direct) {
+    await expect.poll(() => page.evaluate((wanted) => {
+      const scene = window.m3ePaintRead?.();
+      return (scene?.nodes || []).some((node) => node.label === wanted
+        || (node.labelLines || []).includes(wanted)
+        || (node.texts || []).includes(wanted));
+    }, text)).toBe(true);
+  } else {
+    await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+  }
 }
 async function regenerate(page) {
   const hideInspector = page.getByRole('button', { name: 'Hide inspector', exact: true });
