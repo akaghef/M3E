@@ -34,6 +34,37 @@
 - Source: 2026-12-19 akaghef「FO1　ずーーっと俺無駄って言ってるのに改善されないよなー。今潰すぞ(決定)」「nodeTypeを用意したのは、ノード単位で処理し、全体配置などはwebGLに任せるためだ」「色々意見に同意する」。2026-12-18 akaghef「`agent-icon`ノードとしてデータ構造および描画ロジックを追加する」「on/off　でいいよ」。
 - Promoted: [Render_Pipeline.md](../03_Spec/Render_Pipeline.md)、[Database_Spec.md](../03_Spec/Database_Spec.md) §10.6
 
+## 2026-12-18-003
+
+- Date: 2026-12-18
+- Topic: multi agent の仕組みと M3E の線引き：メッセージを読む機能は M3E 側に置く
+- Status: accepted（線引きの原則のみ。保存の有無と契約の置き場は Open）
+- Decision:
+  - 送受信のメッセージを Viewer で見る機能は M3E が持つ。M3E が読み取りの契約（返す項目と問い合わせの形）と表示を持ち、メッセージそのもの・配送・受領・端末間の運搬・AI agent の起こし方は Akaghef-System 側（agmsg のハブ）が持つ。Akaghef-System 側は M3E の契約に合わせた読み取りの口を実装する（port は M3E、adapter は Akaghef-System）。
+  - M3E のコードに agmsg の名前を出さない。契約は agmsg 以外の送り元（AI agent のセッション間のやり取り、Discord など）でも実装できる形にする。送り元につながらないときは「読めない」と表示し、空の履歴として見せない。
+  - Viewer から出す指示は map の状態として確定させ、Akaghef-System 側の中継がその確定を拾って届ける。
+  - （2026-12-19 追記）メッセージは観測として扱う。観測源は AI agent の会話の履歴（Claude・Codex の session の JSONL、agmsg の送信の記録）で、M3E はそれを外部の記録として観測する。読み取りの契約は観測の snapshot の形 `m3e.orrery.v1` であり、既に M3E のコード（`validateOrrerySnapshot`）が持っている。
+- 実物（2026-12-19 確認）: Akaghef-System の `tools/jsonl-observer` が Claude・Codex の JSONL と agmsg の送信の記録（agmsg の DB は読まない）を常時観測し、`m3e.orrery.v1` の snapshot を作っている。同じ場所の `m3e_sync.mjs` が、その結果を M3E の map「Agent nodes」へ、map の状態全体の POST で書き込んでいる。観測を正本に書く作りで、PJ08 の「観測は表示に重ね、保存しない」と逆になっている。
+- Open（agent の推奨を併記）:
+  - 観測した結果のうち、何を map に確定させ、何を見るたびに観測から読むか。推奨は、agent の node と relation edge（誰と誰、根拠となる記録の範囲への参照）だけを確定させ、メッセージの本文と稼働の状態は観測から読む。確定させる分は Command の経路で差分として書き、map 全体の POST はやめる。
+  - 契約の置き場は既存の `m3e.orrery.v1` を使い、足りない項目（メッセージの件名・本文の参照・受領の状態）を足す。
+  - 最初に一往復を通す実例。推奨は M3E 自身の開発タスク（担当の枠と Agent Pane が動いているため）。
+- Source: 2026-12-18 akaghef「線引が難しい。だってmsgデータを閲覧する機能をM3E側においておかないとビューワで見れない。」、2026-12-19 akaghef「今本当に議論する必要あるのここだけだな。あとは一方的に進む要件ばかりだ。」「QC1 他のsessionだと逆になる。観測源をagent chat履歴とすると外部ストレージをobserveする形でかける。」
+
+## 2026-12-18-002
+
+- Date: 2026-12-18
+- Topic: money node type と Σ（集計値）を Final に入れ、Swingby のチーム workspace で使う
+- Status: accepted
+- Decision:
+  - money を Final に実装し、Swingby として使えるようにする。実装は Grok（fast）に任せる。
+  - 描画は今回に限り、meeting-card と同じ SVG の `foreignObject` で出す。2026-12-18-001 への例外であり負債として扱う。2026-12-18-001 の Open（draw の出力、当たり判定、HTML を含む node）が決まったら WebGL に移す（2026-12-18 akaghef「OF1で、今回は例外として出して」）。
+  - 公開の範囲は dev-beta の全体（origin/main より先の 17 件を含む）。money だけを切り出さない（2026-12-18 akaghef「取り込む」。OG1 money だけ／OG2 dev-beta 全部 の問いへの答え）。
+  - 中身は branch `codex/money-node-mock` の試作に従う。money は拡張 `m3e:nodeType:money`（Database_Spec 10.9【提案】）、合計は Σ 値（9.1【提案】。正本に保存しない）。
+- Open（agent の推奨を併記）:
+  - 9 節・9.1 を【決定】にするか（あかげふの判断）。
+- Source: 2026-12-18 akaghef「finalでswingbyとして使えるように実装して。 grok fastで」
+
 ## 2026-12-18-001
 
 - Date: 2026-12-18（方針は 2026-08-26 に表明済み。記録が漏れていた）

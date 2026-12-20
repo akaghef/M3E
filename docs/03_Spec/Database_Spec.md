@@ -460,6 +460,87 @@ relationship は property から作る索引で、読み戻しには使わない
 | 活動 | node・scope | 確定が触るたびに、時間で減る累積に 1 を足す |
 | 体積 | scope | その面に載る node の数 |
 | 温度 | node・scope | 曖昧さ。式は未決 |
+| Σ 値 | node | 9.1 の Σ 定義に従い、範囲の node の欄を集める |
+
+### 9.1 Σ 値（集計値）【提案】
+
+表計算ソフトの SUM に当たる値である。表計算ソフトはセルの番地で範囲を指す。Σ 定義は、木と関係の構造で範囲を指す。（2026-12-18、money の試作から。試作は branch `codex/money-node-mock` と `beta/prototypes/money-mock/`。）
+
+用語:
+
+- 起点: Σ 定義が付いた node。
+- 範囲: 起点から parent edge と relation edge をたどって集める node の集合。
+- Σ 定義: 起点に付く宣言。どの範囲の、どの node の、どの欄を、どの関数で集めるかを書く。置き場は 10.8。
+- Σ 値: ある revision の正本に Σ 定義を当てはめて求めた値。
+
+規則:
+
+1. Σ 値は正本に入れない（9 節）。attribute にも書かない。
+2. Σ 値は、正本の構造と attribute だけから求める。他の Σ 値は読まない。したがって循環は起きない。
+3. Σ 値は、正本の revision だけで決まる。同じ revision からは、誰が求めても同じ値になる。server は確定のときに求めて持ち、MCP と Neo4j に出す。viewer は、手元の状態から同じ関数で求めてよい。
+4. 範囲は、起点の面に限る。起点の面とは、起点が scope の root ならその scope、そうでなければ起点への parent edge が載る scope である（3.5）。たどる parent edge は、その面に載るものだけである。relation edge の先は、その面に載る node だけを入れる。viewer は scope ごとに読み込むので、面を越えると、読む側によって値が変わるためである。
+5. alias は範囲に入れない。同じ実体を二度数えないためである。
+6. 欄の値が無い node は、0 として足さない。条件を満たした件数（`n`）とは別に、値の無かった件数（`missing`）を返す。読む側は、`missing` が 1 以上ならそれを見せる。値が無いことと 0 を区別する（3.3）。
+
+Σ 定義の欄:
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `name` | string | Σ 値の名前。`接頭辞:derived:名前`（14 節） |
+| `over` | `"children"`・`"descendants"`・`{relation, direction}` | 範囲のたどり方。`children` は parent edge を 1 段、`descendants` は何段でもたどる。`{relation: relationType, direction: "in" \| "out"}` は、その種類の relation edge を 1 段たどる |
+| `on` | 条件 | 任意。起点が満たすときだけ Σ 値を求める |
+| `where` | 条件 | 任意。範囲の node のうち、満たすものだけを集める |
+| `fn` | `"sum"`・`"count"`・`"min"`・`"max"` | 集め方 |
+| `field` | string か、string の配列 | `sum`・`min`・`max` で集める attribute の key。配列なら、前から順に見て、数として読める最初の値を使う |
+| `by` | string | 任意。この attribute の値ごとに分けて集める |
+| `nested` | `"stop"`・`"all"` | `descendants` のとき、`where` を満たした node の下も探すか。既定は `stop`。小計を二度足さないためである |
+
+- 条件は、attribute の key から値への対応である。すべての対応が成り立つとき、条件を満たす。
+  - 値は、文字列・数・真偽、それらの配列（どれかと等しければ成り立つ）、または `{"$this": key}`（起点のその key の値と等しい）である。
+  - key `$extension` は、その拡張を `extensions` に持つことを表す。値は `接頭辞:分類:名前` で、版は問わない。
+  - 欄が無いとき、その key が拡張の欄（10.3）なら定義の `default` と比べる。それ以外の key では成り立たない。
+  - openCypher に直すと `WHERE n.key = value AND ...` である。M3E 独自の問い合わせ言語は作らない（Command_Language 2.1）。
+- 数として読める値は、JSON の数と、数として読める文字列である。文字列を許すのは、MCP の attribute が文字列しか受けないあいだの移行措置である。
+
+Σ 値の形:
+
+```
+{value: number | {<by の値>: number}, n: int, missing: int}
+```
+
+- `n` は `where` を満たした node の数、`missing` はそのうち `field` に数が無かった node の数である。
+- `by` があるとき、`value` は、分けた値から数への対応になる。`by` の欄が無い node は、その key の `default` の組に入る。`default` も無ければ空文字の組に入る。
+- `by` の無い `sum` で数が一つも無いときの値は 0 である。`by` があるときは、数の無い組を省く。`min`・`max` で数が無いときは、`value`（`by` があるときはその組）を省く。
+
+計算し直すきっかけ:
+
+9 節は、きっかけを値の定義に書くとしている。Σ では、きっかけは定義の欄から決まるので、利用者は別に書かない。
+
+- 起点の下の木の変更（node の追加・削除・移動、scope の境界の変更）
+- `where`・`on`・`field`・`by` に出てくる key の値の変更
+- `extensions` の変更
+- `over` が relation edge のときは、その種類の relation edge の追加・削除・向きの変更
+
+Resource_Design.md との関係:
+
+- [Resource_Design.md](./Resource_Design.md) の `rollupMode`（`sum`・`max`・`none`）は、`fn` の `sum`・`max` と、Σ 定義を置かないことに当たる。上限の検査は、Σ 値と node の attribute の比較で表せる。
+- Resource_Design.md は record model より前の設計で、実装が無い。この節が【決定】になったら、Resource_Design.md をこの節への案内に置き換える。
+
+例: money の区分と集計（10.9）は、配下の明細の下限を、自分と同じ向きのものだけ、頻度ごとに足す。
+
+```json
+{"name": "m3e:derived:moneyMin", "over": "descendants",
+ "on": {"m3e:nodeType:money/kind": ["区分", "集計"]},
+ "where": {"$extension": "m3e:nodeType:money",
+           "m3e:nodeType:money/kind": "明細",
+           "m3e:nodeType:money/flow": {"$this": "m3e:nodeType:money/flow"}},
+ "fn": "sum",
+ "field": ["m3e:nodeType:money/min", "m3e:nodeType:money/max"],
+ "by": "m3e:nodeType:money/freq"}
+```
+
+結果の例は `{"value": {"一回": 980000}, "n": 24, "missing": 0}` である。
+
 
 ## 10. 拡張の仕組み【決定】（freeze v1、akaghef、2026-11-19）
 
@@ -568,6 +649,35 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 
 - 時刻の canonical な形は `time` である。cache と Neo4j は、計算のために epoch ミリ秒の整数も持つ。
 - `seq` と `rev` は int で、上限は 2^53−1 である。
+
+### 10.8 Σ 定義の置き場【提案】
+
+- 型が持つ: 拡張の定義（10.2）に `derived: [Σ 定義]` を足す。その拡張を持つ node すべてが起点になる。`on` で絞れる。
+- node が持つ: attribute `m3e:derivedDefs` に、Σ 定義の配列を置く。表計算ソフトで好きなセルに SUM を書くのに当たる。
+- 同じ名前の Σ 定義が両方にあるときは、node の方を使う。
+- 描画の宣言（10.6）に、読む Σ 値の名前の一覧 `derived` を足し、draw の入力に「宣言した Σ 値」を加える。draw は他の node を受け取らず、求め終わった値だけを受け取る。
+- MCP の読み出しは、node ごとに Σ 値を返せる。Σ 値への書き込みは受け付けない。
+
+### 10.9 `m3e:nodeType:money`【提案】
+
+お金の項目を、1 つの node に 1 件ずつ持つ。
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `kind` | enum: `区分`・`明細`・`集計`。required、default `明細` | 区分は分類の枠。明細は金額を持つ項目。集計は、配下の明細の合計を、言われた合計と比べる node |
+| `flow` | enum: `出金`・`入金`。required、default `出金` | お金の向き |
+| `min`、`max` | int | 金額の下限と上限（円）。片方だけなら、両端が同じ値とみなす |
+| `freq` | enum: `一回`・`月`・`年`。required、default `一回` | 頻度 |
+| `wallet` | enum: `部`・`法人`・`個人`・`外部` | 財布（誰のお金か） |
+| `status` | enum: `確定`・`見込み`・`試算`・`不明` | 金額の確からしさ |
+| `owner` | list<nodeRef> | 担当者。人の node を指す（`m3e:nodeType:task` の `assignee` と同じ形） |
+| `source` | string | 出典（会議と行） |
+| `stated` | int | 会議などで言われた合計（円）。集計で使う |
+
+- Σ 定義（10.8）は二つである。`m3e:derived:moneyMin`（9.1 の例）と、`field` の順を逆にした `m3e:derived:moneyMax`。件数と、金額が未定の件数は、Σ 値の `n` と `missing` で分かる。
+- 描画の宣言は、上の欄すべてと、Σ 値 `m3e:derived:moneyMin`・`m3e:derived:moneyMax` を読む。大きさは `kind` で決まる（`size: "attribute"`）。
+- 集計の描画は、自分の `freq` の組の Σ 値と `stated` を比べ、範囲の外なら差を出す。どちらも自分の入力なので、draw の範囲を出ない。
+- 明細の下に内訳の明細を足しても、`nested: "stop"` により、内訳は上の Σ に足されない。内訳で置き換えるときは、上の明細を集計に変え、元の金額を `stated` に移す。
 
 ## 11. 保存しないもの
 
@@ -912,6 +1022,9 @@ JA1 と JA2 の組み合わせが、操作の集まりになる。
 
 - 面の中を扱う順序付き index を置くか（12.5）。計測してから決める。
 - facet と 12.1 の「一つの側面」の語の組（12.6 の KB5）。Glossary の側で決める。
+- 9 節と 9.1（Σ 値）を採るか。あかげふの判断。
+- Σ の範囲が起点の面を越えることを許すか（9.1 規則 4）。今の規則では、部分木を scope にすると、その中身は上の node の Σ から外れる。許すなら、server だけが求める値にする。
+- Resource_Design.md を 9.1 への案内に置き換えるか。
 
 ## 14. 決めた値と規則
 
@@ -922,6 +1035,12 @@ JA1 と JA2 の組み合わせが、操作の集まりになる。
 - map の最終更新は、確定ごとに触れたレコード（`touched`）の `mapId` から、キャッシュとして求める。レコードには持たない。
 - 大きな取り込み（100 万 node）は、どの scope からもたどれない部分木として、複数の Command に分けて確定する。最後の Command が、その部分木の root を親へつなぐ。つなぐまでは、読み込みに現れない。
 - 位置（move と `ord`）は LWW（5.2 規則 9）、それ以外の欄は CAS（5.2 規則 3）で判定する。outbox から届いた、基準が古い move は LWW で受ける。ロックの判定（3 節）は、別に行う。
+- 9.1・10.8・10.9 で固定した決まり（節そのものは【提案】）:
+  - node に Σ 定義を置く attribute の key は `m3e:derivedDefs`。fixed 2026-12-18 Claude（規則 d。既存の決まりが無く、案の最初に挙げた名前）。
+  - Σ 値の名前は `接頭辞:derived:名前`。fixed 2026-12-18 Claude（規則 a。この節の「計算で求まる値の定義の名前」）。
+  - money の金額は円の整数（int）。万円の小数を避け、10.7 の int で厳密に比べるため。fixed 2026-12-18 Claude（規則 d）。
+  - money の enum の値は日本語の語。fixed 2026-12-18 Claude（規則 a。`meeting-card` の値が日本語の語である）。
+  - money の欄の key は `m3e:nodeType:money/<欄>`（10.3）。試作の初版は `m3e:money-<欄>` を使っていたが、10.3 に合わせて移した。
 
 ## Related
 

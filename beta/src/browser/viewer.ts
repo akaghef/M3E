@@ -16,6 +16,8 @@ import { displayScripts } from "./viewer-filter-scripts";
 import { ScriptPaint } from "./viewer-filter-script-paint";
 import { viewerFilter } from "./viewer-filter-controller";
 import { filterSceneInput, ViewerFilterScene } from "./viewer-filter-scene";
+import { BUILTIN_SIGMA_TYPES, MONEY_CARD_SIZE, isMoneyNode, moneyCardContent, moneyKindOf } from "../shared/money_card";
+import { SigmaContext, evaluateDerived, type SigmaTypeDef } from "../shared/derived_values";
 import { ConcretenessView, hasConcretenessData, concretenessSubtree, reconnectConcretenessCopies } from "../shared/concreteness_axis";
 import {
   captureClipboard,
@@ -278,9 +280,31 @@ interface TabularNodeComponent {
   source: "canonical" | "legacy";
 }
 
-type NodeComponent = TabularNodeComponent | { version: 1; kind: "meeting-card" };
+type NodeComponent = TabularNodeComponent | { version: 1; kind: "meeting-card" } | { version: 1; kind: "money" };
 const meetingCardSpec = { version: 1, kind: "meeting-card" } as const;
 const meetingCardSize = { w: 356, h: 200 };
+const moneyCardSpec = { version: 1, kind: "money" } as const;
+
+/** Σ context for a state: the workspace extensionDefs, then the built-in ones (Database_Spec 9.1, 10.8). */
+const sigmaContexts = new WeakMap<object, { defs: unknown; ctx: SigmaContext }>();
+function sigmaContextFor(state: AppState): SigmaContext {
+  const cached = sigmaContexts.get(state);
+  if (cached && cached.defs === state.extensionDefs) return cached.ctx;
+  const workspace = (state.extensionDefs ?? []) as unknown as SigmaTypeDef[];
+  const known = new Set(workspace.map((def) => `${def.name}@${def.version}`));
+  const ctx = new SigmaContext([...workspace, ...BUILTIN_SIGMA_TYPES.filter((def) => !known.has(`${def.name}@${def.version}`))]);
+  sigmaContexts.set(state, { defs: state.extensionDefs, ctx });
+  return ctx;
+}
+
+/** Fixed card size of a node whose type draws a card (meeting-card, money); undefined otherwise. */
+function nodeCardSize(node: TreeNode | undefined): { w: number; h: number } | undefined {
+  if (!node) return undefined;
+  const kind = parseNodeComponent(node)?.kind;
+  if (kind === "meeting-card") return meetingCardSize;
+  if (kind === "money") return MONEY_CARD_SIZE[moneyKindOf(node.attributes || {})];
+  return undefined;
+}
 const meetingCardButton = document.getElementById("component-meeting-card") as HTMLButtonElement | null;
 
 const DEFAULT_TABULAR_PROPS: TabularComponentProps = {
@@ -331,6 +355,7 @@ function parseNodeComponent(node: TreeNode): NodeComponent | null {
   }
 
   if (node.nodeType === "meeting-card") return meetingCardSpec;
+  if (isMoneyNode(node) && !isAliasNode(node)) return moneyCardSpec;
   if ((attrs[LEGACY_VIEW_TYPE_ATTR] || "").trim() === "table") {
     return {
       version: 1,
@@ -1247,7 +1272,7 @@ function syncNodeComponentUi(): void {
   if (componentTabularToggleBtn) {
     componentTabularToggleBtn.classList.toggle("is-active", isTabular);
     componentTabularToggleBtn.setAttribute("aria-pressed", isTabular ? "true" : "false");
-    componentTabularToggleBtn.disabled = !selected || isAliasNode(selected) || selected.nodeType === "meeting-card";
+    componentTabularToggleBtn.disabled = !selected || isAliasNode(selected) || selected.nodeType === "meeting-card" || isMoneyNode(selected);
   }
 }
 
@@ -7919,7 +7944,8 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
   const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"), { latex: latexMeasure });
   if (own) return { w: own.w, h: own.h, fontSize: measureFont };
   const agent = readAgentNode(node);
-  if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
+  const cardSize = nodeCardSize(node);
+  if (cardSize) return cardSize;
   if (agent) return agentNodeMetric(agent);
   const isRoot = nodeId === displayRootId;
   if (!isLatexNode(node) && (config.mode === "tree" || explicitNodeLabelWidth(node) !== null)) {
@@ -8085,7 +8111,7 @@ function buildLayout(state: AppState): LayoutResult {
       const measureInput = directMeasureInput(state.nodes[id]!, fontSize, "scatter");
       const own = ownNodeMeasure(measureInput, { latex: true });
       const localConnection = connectionOf(measureInput);
-      const cardSize = own || (parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent));
+      const cardSize = own ?? nodeCardSize(state.nodes[id]) ?? (agent && agentNodeMetric(agent));
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
       return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize, localConnection }];
     }));
@@ -8141,9 +8167,10 @@ function buildLayout(state: AppState): LayoutResult {
       const nodeStyles = effectiveNodeStyleAttrs(node);
       const label = diagramLabel(node, nodeStyles);
       const previewLayout = buildFlowPreviewLayout(node);
-      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, previewLayout?.totalWidth, previewLayout?.totalHeight]);
+      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node)?.h, previewLayout?.totalWidth, previewLayout?.totalHeight]);
       boxSizes[nodeId] = layoutMetricCache.get(nodeId, metricKey, () => {
-        if (parseNodeComponent(node)?.kind === "meeting-card") return meetingCardSize;
+        const cardSize = nodeCardSize(node);
+        if (cardSize) return cardSize;
         const baseMetric = isLatexNode(node) ? measureLatex(node.text) : measureNodeLabel(label, VIEWER_TUNING.typography.nodeFont);
         return previewLayout ? {
           w: Math.max(baseMetric.w + 28, previewLayout.totalWidth),
@@ -9161,7 +9188,8 @@ function renderScene(incremental: boolean): void {
     const fontSize = p.fontSize ?? (treatAsRoot ? VIEWER_TUNING.typography.rootFont : VIEWER_TUNING.typography.nodeFont);
     const agent = readAgentNode(node);
     const attrs = node.attributes || {};
-    const content: NodeDrawInput["content"] = parseNodeComponent(node)?.kind === "meeting-card" ? {
+    const componentKind = parseNodeComponent(node)?.kind;
+    const content: NodeDrawInput["content"] = componentKind === "money" ? moneyCardContent(attrs, evaluateDerived(state, sigmaContextFor(state), node.id)) : componentKind === "meeting-card" ? {
       kind: "meeting-card", category: attrs["m3e:meeting-kind"] || "", status: attrs["m3e:meeting-status"] || "",
       area: attrs["m3e:meeting-area"] || "", priority: attrs["m3e:meeting-priority"] || "",
       summary: attrs["m3e:meeting-summary"] || node.details || "",

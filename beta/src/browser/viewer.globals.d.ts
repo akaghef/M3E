@@ -44,7 +44,7 @@ interface TreeNode {
   isBroken?: boolean;
   /** 0 to 100 as a percentage; absent or -1 when unset (Database_Spec 3.2). */
   certainty?: number;
-  /** Extension names on this node: `name@version`. Omitted when empty. */
+  /** Extensions on this node: `name@version` in string order (Database_Spec 10.4). */
   extensions?: string[];
 }
 
@@ -135,6 +135,8 @@ interface AppState {
   linearNotesByScope?: Record<string, string>;
   linearTextFontScale?: number;
   linearPanelWidth?: number;
+  /** Workspace extensionDef records (Database_Spec 10.2). */
+  extensionDefs?: Array<Record<string, unknown>>;
 }
 
 interface SavedMap {

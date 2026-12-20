@@ -2,12 +2,54 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {join, resolve} from 'node:path';
+import {join, resolve, matchesGlob} from 'node:path';
 import {spawnSync} from 'node:child_process';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 // Checks that run the agent icon gate (directly, or through the Vite build).
 const ICON_PYTHON_CHECKS = new Set(['build', 'agent-icon-tests', 'agent-icons']);
 const DOCUMENT_CHECKS = ['personal-path', 'windows-filenames', 'persistent-rule', 'delivery-policy', 'docs-index'];
+const DOCS_INDEX = ['.', 'node scripts/ops/check-docs-index.mjs --check'];
+const BETA_CHECKS = new Set(['typecheck', 'lint-deps', 'lint-copy', 'build', 'semantic-source', 'test']);
+
+// Area selection (scripts/ops/ci-areas.json). A changed file joins every area whose paths match it.
+// One file outside every area, or an area asking for every test, keeps the push on the full preflight.
+function selectChecks(changed, areas, checkNames) {
+  const picked = new Set(areas.always || []);
+  const unmatched = [];
+  let tests = new Set(), allTests = false;
+  for (const file of changed) {
+    const hits = areas.areas.filter(area => area.paths.some(glob => matchesGlob(file, glob)));
+    if (!hits.length) { unmatched.push(file); continue; }
+    for (const area of hits) {
+      for (const name of area.checks) picked.add(name);
+      if (area.tests === 'all') allTests = true;
+      else if (area.tests === 'changed') { if (/^beta\/tests\/unit\/.+\.test\.[jt]s$/.test(file)) tests.add(file.slice('beta/'.length)); }
+      else if (area.tests === 'referencing') tests.add('ref:' + file.split('/').pop().replace(/\.[^.]+$/, ''));
+      else for (const glob of area.tests || []) tests.add(glob);
+    }
+  }
+  if (unmatched.length) return {full: true, unmatched, checks: checkNames, tests: 'all'};
+  const order = [...checkNames, 'docs-index'];
+  return {full: false, unmatched, checks: order.filter(name => picked.has(name)), tests: allTests ? 'all' : [...tests]};
+}
+
+function unitTestFiles(betaDir, patterns) {
+  const dir = join(betaDir, 'tests/unit');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => /\.test\.[jt]s$/.test(name)).map(name => 'tests/unit/' + name) : [];
+  const names = patterns.filter(glob => glob.startsWith('ref:')).map(glob => glob.slice(4));
+  const globs = patterns.filter(glob => !glob.startsWith('ref:'));
+  const names_in = file => names.length && names.some(name => fs.readFileSync(join(betaDir, file), 'utf8').includes(name));
+  return files.filter(file => globs.some(glob => file === glob || matchesGlob(file, glob)) || names_in(file)).sort();
+}
+
+function changedFiles(base, sha) {
+  if (!base || /^0+$/.test(base)) return null;
+  if (command('git', ['merge-base', '--is-ancestor', base, sha], {cwd: root}).status !== 0) return null;
+  const diff = command('git', ['diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', base, sha, '--'], {cwd: root});
+  if (diff.status !== 0) return null;
+  return diff.stdout.split('\0').filter(Boolean);
+}
+
 const args = process.argv.slice(2);
 // Git hooks export repository selectors; cwd alone cannot isolate child Git calls.
 // The record store tests run against a disposable Neo4j, never the instance with real data (port 7687).
@@ -87,8 +129,16 @@ function commitPreflight(revision, base) {
   const resolved = command('git', ['rev-parse', '--verify', `${revision}^{commit}`], {cwd: root});
   if (resolved.status !== 0) reportCommandFailure('Resolve commit', resolved);
   const sha = resolved.stdout.trim();
-  const docsOnly = isDocumentationUpdate(base, sha);
-  const sourceModules = docsOnly ? null : productDependencies(sha);
+  const areasText = command('git', ['show', `${sha}:scripts/ops/ci-areas.json`], {cwd: root});
+  const changed = areasText.status === 0 ? changedFiles(base, sha) : null;
+  let selection = null;
+  if (changed) {
+    const checkNames = Object.keys(JSON.parse(command('git', ['show', `${sha}:scripts/ops/ci-checks.json`], {cwd: root}).stdout));
+    selection = selectChecks(changed, JSON.parse(areasText.stdout), checkNames);
+  }
+  const docsOnly = !selection && isDocumentationUpdate(base, sha);
+  const needsBeta = selection ? selection.checks.some(name => BETA_CHECKS.has(name)) : !docsOnly;
+  const sourceModules = needsBeta ? productDependencies(sha) : null;
 
   const temporaryRoot = fs.mkdtempSync(join(os.tmpdir(), 'm3e-preflight-'));
   const worktree = join(temporaryRoot, 'worktree');
@@ -110,7 +160,14 @@ function commitPreflight(revision, base) {
         fs.cpSync(sourceModules, modulesTarget, {recursive: true, dereference: true});
       }
     }
-    const options = docsOnly ? ['--docs'] : [];
+    let options = docsOnly ? ['--docs'] : [];
+    if (selection && !selection.full) {
+      const listFile = join(temporaryRoot, 'changed-files');
+      fs.writeFileSync(listFile, changed.join('\0'));
+      options = ['--changed', listFile];
+    } else if (selection) {
+      console.log('[preflight] full run: changed files outside every area: ' + selection.unmatched.slice(0, 5).join(', ') + (selection.unmatched.length > 5 ? ` (+${selection.unmatched.length - 5})` : ''));
+    }
     result = command(process.execPath, [join(worktree, 'scripts/ops/preflight.mjs'), ...options], {cwd: worktree, stdio: 'inherit'});
   } catch (error) {
     cleanupError = error;
@@ -150,11 +207,25 @@ if (commitMode) {
 } else {
   const checks = JSON.parse(fs.readFileSync(new URL('ci-checks.json', import.meta.url)));
   const docsMode = args.length === 1 && args[0] === '--docs';
-  if (docsMode) checks['docs-index'] = ['.', 'node scripts/ops/check-docs-index.mjs --check'];
-  if (args.length && !docsMode && (args.length !== 2 || args[0] !== '--check' || !checks[args[1]])) {
-    console.error('Usage: preflight.sh [--docs | --check <name>]'); process.exitCode = 1;
+  const changedMode = args.length === 2 && args[0] === '--changed';
+  if (docsMode || changedMode) checks['docs-index'] = DOCS_INDEX;
+  let areaSelection = null;
+  if (changedMode) {
+    const areas = JSON.parse(fs.readFileSync(new URL('ci-areas.json', import.meta.url)));
+    const changed = fs.readFileSync(args[1], 'utf8').split('\0').filter(Boolean);
+    areaSelection = selectChecks(changed, areas, Object.keys(checks).filter(name => name !== 'docs-index'));
+    if (Array.isArray(areaSelection.tests)) {
+      const files = unitTestFiles(resolve(root, 'beta'), areaSelection.tests);
+      if (files.length) checks.test = ['beta', 'npm run build:test && npx vitest run ' + files.map(file => `'${file}'`).join(' ')];
+      else areaSelection.checks = areaSelection.checks.filter(name => name !== 'test');
+      console.log(`[preflight] unit tests by area: ${files.length} files`);
+    }
+    console.log('[preflight] checks by area: ' + areaSelection.checks.join(', '));
+  }
+  if (args.length && !docsMode && !changedMode && (args.length !== 2 || args[0] !== '--check' || !checks[args[1]])) {
+    console.error('Usage: preflight.sh [--docs | --changed <NUL-separated file list> | --check <name>]'); process.exitCode = 1;
   } else {
-    const selected = docsMode ? DOCUMENT_CHECKS : args.length ? [args[1]] : Object.keys(checks);
+    const selected = docsMode ? DOCUMENT_CHECKS : changedMode ? areaSelection.checks : args.length ? [args[1]] : Object.keys(checks);
     let iconPythonError = '';
     // Same Python choice as the Beta build: M3E_AGENT_ICON_PYTHON, else the first python3 on PATH that imports PIL.
     if (process.platform !== 'win32' && selected.some(name => ICON_PYTHON_CHECKS.has(name))) {
