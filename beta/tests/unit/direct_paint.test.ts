@@ -119,8 +119,11 @@ describe("direct scene builder", () => {
     expect(built.svgSceneBuilt).toBe(false);
     expect(built.sceneElementCount).toBe(0);
     expect(commands.some((command) => command.path === "M 10 10 L 80 40")).toBe(true);
-    expect(commands.some((command) => command.text === "to")).toBe(true);
-    expect(commands.some((command) => command.style.stroke === "#6f39ff")).toBe(true);
+    const edgeLabel = commands.find((command) => command.text === "to");
+    expect(edgeLabel?.font).toContain("600");
+    expect(edgeLabel?.font).toContain("11px");
+    expect(edgeLabel?.x).toBeLessThan(40);
+    expect(commands.some((command) => command.style.stroke === "#7a35ff" && command.style.fill === "#efe7ff")).toBe(true);
     expect(commands.some((command) => command.text === "3")).toBe(true);
     expect(commands.some((command) => command.text === "read")).toBe(true);
     expect(commands.some((command) => command.text === "lock")).toBe(true);
@@ -169,7 +172,7 @@ describe("direct scene builder", () => {
     scene.nodes[0]!.selected = true;
     const paint = nodePaintCommands(scene.nodes[0]!);
     expect(paint.every((command) => command.nodeId === "a")).toBe(true);
-    expect(paint.some((command) => command.style.stroke === "#6f39ff")).toBe(true);
+    expect(paint.some((command) => command.style.stroke === "#7a35ff" && command.style.fill === "#efe7ff")).toBe(true);
     expect(labelWidth("ab", 10)).toBe(10);
     const sample = textCommand("ab", 3, 4, 10, paintStyle({ fill: "#000" }));
     expect(placeCommands([sample], 5, 6)[0]?.x).toBe(3);
@@ -216,6 +219,7 @@ describe("agent-icon", () => {
       extensions: [`${AGENT_ICON_EXTENSION_NAME}@1`],
       attributes: { [AGENT_ICON_AVATAR_KEY]: "https://example.com/a.png" },
     });
+    expect(painter.connection?.(input)).toEqual({ kind: "circle", cx: 24, cy: 24, r: 24 });
     const size = painter.measure(input);
     expect(size.w).toBeGreaterThan(48);
     expect(size.h).toBeGreaterThanOrEqual(48);

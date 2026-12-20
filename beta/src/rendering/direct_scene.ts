@@ -1,6 +1,6 @@
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
-import { arrowHeadPath, boundsOfPoints, fontCss, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands } from "./paint_factory";
+import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands } from "./paint_factory";
 import { resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { requestImage } from "./image_bitmaps";
@@ -67,22 +67,29 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] 
   if (direction === "forward" || direction === "both") heads.push("end");
   if (direction === "backward" || direction === "both") heads.push("start");
   for (const end of heads) {
-    if (scatterLink) {
-      const marker = scatterMarker(points, end, color, width, scatterLink);
-      if (marker) commands.push(marker);
-      continue;
-    }
-    const head = arrowHeadPath(points, end);
-    if (!head) continue;
-    const headPoints = samplePath(head) || [];
-    commands.push(pathCommand(head, paintStyle({ fill: color, stroke: "none" }), headPoints.length ? boundsOfPoints(headPoints, 1) : bounds, {
-      sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
-    }));
+    if (edge.kind !== "graph-link") continue;
+    const marker = scatterMarker(points, end, color, width, scatterLink);
+    if (marker) commands.push(marker);
   }
   if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
-    const fontSize = 12;
-    commands.push(textCommand(edge.label, edge.labelX, edge.labelY, fontSize, paintStyle({ fill: "#555555" }), {
-      font: fontCss(fontSize, 700),
+    const graphLink = edge.kind === "graph-link";
+    const fontSize = graphLink ? 12 : 11;
+    const weight = graphLink ? 700 : 600;
+    const fill = graphLink ? "#555555" : "#666666";
+    const textWidth = labelWidth(edge.label, fontSize);
+    const textX = edge.labelX - textWidth / 2;
+    if (graphLink && surface === "tree") {
+      const pillW = Math.max(48, edge.label.length * 7 + 18);
+      const pillX = edge.labelX - pillW / 2;
+      const pillY = edge.labelY - 14;
+      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
+        fill: "rgba(255,255,255,0.9)", stroke: "rgba(122,53,255,0.22)", width: 1.2,
+      }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
+        sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
+      }));
+    }
+    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill }), {
+      font: fontCss(fontSize, weight),
       sourceNodeId: edge.sourceNodeId,
       targetNodeId: edge.targetNodeId,
       editorBody: false,
@@ -93,7 +100,7 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface): PaintCommand[] 
 }
 
 /** Disperse moves arrowheads by marker id. A world-space triangle would reject the position frame. */
-function scatterMarker(points: { x: number; y: number }[], end: "start" | "end", color: string, width: number, scatterLinkId: string): PaintCommand | null {
+function scatterMarker(points: { x: number; y: number }[], end: "start" | "end", color: string, width: number, scatterLinkId?: string): PaintCommand | null {
   if (points.length < 2) return null;
   const tip = end === "end" ? points[points.length - 1]! : points[0]!;
   const prev = end === "end" ? points[points.length - 2]! : points[1]!;
@@ -114,7 +121,7 @@ function scatterMarker(points: { x: number; y: number }[], end: "start" | "end",
     style: paintStyle({ fill: color, stroke: "none" }),
     bounds: pose.bounds,
     matrix: pose.matrix,
-    scatterLinkId,
+    ...(scatterLinkId ? { scatterLinkId } : {}),
     marker: spec,
     editorBody: false,
   };

@@ -83,6 +83,8 @@ export interface LayoutNodePosition extends LayoutNodeMetric {
   branchSide?: LayoutBranchSide;
   branchPortSide?: LayoutBranchPortSide;
   scatterCollapsedGroup?: boolean;
+  /** World-space circle an edge meets. Absent for the shared disc of radius max(18, w/2). */
+  connection?: { cx: number; cy: number; r: number };
 }
 
 export type DisperseEdgeStyle = Exclude<EdgeRouteStyle, "orthogonal">;

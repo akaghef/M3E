@@ -23,6 +23,19 @@ beforeEach(()=>{
  adapter.begin(layout,'map:root');adapter.parent('root','a');adapter.graph('same',state.links!.one!,'a','b');adapter.finish();
 });
 describe('renderer registration bridge',()=>{
+ it('direct tree records a parent-child line from layout, and disperse does not invent one',()=>{
+  canvas.dataset.directPaint='1';canvas.dataset.directSurface='tree';
+  adapter.begin(layout,'direct-tree');adapter.finish();
+  view.selectedNodeId='a';adapter.node('a');
+  expect(send('ArrowUp',{altKey:true}).consumed).toBe(true);
+  expect(inspect().selection).toMatchObject({kind:'parent-child',parentNodeId:'root',childNodeId:'a'});
+  canvas.dataset.directSurface='scatter';
+  adapter.begin(layout,'direct-scatter');adapter.finish();
+  view.selectedNodeId='a';adapter.node('a');
+  expect(send('ArrowUp',{altKey:true}).consumed).toBe(true);
+  expect(inspect().selection).toEqual({kind:'node',nodeId:'a'});
+  delete canvas.dataset.directPaint;delete canvas.dataset.directSurface;
+ });
  it('label completion keeps its original GraphLink after node selection changes, and no-op adds no history',()=>{
   adapter.click('one');send('F2');
   const session=editor.mock.calls[0][0];

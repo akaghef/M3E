@@ -104,7 +104,9 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
-import { emptyPaintInput, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
+import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
+import { hitTestDirect } from "../rendering/scene_hit";
 import { DEFAULT_THEME, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageReady } from "../rendering/image_bitmaps";
 import type { CollapseHit } from "../rendering/common_scene_paint";
@@ -183,6 +185,8 @@ const primaryModifier = (event: Pick<KeyboardEvent, "ctrlKey" | "metaKey">): boo
 document.querySelector<HTMLElement>(".app")?.style.setProperty("overflow", "clip");
 const canvas = document.getElementById("canvas") as unknown as SVGSVGElement;
 const webglCanvas = document.getElementById("webgl-canvas") as HTMLCanvasElement | null;
+const paintCanvas = document.getElementById("paint-canvas") as HTMLCanvasElement | null;
+let canvasTiles: CanvasSceneTiles | null = null;
 const linearPanelEl = document.querySelector(".linear-panel") as HTMLElement | null;
 const linearMenuEl = document.getElementById("linear-menu") as HTMLElement | null;
 const linearMenuToggleBtn = document.getElementById("linear-menu-toggle") as HTMLButtonElement | null;
@@ -4598,7 +4602,10 @@ function refreshBoardViewportRect(): void {
 
 refreshBoardViewportRect();
 window.addEventListener("resize", refreshBoardViewportRect);
-window.addEventListener("resize", () => webglProjection?.resize());
+window.addEventListener("resize", () => {
+  webglProjection?.resize();
+  if (paintCanvas && !paintCanvas.hidden) canvasTiles?.resize();
+});
 
 function refreshLinearPanelCanvasLayout(): boolean {
   if (!map || !lastLayout || visibleOrder.length === 0) {
@@ -5091,6 +5098,52 @@ function updateWebGLNodeDragPreview(event: PointerEvent): void {
 
 }
 
+function ensureCanvasTiles(): CanvasSceneTiles | null {
+  if (!paintCanvas) return null;
+  if (!canvasTiles) canvasTiles = new CanvasSceneTiles(paintCanvas);
+  return canvasTiles;
+}
+
+function hideCanvasPaint(): void {
+  if (paintCanvas) paintCanvas.hidden = true;
+}
+
+function showCanvasPaint(): void {
+  const scene = directSnapshot?.paintScene;
+  const tiles = ensureCanvasTiles();
+  if (!paintCanvas || !scene || !tiles) return;
+  paintCanvas.hidden = false;
+  tiles.resize();
+  tiles.setScene(scene);
+  tiles.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
+}
+
+function refreshCanvasCamera(): void {
+  if (!paintCanvas || paintCanvas.hidden || canvas.dataset.directPaint !== "1") return;
+  canvasTiles?.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
+}
+
+function directClientToWorld(clientX: number, clientY: number): { x: number; y: number } | null {
+  const rect = board.getBoundingClientRect();
+  return {
+    x: (clientX - rect.left - board.clientLeft - viewState.cameraX) / viewState.zoom,
+    y: (clientY - rect.top - board.clientTop - viewState.cameraY) / viewState.zoom,
+  };
+}
+
+function directPointerHit(event: PointerEvent, target: Element | null): { nodeId?: string; linkId?: string; collapseId?: string } | null {
+  if (canvas.dataset.directPaint !== "1" || !directRequest || event.button !== 0) return null;
+  if (target?.getAttribute("data-node-id") || target?.getAttribute("data-link-id") || target?.getAttribute("data-collapse-node-id")
+    || target?.getAttribute("data-link-port-handle") || target?.getAttribute("data-link-port-choice")) return null;
+  const world = directClientToWorld(event.clientX, event.clientY);
+  if (!world) return null;
+  const hit = hitTestDirect(directRequest.nodes, directRequest.edges, directCollapseHits, world, 8 / Math.max(0.1, viewState.zoom));
+  if (!hit) return null;
+  if (hit.kind === "collapse") return { collapseId: hit.nodeId };
+  if (hit.kind === "node") return { nodeId: hit.nodeId };
+  return { linkId: hit.edgeId };
+}
+
 function activateWebGLProjection(): void {
   if (!webglCanvas || !webglSurfaceSupported()) return;
   const metricStartedAt = performance.now();
@@ -5112,8 +5165,9 @@ function activateWebGLProjection(): void {
           webglCanvas.hidden = true;
           canvas.removeAttribute("hidden");
           applyCanvasViewportTransform();
+          showCanvasPaint();
           syncInlineEditorPosition();
-          setStatus(`WebGL unavailable: ${reason} SVG fallback is active.`, true);
+          setStatus(`WebGL unavailable: ${reason} Canvas fallback is active.`, true);
         },
         onRestored: () => {
           // Context loss temporarily displays the canonical SVG. The projection
@@ -5124,6 +5178,7 @@ function activateWebGLProjection(): void {
           if (!WEBGL_RENDERER_REQUESTED || !renderableSurface) return;
           webglRendererActive = true;
           webglCanvas.hidden = false;
+          hideCanvasPaint();
           canvas.setAttribute("hidden", "");
           syncLinearPanelPosition();
           webglProjection?.resize();
@@ -5147,6 +5202,7 @@ function activateWebGLProjection(): void {
     } catch (error) {
       webglFallbackReason = error instanceof Error ? error.message : String(error);
       deactivateWebGLProjection();
+      if (canvas.dataset.directPaint === "1") showCanvasPaint();
       applyZoom();
       setStatus(`WebGL appearance unavailable: ${webglFallbackReason}`, true);
       return;
@@ -5157,6 +5213,7 @@ function activateWebGLProjection(): void {
     }
     webglRendererActive = true;
     canvas.setAttribute("hidden", "");
+    hideCanvasPaint();
     webglCanvas.dataset.renderer = "retained-vector-tiles";
     webglCanvas.dataset.zoom = String(viewState.zoom);
     syncLinearPanelPosition();
@@ -5277,6 +5334,7 @@ function applyZoom(options: ViewportApplyOptions = {}): void {
     }
     // Continuous pan/zoom only writes affine transforms; layout-dependent sync trails the gesture.
     applyCanvasViewportTransform();
+    refreshCanvasCamera();
     if (options.syncDependents === false) {
       applyLinearPanelViewportTransform();
       return;
@@ -5676,7 +5734,15 @@ function syncNodeResizeHandle(): void {
   // rather than an independently reconstructed hit/viewport rectangle.
   const input = nodeDrawInputs.get(id);
   const selected = nodeSelectionView(id);
-  const p = input && (input.content.kind === "agent" ? renderNodeSvg(input).bounds : nodeSelectionFrameRect(input));
+  const place = lastLayout?.pos[id];
+  const directFrame = !input && place && canvas.dataset.directPaint === "1"
+    ? nodeSelectionFrameRect({
+      node: { isRoot: id === map?.state.rootId && viewState.surfaceViewMode === "tree" },
+      position: place,
+      surface: { structuredMode: viewState.surfaceViewMode === "tree" ? "Tree" : "Disperse", rootless: viewState.surfaceViewMode !== "tree" },
+    } as Parameters<typeof nodeSelectionFrameRect>[0])
+    : null;
+  const p = input ? (input.content.kind === "agent" ? renderNodeSvg(input).bounds : nodeSelectionFrameRect(input)) : directFrame;
   nodeResizeHandle.dataset.nodeId = id;
   nodeResizeHandle.hidden = !node || !p || !selected.selected || !selected.primarySelected || isLatexNode(node) || currentSurfaceIsScatterMode() || currentSurfaceIsFlowMode() || isReadOnlyLink() || Boolean(inlineEditor) || annotationTool !== "select";
   const rect = p && {
@@ -7854,10 +7920,12 @@ function buildLayout(state: AppState): LayoutResult {
       const radius = scatterRadiusFor(id, depthOf[id], ids.length), fontSize = scatterFontSizeFor(radius);
       const agent = readAgentNode(state.nodes[id]);
       const label = scatterDisplayLabel(state.nodes[id]);
-      const own = ownNodeMeasure(directMeasureInput(state.nodes[id]!, fontSize, "scatter"));
+      const measureInput = directMeasureInput(state.nodes[id]!, fontSize, "scatter");
+      const own = ownNodeMeasure(measureInput);
+      const localConnection = connectionOf(measureInput);
       const cardSize = own || (parseNodeComponent(state.nodes[id])?.kind === "meeting-card" ? meetingCardSize : agent && agentNodeMetric(agent));
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
-      return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize }];
+      return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize, localConnection }];
     }));
     const nodes = ids.map(id => {
       const m = metrics.get(id)!, saved = surface?.nodeViews?.[id], seed = seeds[id];
@@ -7881,8 +7949,15 @@ function buildLayout(state: AppState): LayoutResult {
     const pos: LayoutResult["pos"] = {};
     for (const n of snapshot.nodes) {
       const m = metrics.get(n.id)!;
-      pos[n.id] = { x: n.x - n.w / 2, y: n.y, w: m.cardSize ? m.w : m.radius * 2, h: m.cardSize ? m.h : m.radius * 2,
-        depth: depthOf[n.id], fontSize: m.fontSize, scatterCollapsedGroup: n.collapsed };
+      const visualLeft = n.x - n.w / 2;
+      const visualH = m.cardSize ? m.h : m.radius * 2;
+      const visualTop = n.y - visualH / 2;
+      pos[n.id] = { x: visualLeft, y: n.y, w: m.cardSize ? m.w : m.radius * 2, h: visualH,
+        depth: depthOf[n.id], fontSize: m.fontSize, scatterCollapsedGroup: n.collapsed,
+        ...(m.localConnection ? { connection: {
+          cx: visualLeft + m.localConnection.cx, cy: visualTop + m.localConnection.cy, r: m.localConnection.r,
+        } } : {}),
+      };
     }
     visibleNodeIds.clear(); snapshot.nodes.forEach(n => visibleNodeIds.add(n.id));
     const result: LayoutResult = { pos, order: snapshot.nodes.map(n => n.id), groups: snapshot.groups.map(g => ({ ...g, memberIds: g.members })),
@@ -8160,15 +8235,18 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   const scatter = currentSurfaceIsScatterMode();
   if (viewState.surfaceViewMode !== "tree" && !scatter) {
     canvas.dataset.directPaint = "0";
+    delete canvas.dataset.directSurface;
     canvas.dataset.svgSceneBuilt = "1";
     directSnapshot = null;
     directRequest = null;
     directCollapseHits = [];
+    hideCanvasPaint();
     return false;
   }
   syncThinkingModeUi();
   setLabelMeasurer((text, size) => drawnTextWidth(text, size, 450));
   canvas.dataset.directPaint = "1";
+  canvas.dataset.directSurface = scatter ? "scatter" : "tree";
   canvas.dataset.svgSceneBuilt = "0";
   displayScripts.enter(WORKSPACE_ID, LOCAL_MAP_ID);
   scriptPaint.reset(state, appliedRules);
@@ -8256,8 +8334,14 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   board.dataset.renderRevision = String(renderRevision);
   board.dataset.editWork = JSON.stringify({ incremental: false, measured: layoutMetricCache.computed,
     layouts: activeLayoutCache.result.computed, branches: treeSpanCache.computed, nodes: request.nodes.length, edges: request.edges.length, fragments: 0 });
-  if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
-  else { deactivateWebGLProjection(); applyZoom(); }
+  if (webglSurfaceSupported()) {
+    hideCanvasPaint();
+    scheduleWebGLProjectionActivation();
+  } else {
+    deactivateWebGLProjection();
+    showCanvasPaint();
+    applyZoom();
+  }
   const version = map?.version ?? "n/a";
   const savedAt = map?.savedAt ?? "n/a";
   const nodeCount = Object.keys(state.nodes).length;
@@ -9887,7 +9971,18 @@ function scheduleSelectionRefresh(): void {
       changed.add(webglPaintedPrimary); changed.add(viewState.selectedNodeId);
     }
     changed.delete("");
-    if (changed.size && !webgl) {
+    if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
+      for (const id of changed) {
+        const node = directRequest.nodes.find((item) => item.id === id);
+        if (!node) continue;
+        node.selected = viewState.selectedNodeIds.has(id);
+        node.primary = viewState.selectedNodeId === id;
+      }
+      const built = buildDirectScene(directRequest);
+      directSnapshot = built.snapshot;
+      directCollapseHits = built.collapseHits;
+      showCanvasPaint();
+    } else if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);
     }
     if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
@@ -16588,7 +16683,8 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     focusBoard(board);
     return;
   }
-  const linkId = targetEl?.getAttribute("data-link-id") ?? null;
+  const directHit = directPointerHit(event, targetEl);
+  const linkId = targetEl?.getAttribute("data-link-id") ?? directHit?.linkId ?? null;
   if (map && currentSurfaceIsScatterMode() && linkId && event.button === 0) {
     event.preventDefault();
     event.stopPropagation();
@@ -16608,7 +16704,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     selectGraphLink(linkId);
     return;
   }
-  const collapseNodeId = (event.target as Element | null)?.getAttribute("data-collapse-node-id");
+  const collapseNodeId = (event.target as Element | null)?.getAttribute("data-collapse-node-id") ?? directHit?.collapseId ?? null;
   if (collapseNodeId && event.button === 0) {
     event.preventDefault();
     setSingleSelection(collapseNodeId, false);
@@ -16621,7 +16717,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   const nodeId = (event.target as Element | null)?.getAttribute("data-node-id") ??
-    ((event.target as HTMLElement | null)?.dataset?.["nodeId"] ?? null);
+    ((event.target as HTMLElement | null)?.dataset?.["nodeId"] ?? null) ?? directHit?.nodeId ?? null;
   if (map && currentSurfaceIsScatterMode() && !nodeId && event.button === 0) {
     if (scatterToolMode === "add-node") {
       event.preventDefault();
@@ -18029,7 +18125,9 @@ function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSce
   };
 }
 onImageReady((imageKey) => {
-  if (canvas.dataset.directPaint === "1") webglProjection?.repaintImage(imageKey);
+  if (canvas.dataset.directPaint !== "1") return;
+  webglProjection?.repaintImage(imageKey);
+  canvasTiles?.invalidateImage(imageKey);
 });
 Object.assign(window, {
   m3eRenderDiagnostics,

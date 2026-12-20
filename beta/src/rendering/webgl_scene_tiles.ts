@@ -42,7 +42,11 @@ export interface PaintCommand {
   imageW?: number;
   imageH?: number;
 }
-export interface PaintScene { commands: PaintCommand[] }
+export interface PaintScene {
+  commands: PaintCommand[];
+  /** Sparse slot handles parallel to `commands`. Absent means the handles are 0..n-1. */
+  slots?: number[];
+}
 export interface TileCamera { x: number; y: number; zoom: number }
 
 export function sceneWorldBounds(box: PaintBounds, width: number, height: number, pad = 32) {
@@ -92,8 +96,8 @@ export function translatePaintScene(scene: PaintScene, moved: Set<string>, delta
 }
 
 const IDENTITY: PaintMatrix = [1, 0, 0, 1, 0, 0];
-const TILE_PIXELS = 512;
-const GUTTER = 2;
+export const TILE_PIXELS = 512;
+export const GUTTER = 2;
 const CACHE_LIMIT = 64;
 /**
  * Rasterising a tile (Canvas 2D paint plus a texture upload) costs milliseconds.
@@ -103,7 +107,7 @@ const CACHE_LIMIT = 64;
 const RASTER_BUDGET_MS = 6;
 
 /** Tile scale (device pixels per world unit) for a zoom: the next power of two at or above it. */
-function tileScaleFor(deviceZoom: number): number {
+export function tileScaleFor(deviceZoom: number): number {
   return Math.pow(2, Math.ceil(Math.log2(Math.max(0.015625, deviceZoom))));
 }
 
@@ -385,7 +389,7 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
   return { commands };
 }
 
-function paint(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
+export function paintCommand(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
   if (command.kind === "image") {
     const bitmap = imageBitmap(command.imageKey);
     const imageW = command.imageW || 0;
@@ -514,6 +518,14 @@ export class WebGLSceneTiles {
     this.slots.commands.forEach(visit);
   }
   reorderOwners(ids: string[]): void { this.slots.reorder(ids); }
+  /** True when every update names an existing slot with the same owner. A miss needs setScene. */
+  accepts(updates: Map<number, PaintCommand>): boolean {
+    for (const [slot, command] of updates) {
+      const old = this.slots.commands[slot];
+      if (!old || command.nodeId !== old.nodeId) return false;
+    }
+    return true;
+  }
   /** Patch stable paint slots and their index memberships, preserving z-order. */
   updateCommands(updates: Map<number, PaintCommand>): PaintScene {
     const dirty: PaintBounds[] = [];
@@ -634,7 +646,7 @@ export class WebGLSceneTiles {
     indices.forEach((index) => {
       const command = this.slots.commands[index]!;
       if (command.nodeId === this.editingNodeId && command.editorBody !== false) return;
-      paint(context, command, this.paths[index]);
+      paintCommand(context, command, this.paths[index]);
     });
     const texture = this.gl.createTexture();
     if (!texture) throw new Error("Unable to allocate a visible map tile");

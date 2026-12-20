@@ -72,3 +72,27 @@ test('Disperse updates a labelled GraphLink in stable slots, including its end m
   const repeat = dispersePositionFrame(frame.scene, frame.layout, force)!;
   expect(repeat.updates.size).toBe(0);
 });
+
+test('fast-frame updates use paint slot handles, not dense command indexes', () => {
+  const { scene, layout, force } = input();
+  scene.paintScene!.slots = [4, 9];
+  const frame = dispersePositionFrame(scene, layout, force)!;
+  expect([...frame.updates.keys()]).toEqual([4, 9]);
+  expect(frame.scene.paintScene?.slots).toEqual([4, 9]);
+});
+
+test('a declared connection circle is the edge end, and it moves with the node', () => {
+  const { scene, layout, force } = input();
+  layout.pos.a = { ...layout.pos.a, connection: { cx: 24, cy: 0, r: 24 } };
+  scene.nodes.push({ ...scene.nodes[0]!, id: 'b', x: 150, y: -10 });
+  layout.pos.b = { x: 150, y: 0, w: 20, h: 20, depth: 1, connection: { cx: 174, cy: 0, r: 24 } };
+  layout.order.push('b');
+  force.nodes.push({ ...force.nodes[0]!, id: 'b', x: 210, y: 140 });
+  scene.edges = [{ id: 'guide', sourceNodeId: 'a', targetNodeId: 'b', kind: 'edge', color: '#123456', width: 1, points: [{ x: 48, y: 0 }, { x: 150, y: 0 }] }];
+  scene.paintScene!.commands.push({ kind: 'path', sourceNodeId: 'a', targetNodeId: 'b', path: 'M48 0L150 0', matrix: [1, 0, 0, 1, 0, 0], bounds: { x: 48, y: 0, width: 102, height: 1 }, style });
+  const frame = dispersePositionFrame(scene, layout, force)!;
+  const [start, end] = frame.scene.edges[0]!.points;
+  expect(Math.hypot(start.x - 34, start.y - 40)).toBeCloseTo(24);
+  expect(frame.layout.pos.a?.connection).toMatchObject({ cx: 34, cy: 40, r: 24 });
+  expect(Math.hypot(end.x - (frame.layout.pos.b!.connection!.cx), end.y - frame.layout.pos.b!.connection!.cy)).toBeCloseTo(24);
+});

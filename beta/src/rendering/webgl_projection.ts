@@ -75,6 +75,8 @@ export interface RenderSnapshot {
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   /** Appearance is independent of simplified selection/hit-test geometry. */
   paintScene?: PaintScene;
+  /** Direct paint already draws the selection frame. The overlay must not draw a second one. */
+  selectionInPaint?: boolean;
 }
 
 export interface CameraState {
@@ -458,9 +460,16 @@ export class WebGLRenderingProjection implements RenderingProjection {
     this.nodeSpatialIndex = buildNodeSpatialIndex(snapshot.nodes);
     this.nodesById = new Map(snapshot.nodes.map(node => [node.id, node]));
     this.parentEdgesByChild = new Map(snapshot.edges.map(edge => [edge.targetNodeId, edge]));
-    if (!this.active || !this.gl) return;
-    if (stableSlots) this.sceneTiles?.updateCommands(stableSlots);
-    else this.sceneTiles?.setScene(snapshot.paintScene);
+    if (!this.active || !this.gl || !this.sceneTiles) return;
+    const scene = snapshot.paintScene;
+    if (stableSlots && this.sceneTiles.accepts(stableSlots)) {
+      this.sceneTiles.updateCommands(stableSlots);
+    } else {
+      this.sceneTiles.setScene(scene);
+      if (stableSlots) {
+        snapshot.paintScene = { commands: scene.commands, slots: scene.commands.map((_, index) => index) };
+      }
+    }
     this.geometryUploads += 1;
     this.overlayDirty = true;
     this.frame.invalidate();
@@ -486,7 +495,22 @@ export class WebGLRenderingProjection implements RenderingProjection {
     const drag = this.dragPreview;
     if (!drag || !this.sceneTiles) return;
     const paint = translatePaintScene(drag.paint, drag.ids, delta);
-    this.sceneTiles.updateCommands(new Map(drag.slots.map((slot, i) => [slot, paint.commands[i]!])));
+    const updates = new Map(drag.slots.map((slot, index) => [slot, paint.commands[index]!]));
+    if (!this.sceneTiles.accepts(updates)) {
+      for (const node of drag.nodes) this.nodesById.set(node.id, node);
+      this.beginNodeDrag([...drag.ids]);
+      const recaptured = this.dragPreview;
+      if (!recaptured || !this.sceneTiles) return;
+      const again = translatePaintScene(recaptured.paint, recaptured.ids, delta);
+      const next = new Map(recaptured.slots.map((slot, index) => [slot, again.commands[index]!]));
+      if (!this.sceneTiles.accepts(next)) return;
+      this.sceneTiles.updateCommands(next);
+      for (const node of recaptured.nodes) this.nodesById.set(node.id, { ...node, x: node.x + delta.x, y: node.y + delta.y });
+      this.overlayDirty = true;
+      this.frame.invalidate();
+      return;
+    }
+    this.sceneTiles.updateCommands(updates);
     for (const node of drag.nodes) this.nodesById.set(node.id, { ...node, x: node.x + delta.x, y: node.y + delta.y });
     this.overlayDirty = true;
     this.frame.invalidate();
@@ -659,7 +683,7 @@ export class WebGLRenderingProjection implements RenderingProjection {
       const node = this.nodesById.get(id);
       if (!node) return;
       if (node.id === this.interaction.editingNodeId) return;
-      if (selected.has(node.id)) pushOutline(vertices, node, rgba("#6f39ff", node.opacity ?? 1), node.id === this.interaction.primarySelectedNodeId ? 4 : 2);
+      if (selected.has(node.id) && !snapshot.selectionInPaint) pushOutline(vertices, node, rgba("#6f39ff", node.opacity ?? 1), node.id === this.interaction.primarySelectedNodeId ? 4 : 2);
       if (node.id === this.interaction.hoveredNodeId && !selected.has(node.id)) pushOutline(vertices, node, rgba("#2f70ff", 0.82 * (node.opacity ?? 1)), 2);
       if (dragged.has(node.id)) pushOutline(vertices, node, rgba("#d99a16", node.opacity ?? 1), 3);
       if (node.id === this.interaction.dropTargetNodeId) pushOutline(vertices, node, rgba("#1b9c64", node.opacity ?? 1), 4);
@@ -752,7 +776,7 @@ export class WebGLRenderingProjection implements RenderingProjection {
     this.active = false;
     this.frame.clear();
     if (this.qualityTimer) clearTimeout(this.qualityTimer);
-    this.options.onUnavailable("WebGL context was lost; switched to SVG fallback.");
+    this.options.onUnavailable("WebGL context was lost; switched to the canvas fallback.");
   };
 
   private onContextRestored = (): void => {

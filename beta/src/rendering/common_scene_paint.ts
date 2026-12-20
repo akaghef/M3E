@@ -22,14 +22,6 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
   const commands: PaintCommand[] = [];
   const box = node.visual;
   const theme = node.theme;
-  if (node.selected) {
-    const pad = node.isRoot ? 6 : 4;
-    const width = node.primary ? 4 : 2;
-    const path = roundRectPath(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2, 10);
-    commands.push(owned(pathCommand(path, paintStyle({ fill: "none", stroke: "#6f39ff", width }), {
-      x: box.x - pad, y: box.y - pad, width: box.w + pad * 2, height: box.h + pad * 2,
-    }), node.id));
-  }
   if (node.dropTarget) {
     const path = roundRectPath(box.x - 6, box.y - 6, box.w + 12, box.h + 12, 12);
     commands.push(owned(pathCommand(path, paintStyle({ fill: "none", stroke: "#1b9c64", width: 4, dash: [10, 6] }), {

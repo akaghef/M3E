@@ -36,6 +36,7 @@
     "src/rendering/common_scene_paint.ts",
     "src/rendering/direct_types.ts",
     "src/rendering/direct_scene.ts",
-    "src/rendering/scene_hit.ts"
+    "src/rendering/scene_hit.ts",
+    "src/rendering/canvas_scene_tiles.ts"
   ]
 }

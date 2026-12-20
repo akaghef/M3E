@@ -146,7 +146,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
           id, kind: "edge", d: routed.d, sourceNodeId: node.id, targetNodeId: childId, color,
           width: Number(style["m3e:edge-width"]) || 4, dash,
           opacity: hooks.dimmed(node.id) || hooks.dimmed(childId) ? 0.18 : 1,
-          label: parentLabels.get(`${node.id}->${childId}`),
+          label: (hooks.stateNodes[childId]?.attributes?.["m3e:edge-label"] || "").trim() || parentLabels.get(`${node.id}->${childId}`),
           labelX: routed.labelX, labelY: routed.labelY,
           selected: hooks.selectedLinkId === id,
         });
@@ -219,7 +219,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       id: link.id, kind: "graph-link", d,
       sourceNodeId: sourceId, targetNodeId: targetId, color, width: 3,
       label: label || undefined,
-      labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35,
+      labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35 - 10,
       direction: link.direction || "forward",
       dash: link.style === "dashed" ? [8, 6] : [],
       opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) ? 0.18 : 1),

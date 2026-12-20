@@ -23,8 +23,8 @@ function linesOf(input: NodePaintInput): string[] {
 function labelCommands(input: NodePaintInput, x: number, center: boolean, italic = false): PaintCommand[] {
   const lines = linesOf(input);
   const fontSize = input.fontSize;
-  const weight = input.selected ? 600 : input.isRoot ? 500 : 450;
-  const fill = input.attributes["m3e:color"] || (input.selected ? "#6f39ff" : input.theme.label);
+  const weight = input.isRoot ? 500 : input.selected ? 600 : 450;
+  const fill = input.attributes["m3e:color"] || (!input.isRoot && input.selected ? "#6f39ff" : input.theme.label);
   const lineHeight = Math.ceil(fontSize * 1.2);
   const block = (lines.length - 1) * lineHeight;
   const first = input.height / 2 - block / 2 + fontSize * 0.35;
@@ -33,7 +33,7 @@ function labelCommands(input: NodePaintInput, x: number, center: boolean, italic
     const left = center ? x + (input.width - width) / 2 : x;
     return textCommand(line, left, first + index * lineHeight, fontSize, paintStyle({ fill, stroke: "none" }), {
       font: fontCss(fontSize, weight, italic, input.theme.fontFamily),
-      decoration: input.primary ? "underline" : "none",
+      decoration: input.primary && !input.isRoot ? "underline" : "none",
       editorBody: true,
     });
   });
@@ -85,10 +85,11 @@ function shapePath(input: NodePaintInput, rx: number): string {
 
 function boxCommand(input: NodePaintInput, fill: string, stroke: string, width: number, rx: number): PaintCommand {
   const path = shapePath(input, rx);
+  const selected = input.selected && !input.attributes["m3e:bg"];
   return pathCommand(path, paintStyle({
-    fill: input.attributes["m3e:bg"] || fill,
-    stroke: input.relationEndpoint ? input.theme.accent : (input.attributes["m3e:border"] || stroke),
-    width: input.relationEndpoint ? 3 : width,
+    fill: input.attributes["m3e:bg"] || (selected ? input.theme.accentSoft : fill),
+    stroke: input.relationEndpoint ? input.theme.accent : (input.attributes["m3e:border"] || (input.selected ? input.theme.accent : stroke)),
+    width: input.relationEndpoint ? 3 : input.selected ? (input.primary ? 3 : 2) : width,
     dash: input.attributes["m3e:border-style"] === "dashed" ? [8, 5] : input.attributes["m3e:border-style"] === "dotted" ? [2, 3] : [],
   }), { x: 0, y: 0, width: input.width, height: input.height }, { editorBody: true });
 }
@@ -111,15 +112,17 @@ function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
     commands.push(imageCommand(imageKey, 3, 3, inset, inset, "circle"));
   }
   const fontSize = input.fontSize;
-  const color = input.attributes["m3e:color"] || (selected ? "#6f39ff" : input.theme.label);
+  const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? "#6f39ff" : input.theme.label);
   const text = linesOf(input).join(" ");
+  const weight = input.isRoot ? 500 : selected ? 600 : 450;
   commands.push(textCommand(text, r * 2 + 7, r + fontSize * 0.35, fontSize, paintStyle({
     fill: color,
     stroke: "#ffffff",
     width: 4,
     strokeFirst: true,
   }), {
-    font: fontCss(fontSize, selected ? 700 : 700, false, input.theme.fontFamily),
+    font: fontCss(fontSize, weight, false, input.theme.fontFamily),
+    decoration: input.primary && !input.isRoot ? "underline" : "none",
     editorBody: true,
   }));
   commands.push(...statusCommands(input));
@@ -142,6 +145,13 @@ const textPainter: NodePainter = {
     const commands: PaintCommand[] = [];
     const styled = Boolean(input.attributes["m3e:bg"] || input.attributes["m3e:border"] || input.attributes["m3e:shape"]);
     if (styled) commands.push(boxCommand(input, "#ffffff", "#666666", 3, input.isRoot ? 60 : 12));
+    else if (input.selected) {
+      const frameW = input.width + 28;
+      const frameH = input.height - 12;
+      commands.push(pathCommand(roundRectPath(-14, 6, frameW, frameH, 12), paintStyle({
+        fill: input.theme.accentSoft, stroke: input.theme.accent, width: input.primary ? 3 : 2,
+      }), { x: -14, y: 6, width: frameW, height: frameH }, { editorBody: true }));
+    }
     const icon = input.attributes["m3e:icon"];
     const textInput = icon ? { ...input, labelLines: linesOf(input).map((line, index) => index === 0 ? `${icon} ${line}` : line) } : input;
     commands.push(...labelCommands(textInput, styled ? 12 : 0, false));

@@ -31,12 +31,22 @@ export interface NodePaintInput {
   theme: DirectTheme;
 }
 
+/** Circle in the painter's box, origin at the visual top-left. The common side uses it for edge ends. */
+export interface ConnectionCircle {
+  kind: "circle";
+  cx: number;
+  cy: number;
+  r: number;
+}
+
 export interface NodePainter {
   key: string;
   /** Attribute keys this painter reads, including extension field keys. */
   attributes: string[];
   /** "own" replaces the shared text measure. Everything else keeps the existing layout measure. */
   layout?: "default" | "own";
+  /** Where edges meet this node. Absent means the shared scatter disc. */
+  connection?(input: NodePaintInput): ConnectionCircle | null;
   measure(input: NodePaintInput): { w: number; h: number };
   draw(input: NodePaintInput): PaintCommand[];
 }
@@ -90,6 +100,11 @@ export function ownNodeMeasure(input: NodePaintInput): { w: number; h: number } 
   const painter = resolvePainter(input);
   if (painter.layout !== "own") return null;
   return painter.measure(input);
+}
+
+/** Connection circle declared by the painter, or null when the shared disc rule applies. */
+export function connectionOf(input: NodePaintInput): ConnectionCircle | null {
+  return resolvePainter(input).connection?.(input) ?? null;
 }
 
 export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePaintInput {

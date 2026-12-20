@@ -47,6 +47,9 @@ const painter: NodePainter = {
   key: AGENT_ICON_EXTENSION_NAME,
   attributes: [AGENT_ICON_AVATAR_KEY],
   layout: "own",
+  connection(): { kind: "circle"; cx: number; cy: number; r: number } {
+    return { kind: "circle", cx: CIRCLE / 2, cy: CIRCLE / 2, r: CIRCLE / 2 };
+  },
   measure(input: NodePaintInput) {
     const label = input.text || "";
     const textWidth = label ? labelWidth(label, input.fontSize || 16) : 0;
@@ -68,7 +71,7 @@ const painter: NodePainter = {
       const fill = input.selected ? "#6f39ff" : (input.attributes["m3e:color"] || input.theme.label);
       commands.push(textCommand(input.text, CIRCLE + 10, CIRCLE / 2 + fontSize * 0.35, fontSize, paintStyle({ fill }), {
         font: fontCss(fontSize, input.selected ? 600 : 450, false, input.theme.fontFamily),
-        decoration: input.primary ? "underline" : "none",
+        decoration: input.primary && !input.isRoot ? "underline" : "none",
         editorBody: true,
       }));
     }

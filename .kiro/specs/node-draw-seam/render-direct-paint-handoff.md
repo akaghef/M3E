@@ -58,15 +58,36 @@ Their old measure sizes are still used so other surfaces do not jump. Draw on Tr
 
 ## Out of this run
 
-Circular layout, neighbor emphasis, MathJax, SVG export, 2D-canvas fallback when WebGL is missing, Lane / Radial / Axial / System (those stay on the SVG path).
+Circular layout, neighbor emphasis, SVG export, and Lane / Radial / Axial / System (those stay on the SVG path). The 2D canvas fallback is in Stage 1. MathJax is Stage 2.
+
+## Stage 1 (reviewer defects)
+
+Done on this branch, not pushed:
+
+- Tree parent-edge labels read `m3e:edge-label` on the child, then a parent/child graph-link label. A map with `attributes["m3e:edge-label"] = "blocks"` paints the text `blocks`.
+- `finishFromLayout` records a Tree parent-child line when `parent()` did not. Disperse does not invent those lines. `renderer=svg` clicks hit the paint scene from the existing canvas pointerdown handler.
+- A painter may declare a connection circle. Disperse edge ends use it. `agent-icon` declares the 48px circle. `viewer.ts` has no agent-icon branch for that.
+- Disperse fast frames address paint slots by the previous scene's slot handles. `WebGLSceneTiles.accepts` refuses a slot whose command is missing or whose `nodeId` changed, and the projection replaces the scene instead of throwing. A drag whose captured slots were invalidated restores the drag-start positions, recaptures, and translates by the full delta.
+- The common-paint hollow selection rect is gone. The WebGL interaction outline stays, on the same hit box the pre-change snapshot used. Root selection fill is the accent-soft root box. Disperse label weight follows root 500 / selected 600 / 450. Tree graph-link labels keep the white pill and the SVG marker size. The folder "scope" word still steps past the collapse pill.
+- `renderer=svg` and a lost WebGL context composite the same tiles on `#paint-canvas` through `CanvasSceneTiles`. No SVG scene is built. The resize handle, when the direct path has no SVG draw input, uses `nodeSelectionFrameRect` on the layout position.
+
+## Stage 1 evidence
+
+- `npx vitest run tests/unit/direct_paint.test.ts tests/unit/disperse_frame.test.ts tests/unit/edge_graphlink_selection_adapter.test.ts` — 3 files, 34 passed.
+- `npm run build` in `beta/` — exit 0 after `tsc -p tsconfig.layout.json --noEmit` on `viewer.ts`.
+- `repro.cjs` on port 4175, Disperse graph with an `agent-icon` node: `selected by click 1 | errors before interaction 0 | after 0 []`.
+- `behave.cjs` on port 4175, this build and the read-only pre-change build at `render-baseline`, same JSON: `clickSelectsNode` false, `afterParentEdgeClick` `selected: Beta (1) `, `dropTarget` `reorder in Alpha @ 0`, `dragReparentSaved` true, `undoSaved` false, `inlineEditSaved` false, `pageErrors` []. The script's click/undo/edit misses match the pre-change build.
+- Probe map (Root / Alpha `m3e:edge-label=blocks` / Alpha one / Beta / Gamma, graph link `relates`, pen annotation), port 4175:
+  - `surface=tree`: diagnostics `{directPaint:true, svgSceneBuilt:false, sceneElementCount:0}`, paint texts include `blocks` and `relates`, `#canvas` scene children 0, resize handle shown, page errors [].
+  - `surface=tree&renderer=svg`: same diagnostics, `#paint-canvas` visible, `#webgl-canvas` hidden, scene children 0, the map is drawn (root, parent edges, `blocks`, `relates` pill). The rectangular selection outline is the WebGL interaction layer, so this path shows the painted root box and the DOM resize handle.
+  - `surface=scatter`: same diagnostics, scene children 0, `relates` without a pill.
 
 ## Open issues
 
-- Tree and Disperse with `renderer=svg`, or with WebGL unavailable, do not build a scene SVG and have no 2D-canvas fallback, so the map surface is blank.
+- LaTeX, meeting-card, tabular, the agent card, NETWORK nodes and edges, and the folder flow preview are still the text fallback or unpainted. Stage 2.
+- Tests that read SVG geometry on Tree and Disperse are not converted. Thresholds were not edited. Stage 3.
 - A cross-origin image without CORS can taint the tile canvas.
-- Disperse fast frames follow shafts that carry `scatterLinkId` and a straight `M…L…` path, plus marker arrows. A guide line and any other command do not move on that fast path.
-- Inline edit’s agent-title branch still queries SVG and misses on these surfaces. The layout fallback remains.
-- The selection overlay and the common-paint selection outline can both show, so a selected frame can look thicker. A selected root can show the root stroke and the selection stroke.
-- Folder flow preview is not painted. NETWORK runtime nodes that are not in `state.nodes` are not drawn on Tree or Disperse.
+- Inline edit's agent-title branch still queries SVG and misses on these surfaces. The layout fallback remains.
+- Disperse fast frames move straight `scatterLinkId` shafts, marker arrows, and commands that are text or a non-shaft path without `sourceNodeId`. A path that cannot be rewritten still returns null and the caller full-renders.
 - Scope enter selects the scope root. Undo and collapse are not preserved across an in-page scope move. That matches the previous viewer.
-- Tests that assert SVG scene geometry need a new oracle (diagnostics, layout hit records, or screenshots). Thresholds were not edited to hide that.
+- Full visual and e2e suites have not been rerun in this stage. The reviewer runs those.

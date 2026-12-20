@@ -5,7 +5,7 @@ import type { AppState, GraphLink } from '../shared/types';
 import type { LayoutResult } from '../shared/layout_port';
 import { disperseGuideEndpoints } from './disperse_frame';
 import { editIntent, labelChange, type EditableRef, type EditIntent } from '../shared/edge_graphlink_edit';
-import { formatStatus, presented, reconcileSelection, selectionHighlight, selectionReason, selectionTransition,
+import { formatStatus, presented, reconcileSelection, refKey, selectionHighlight, selectionReason, selectionTransition,
   type Endpoint, type KeyInput, type NotDrawnReason, type Point, type Presented, type Scene, type Selection } from '../shared/edge_graphlink_selection';
 
 type View = {selectedNodeId:string;selectedNodeIds:Set<string>;selectedLinkId:string;selectionAnchorId:string|null;cameraX:number;cameraY:number;zoom:number;collapsedIds:Set<string>};
@@ -303,13 +303,24 @@ export class EdgeGraphLinkSelectionAdapter {
     this.visibleSet = new Set(this.visible);
     if (!layout.lane) {
       const groups = new Set((layout.groups || []).map(group => group.id));
+      const seen = new Set(this.records.map(item => refKey(item.ref)));
+      const scatter = this.bridge.canvas.dataset.directSurface === "scatter";
       for (const id of this.visible) {
         const parent = state.nodes[id]?.parentId;
-        if (!parent || !this.visibleSet.has(parent) || !groups.has(parent)) continue;
+        if (!parent || !this.visibleSet.has(parent)) continue;
+        const ref = { kind: "parent-child" as const, parentNodeId: parent, childNodeId: id };
+        if (seen.has(refKey(ref))) continue;
+        if (groups.has(parent)) {
+          this.records.push({
+            ref, source: this.endpoint(parent), target: this.endpoint(id),
+            presentation: { kind: "group-frame", renderKey: parent, ownerNodeId: parent, labelAnchor: this.endpoint(id).center },
+          });
+          continue;
+        }
+        if (scatter) continue;
         this.records.push({
-          ref: { kind: "parent-child", parentNodeId: parent, childNodeId: id },
-          source: this.endpoint(parent), target: this.endpoint(id),
-          presentation: { kind: "group-frame", renderKey: parent, ownerNodeId: parent, labelAnchor: this.endpoint(id).center },
+          ref, source: this.endpoint(parent), target: this.endpoint(id),
+          presentation: { kind: "line", renderKey: `edge:${parent}:${id}`, labelAnchor: this.endpoint(id).center },
         });
       }
     }

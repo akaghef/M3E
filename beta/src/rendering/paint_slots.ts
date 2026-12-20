@@ -25,7 +25,10 @@ export class PaintSlots {
     });
     this.tail = commands.length;
     const self = this;
-    this.scene = { get commands() { return self.materialize(); } };
+    this.scene = {
+      get commands() { return self.materialize(); },
+      get slots() { return self.slotList(); },
+    };
   }
   compare = (a: number, b: number): number => {
     const left = this.order.get(a)!, right = this.order.get(b)!;
@@ -63,7 +66,10 @@ export class PaintSlots {
     if (next.length) this.owners.set(id, next); else this.owners.delete(id);
     this.dense = undefined;
   }
+  private slotList(): number[] {
+    return [...this.order.keys()].sort(this.compare);
+  }
   private materialize(): PaintCommand[] {
-    return this.dense ??= [...this.order.keys()].sort(this.compare).map(slot => this.commands[slot]!);
+    return this.dense ??= this.slotList().map(slot => this.commands[slot]!);
   }
 }
