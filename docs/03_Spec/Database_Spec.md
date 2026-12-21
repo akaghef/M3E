@@ -235,6 +235,16 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 - 移行で運んだ接頭辞の無い名前（attribute の key、relation edge の relationType の値）は、そのまま残す。新しく作ることだけを禁じる。整理は後で Command で行う。
 - 【実装済み】MCP では、接頭辞の無い relationType と、node にまだ無い接頭辞の無い attribute の key を拒否する。既にある key の更新と削除は受け付ける。viewer での入力には、まだ掛けていない。
 
+### 3.9 blob【決定】（akaghef、2026-12-21）
+
+[Decision_Pool 2026-12-21-001](../06_Operations/Decision_Pool.md#2026-12-21-001)。最初の利用は画像 node（10.10）。
+
+- 画像のような大きいバイト列は、レコードにも journal にも入れない。内容の SHA-256 で識別する blob として、各端末の server が workspace ごとに管理する置き場に、Neo4j とは別に保存する。
+- レコードは blob をハッシュで指す。形は `sha256:` に続く 64 桁の小文字の 16 進で、値は attribute に置く（例: 10.10 の `m3e:nodeType:image/blob`）。
+- 同じ内容は一度だけ保存し、blob を書き換えない。内容が変われば別の blob になる。
+- clone の payload は blob を含めない。運び方は [同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」に従う。
+- 未決: remote の置き場と保全、参照されなくなった blob の削除、scope の権限との関係、blob を指す欄の型（[画像 node の要件](../../.kiro/specs/image-node/requirements.md)の「未決」）。
+
 ## 4. 不変条件【実装済み】
 
 確定のときに検査する。一つでも破る書き込みは、全体を拒否する。
@@ -676,6 +686,22 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 - 描画の宣言は、上の欄すべてと、Σ 値 `m3e:derived:moneyMin`・`m3e:derived:moneyMax` を読む。大きさは `kind` で決まる（`size: "attribute"`）。
 - 集計の描画は、自分の `freq` の組の Σ 値と `stated` を比べ、範囲の外なら差を出す。どちらも自分の入力なので、draw の範囲を出ない。
 - 明細の下に内訳の明細を足しても、`nested: "stop"` により、内訳は上の Σ に足されない。内訳で置き換えるときは、上の明細を集計に変え、元の金額を `stated` に移す。
+
+### 10.10 `m3e:nodeType:image`【決定】（akaghef、2026-12-21）
+
+画像 1 枚を持つ node。要件は [画像 node の要件](../../.kiro/specs/image-node/requirements.md)。
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `blob` | string、required | 画像の blob のハッシュ（3.9） |
+| `width`、`height` | int、required | 元の画像の画素数。measure が画像を読まずに寸法を決めるために持つ |
+| `mime` | enum: `image/png`・`image/jpeg`・`image/webp`、required | 画像の形式 |
+| `thumb` | string | 縮小版の blob のハッシュ |
+
+- `text` は画像の名前で、画像の下に描く。
+- `mime`・`width`・`height` は、blob を受け付けた server が内容から読んで入れる。
+- 描画の宣言は上の欄すべてを読む。大きさは `width`・`height` と `text` から決まる（`size: "attribute"`）。
+- format 2 の間は、描画器の選択子として nodeType の値 `image`（3.2）も持つ。
 
 ## 11. 保存しないもの
 

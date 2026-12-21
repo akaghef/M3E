@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 646
+- Indexed files: 653
 
 ## Reading Routes
 
@@ -389,6 +389,13 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/30_ux/gamification/05_balance_and_antipattern.md](<./ideas/30_ux/gamification/05_balance_and_antipattern.md>) | Markdown | 05. K6 メタ視点 と K7 アンチパターン | K1〜K5 の個別案を超えて、ゲーム化の **方針論** と **やってはいけない設計** を整理する。 |
 | [ideas/30_ux/gamification/06_mvp_and_open_questions.md](<./ideas/30_ux/gamification/06_mvp_and_open_questions.md>) | Markdown | 06. MVP 候補 / 組み合わせ評価 / 未決質問 / 横断観察 | 各論点（K1〜K7）を組み合わせ、最小実装の候補・未決事項・横断的気づきをまとめる。 |
 | [ideas/30_ux/gamification/README.md](<./ideas/30_ux/gamification/README.md>) | Markdown | ゲーミフィケーション（K）ブレスト | M3E に「楽しさ・継続性・遊びごころ」を持ち込む際の論点プール。 |
+| [ideas/30_ux/image_node_assembly_map/01_scenes.md](<./ideas/30_ux/image_node_assembly_map/01_scenes.md>) | Markdown | 01 利用場面と現状図の痛み | A2 と A5 が、紙の図や静止画との差が最も出る場面になる。 |
+| [ideas/30_ux/image_node_assembly_map/02_reading.md](<./ideas/30_ux/image_node_assembly_map/02_reading.md>) | Markdown | 02 読む体験 | 02 読む体験 |
+| [ideas/30_ux/image_node_assembly_map/03_authoring.md](<./ideas/30_ux/image_node_assembly_map/03_authoring.md>) | Markdown | 03 作る・更新する体験 | 識別は GUI に出さない（AGENTS の「GUI shows no IDs」）。照合のための内部の値として持つだけにする。 |
+| [ideas/30_ux/image_node_assembly_map/04_node_parts.md](<./ideas/30_ux/image_node_assembly_map/04_node_parts.md>) | Markdown | 04 画像 node の部品 | GUI の順序（意味 → 部品 → 配置）の 1・2 段だけを扱う。どこに置くか・大きさ・浮かせるかは Claude Design の段に送る。 |
+| [ideas/30_ux/image_node_assembly_map/05_layout_navigation.md](<./ideas/30_ux/image_node_assembly_map/05_layout_navigation.md>) | Markdown | 05 配置・Surface View・移動 | E1-1 は保存データを配置の都合で変えるので、慎重に扱う（DAG 専用 View の文書が SortedTaskView について述べた失敗と同じ形）。 |
+| [ideas/30_ux/image_node_assembly_map/06_cross_and_mvp.md](<./ideas/30_ux/image_node_assembly_map/06_cross_and_mvp.md>) | Markdown | 06 横断観察・最小構成の候補・未決 | 推し: F6-2 と F6-3 を並行。F6-2 は読む側、F6-3 は作る側で、互いに独立に試せる。 |
+| [ideas/30_ux/image_node_assembly_map/README.md](<./ideas/30_ux/image_node_assembly_map/README.md>) | Markdown | 画像 node による Assembly 構成マップの UX | CAD の Assembly の構成（親の Assembly → 子。relationType `m3e:consist-of`）を、画像 node（`nodeType: image`）を並べた M3E map として描くときの UX... |
 | [ideas/30_ux/keyboard_modes/01_modes_global_design.md](<./ideas/30_ux/keyboard_modes/01_modes_global_design.md>) | Markdown | 01. モード共通設計の論点 | 各モード固有の操作とは別に、「モードという仕組み」自体に検討すべき共通論点がある。 |
 | [ideas/30_ux/keyboard_modes/02_inbox_modes.md](<./ideas/30_ux/keyboard_modes/02_inbox_modes.md>) | Markdown | 02. Inbox 系モード | 「外から入ってきたもの」を1つずつ捌くモード群。 |
 | [ideas/30_ux/keyboard_modes/03_attribute_modes.md](<./ideas/30_ux/keyboard_modes/03_attribute_modes.md>) | Markdown | 03. 属性更新系モード | ノードを動かさず、属性だけを高速に書き換えるモード群。 |

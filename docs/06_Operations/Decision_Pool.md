@@ -5,6 +5,28 @@
 
 ---
 
+## 2026-12-21-001
+
+- Date: 2026-12-21
+- Topic: 画像 node と、Assembly の構成を描く map：画像は blob で持って push / pull で運び、構成は `m3e:consist-of` の relation edge で持つ
+- Status: accepted
+- Decision:
+  - 画像のバイト列は、内容の SHA-256 で識別する blob として、server が workspace ごとに管理する置き場に保存する。node は attribute に blob のハッシュだけを持つ。Neo4j の record と journal の Command には、バイト列を入れない（[Database_Spec](../03_Spec/Database_Spec.md) 3.9・10.10）。
+  - blob は既存の push / pull の経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない。push は remote に無い blob を Command より先に送り、pull は Command だけを受け取って、blob は描画で要るときに取る（[同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」）。
+  - Assembly（CAD の組立品）の構成は、relationType `m3e:consist-of` の relation edge で持つ。向きは forward（source が親の Assembly、target が子）。parent edge では持たない。二つ以上の親から使われる Assembly は一つの node で、親の数だけ relation edge が入る。手本の図の「呼出」はこの関係である。
+  - parent edge は、区分（翼・ブーム・ロータ・胴体のような管理のまとまり）の木に使う。
+  - 読む表示は DAG View（Disperse の Rank-flow）とする。
+  - 実装は Codex（Astra high）が行う。
+- Why: 一つの node に複数の線が入る手本の図の形を、そのまま持てるのは relation edge だけで、部品構成（BOM）はもともと木ではなく DAG である。主たる親を一つ選んで parent edge にすると選び方が恣意的になり、SortedTaskView が定着しなかったのと同じ形になる。DAG View の段は relation edge だけから計算するので、後で移し替えずに済む。画像を Command に入れると push の本文の上限（32,000,000 byte）に当たり、Neo4j の export と clone も膨らむ。
+- Open（agent の推奨は [画像 node の要件](../../.kiro/specs/image-node/requirements.md) の「未決」に書く）:
+  - question: remote の blob の置き場と保全。
+  - question: 参照されなくなった blob の削除と、端末の容量の上限。
+  - question: scope の権限と blob。
+  - question: blob を指す欄の型（拡張の型の語彙に `blobRef` を足すか）。§10 は freeze v1 なので、あかげふが決める。
+  - question: 仮想候補（図の破線の node）の表し方、図面と Assembly をつなぐ relationType、受入の画像の出どころ。
+- Source: 2026-10-29 akaghef「M3Eで画像ノードを用意し、添付のような形のマインドマップを書けるようにしてください。実装にはCodexAstraを用いてください。」。2026-12-21「大きいファイルはファイルベースの同期をまた作る？」（作らずに push / pull に載せる推奨への問い）、「BA2にうつる。呼び出し？」（BA2 は構成の線の持ち方の問い）、「推奨で決定。仕様をまとめる」。
+- Promoted: [画像 node の要件](../../.kiro/specs/image-node/requirements.md)、[Database_Spec](../03_Spec/Database_Spec.md) 3.9・10.10、[同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」
+
 ## 2026-12-18-003
 
 - Date: 2026-12-18

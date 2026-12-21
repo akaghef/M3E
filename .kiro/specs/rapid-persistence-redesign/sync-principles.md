@@ -42,6 +42,18 @@ Git の cloud と local の関係に倣う。
 - 全体に比例する処理を見つけたら、計測を待たずに直す。正しい直し方に設計が要るものは、実装ログに無駄を名指しして記録する。
 - 試験は、Δ を固定して workspace の大きさを変えたとき、処理が読み書きする record の数とバイト数が変わらないことで確かめる。
 
+## 大きいバイナリ（blob）
+
+2026-12-21、akaghef が決めた（[Decision_Pool 2026-12-21-001](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-001)）。最初の利用は画像 node（[画像 node の要件](../image-node/requirements.md)）。
+
+- 画像のような大きいバイト列は、内容の SHA-256 で識別する blob として保存する。record と journal の Command には、ハッシュだけを入れる（[Database_Spec](../../../docs/03_Spec/Database_Spec.md) 3.9）。
+- blob は push / pull と同じ経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない（「運ぶ経路は push / pull の一本だけにする」）。
+- push は、送る Command が参照する blob のうち remote に無いものを先に送り、そのあとで Command を送る。remote は、参照する blob を持っていない Command を確定しない。
+- pull と clone は Command だけを運ぶ。blob は、描画などで要るときに取る（lazy fetch）。
+- 運ぶ量は新しく参照された blob の大きさに比例し、workspace の blob の総量には比例しない。
+
+未決（推奨は画像 node の要件の「未決」に書く）：remote の blob の置き場と保全、参照されなくなった blob の削除と端末の容量、scope の権限と blob。
+
 ## 権限
 
 - 権限の単位は scope とする。workspace では広すぎる。scope の権限が、人の閲覧範囲だけでなく agent の視界も決める。
