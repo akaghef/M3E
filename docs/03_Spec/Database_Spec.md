@@ -240,10 +240,10 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 [Decision_Pool 2026-12-21-003](../06_Operations/Decision_Pool.md#2026-12-21-003)。最初の利用は画像 node（10.10）。
 
 - 画像のような大きいバイト列は、レコードにも journal にも入れない。内容の SHA-256 で識別する blob として、各端末の server が workspace ごとに管理する置き場に、Neo4j とは別に保存する。
-- レコードは blob をハッシュで指す。形は `sha256:` に続く 64 桁の小文字の 16 進で、値は attribute に置く（例: 10.10 の `m3e:nodeType:image/blob`）。
+- レコードは blob をハッシュで指す。形は `sha256:` に続く 64 桁の小文字の 16 進で、値は attribute に置く（例: 10.10 の `m3e:nodeType:image/blob`）。拡張の欄では、型 `blobRef`（10.7）で指す。
 - 同じ内容は一度だけ保存し、blob を書き換えない。内容が変われば別の blob になる。
 - clone の payload は blob を含めない。運び方は [同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」に従う。
-- 未決: remote の置き場と保全、参照されなくなった blob の削除、scope の権限との関係、blob を指す欄の型（[画像 node の要件](../../.kiro/specs/image-node/requirements.md)の「未決」）。
+- 未決: remote の置き場と保全、参照されなくなった blob の削除、scope の権限との関係（[画像 node の要件](../../.kiro/specs/image-node/requirements.md)の「未決」）。
 
 ## 4. 不変条件【実装済み】
 
@@ -653,10 +653,12 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 | `timeExp` | number | 整数 k。間隔 2^k 秒を表す |
 | `nodeRef` | string | node の ID。参照先が無くても保存を許し、broken として扱う |
 | `accountRef` | string | アカウントの ID |
+| `blobRef` | string | blob（3.9）のハッシュ。`sha256:` に続く 64 桁の小文字の 16 進。端末は、手元の置き場に無い blob を指す値も確定できる（blob は要るときに取る）。remote は、自分の置き場に無い blob を指す Command を確定しない |
 | `list<T>` | array | 要素ごとに T の検査 |
 
 - 時刻の canonical な形は `time` である。cache と Neo4j は、計算のために epoch ミリ秒の整数も持つ。
 - `seq` と `rev` は int で、上限は 2^53−1 である。
+- 【決定】（akaghef、2026-12-22）`blobRef` を語彙に入れる。Command がどの blob を参照するかは、欄の名前ではなく型から求める（[Decision_Pool 2026-12-21-003](../06_Operations/Decision_Pool.md#2026-12-21-003)）。
 
 ### 10.8 Σ 定義の置き場【提案】
 
@@ -693,10 +695,10 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 
 | 欄 | 型 | 内容 |
 |---|---|---|
-| `blob` | string、required | 画像の blob のハッシュ（3.9） |
+| `blob` | blobRef、required | 画像の blob（3.9） |
 | `width`、`height` | int、required | 元の画像の画素数。measure が画像を読まずに寸法を決めるために持つ |
 | `mime` | enum: `image/png`・`image/jpeg`・`image/webp`、required | 画像の形式 |
-| `thumb` | string | 縮小版の blob のハッシュ |
+| `thumb` | blobRef | 縮小版の blob |
 
 - `text` は画像の名前で、画像の下に描く。
 - `mime`・`width`・`height` は、blob を受け付けた server が内容から読んで入れる。

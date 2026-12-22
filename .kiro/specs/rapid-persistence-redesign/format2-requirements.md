@@ -869,7 +869,7 @@ node type が描くとき、描けるのは読む attribute、矩形の内側、
 - 受入: `misc:` の node type に実行可能な描画コードを登録しても、server はそれを実行しない。
 
 ### R6.13
-拡張の欄の型を検査するとき、remote は `string`、`int`、`float`、`bool`、`enum`、`time`、`timeExp`、`nodeRef`、`accountRef`、`list<T>` だけを許し、拡張の欄だけを schema-on-write とし、それ以外の attribute は schema-on-read とする。
+拡張の欄の型を検査するとき、remote は `string`、`int`、`float`、`bool`、`enum`、`time`、`timeExp`、`nodeRef`、`accountRef`、`blobRef`、`list<T>` だけを許し、拡張の欄だけを schema-on-write とし、それ以外の attribute は schema-on-read とする。
 - 出典: Database_Spec.md 3.3・10.7
 - 状態: 未実装。
 - 受入: `int` に 1.5 を書くと拒否される。拡張でない attribute の数値は型違反にならない。`nodeRef` は参照先が無くても保存でき、broken として扱われる。

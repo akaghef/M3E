@@ -48,7 +48,7 @@ Git の cloud と local の関係に倣う。
 
 - 画像のような大きいバイト列は、内容の SHA-256 で識別する blob として保存する。record と journal の Command には、ハッシュだけを入れる（[Database_Spec](../../../docs/03_Spec/Database_Spec.md) 3.9）。
 - blob は push / pull と同じ経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない（「運ぶ経路は push / pull の一本だけにする」）。
-- push は、送る Command が参照する blob のうち remote に無いものを先に送り、そのあとで Command を送る。remote は、参照する blob を持っていない Command を確定しない。
+- push は、送る Command が参照する blob のうち remote に無いものを先に送り、そのあとで Command を送る。remote は、参照する blob を持っていない Command を確定しない。Command が参照する blob は、拡張の欄の型 `blobRef`（Database_Spec 10.7）から求める。
 - pull と clone は Command だけを運ぶ。blob は、描画などで要るときに取る（lazy fetch）。
 - 運ぶ量は新しく参照された blob の大きさに比例し、workspace の blob の総量には比例しない。
 

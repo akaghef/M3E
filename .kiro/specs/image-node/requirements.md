@@ -19,14 +19,15 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
 ## 決定
 
-[Decision_Pool 2026-12-21-003](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-003)（akaghef、2026-12-21「推奨で決定。仕様をまとめる」）。
+[Decision_Pool 2026-12-21-003](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-003)（akaghef、2026-12-21「推奨で決定。仕様をまとめる」、2026-12-22「blobRef を足す」「実装はgrok xhighで」）。
 
 - 画像のバイト列は、内容の SHA-256 で識別する blob として保存する。node は attribute に blob のハッシュだけを持つ。Neo4j の record と journal の Command には、バイト列を入れない。
+- blob を指す欄の型は `blobRef` とし、拡張の型の語彙（[Database_Spec](../../../docs/03_Spec/Database_Spec.md) 10.7）に入れる。
 - blob は既存の push / pull の経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない。
 - Assembly の構成は、relationType `m3e:consist-of` の relation edge で持つ。向きは forward（source が親の Assembly、target が子）。parent edge では持たない。手本の図の「呼出」は、親の Assembly が子を挿入して組むこの関係である。
 - parent edge は、区分（翼・ブーム・ロータ・胴体のような管理のまとまり）の木に使う。
 - 読む表示は DAG View（Disperse の Rank-flow）とする。
-- 実装は Codex（Astra high）が行う。
+- 実装は Grok（effort xhigh）が行う。
 
 ## 他の仕様との分担
 
@@ -47,13 +48,13 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
    | 欄 | 型 | 内容 |
    |---|---|---|
-   | `blob` | string、required | 画像の blob のハッシュ |
+   | `blob` | blobRef、required | 画像の blob |
    | `width`、`height` | int、required | 元の画像の画素数 |
    | `mime` | enum: `image/png`・`image/jpeg`・`image/webp`、required | 画像の形式 |
-   | `thumb` | string | 縮小版の blob のハッシュ |
+   | `thumb` | blobRef | 縮小版の blob |
 
 3. node の `text` は画像の名前で、画像の下に出す。
-4. 確定のとき、共通の検査器が欄の型と required を検査する。`blob` と `thumb` の形（`sha256:` に続く 64 桁の小文字の 16 進）は、blob を受け付ける server の口でも検査する。
+4. 確定のとき、共通の検査器が欄の型と required を検査する。`blob` と `thumb` の形（`sha256:` に続く 64 桁の小文字の 16 進）は、型 `blobRef` の検査に含まれる。
 5. 画像 node は子を持てる（芯はプレーンと同じ。Database_Spec 10.1）。
 
 ### 2. 描画
@@ -94,7 +95,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 ### 6. blob の運搬
 
 1. blob は、push / pull と同じ接続・同じ認証で運ぶ。ファイルの同期など、別の運搬の経路を使わない。
-2. push は、送る Command が参照する blob のうち remote に無いものを、Command より先に送る。remote は、参照する blob が自分の置き場に無い Command を確定しない。
+2. push は、送る Command が参照する blob のうち remote に無いものを、Command より先に送る。remote は、参照する blob が自分の置き場に無い Command を確定しない。Command が参照する blob は、欄の名前ではなく型 `blobRef` から求める。
 3. blob は Command の本文に入れない。push の本文の上限は blob に左右されない。
 4. pull は Command だけを受け取る。blob は、描画で要るときに端末の server が remote から取り（lazy fetch）、端末の置き場に保存する。次からは remote に問い合わせない。
 5. 運ぶ byte 数と問い合わせの数は、新しく参照された blob に比例し、workspace の blob の総数・総量に比例しない。remote に有るかの確認は、送る Command が参照する blob のハッシュだけで行う。
@@ -136,7 +137,6 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 - question: remote の blob の置き場と保全。推奨: remote の server が workspace ごとの置き場を持つ。定期 export には blob のハッシュの一覧を入れ、blob そのものは置き場ごと差分で保全する。
 - question: 参照されなくなった blob の削除と、端末の容量の上限。推奨: 端末では、上限を超えたら、remote に有り、しばらく描いていない blob から消す。remote では、どの確定からも参照されなくなり、journal の保持期間を過ぎた blob を消す。
 - question: scope の権限と blob。推奨: blob を取る要求には、その blob を参照する node が、要求したアカウントの読める scope にあるときだけ応える。
-- question: blob を指す欄の型。推奨: 拡張の型の語彙（Database_Spec 10.7）に `blobRef` を足し、remote が「参照する blob が置き場にあるか」を型から機械的に検査できるようにする。§10 は freeze v1 なので、あかげふが決める。決まるまでは、server が `m3e:nodeType:image` の `blob`・`thumb` を名前で知る。
 - question: 仮想候補（図の破線の node）の表し方。推奨: 画像 node の欄にはせず、node 全般に付く印として別に決める。
 - question: 図面と Assembly をつなぐ relationType。推奨: 図面も画像 node にし、relationType は図面を受入例に戻すときに決める。
 - question: 図の見出しにある番号（AS028 など）を出すか。推奨: 人が付けた品番なら attribute に置いて出す。図を作るときに機械で振った番号なら出さない（画面に識別子を出さない）。
