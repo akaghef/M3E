@@ -16,18 +16,18 @@
   - [x] 2.2 `node/blob/blob_store.ts` を作る。
   - [x] 2.3 `node/blob/accept_image.ts` を `sharp` で作る。
   - [x] 2.4 `node/blob/blob_http.ts` に `/api/blobs` を作り、`start_viewer.ts` に登録する。
-- [ ] 3. 同期（要件 5.5・6.1〜6.6、設計 5〜7）
-  - [ ] 3.1 `store.ts` に `blobRefsOf` と `setBlobCheck`、`BLOB_MISSING` を足し、`active.ts` が remote のときだけ付ける。`map_commit.ts` はコードをそのまま返す。
-  - [ ] 3.2 `sync/blob_sync_http.ts` に `missing`・`PUT`・`GET` を作る。
-  - [ ] 3.3 `sync/blob_transfer.ts` と `local.ts` で、push の前の blob と lazy fetch を作る。
-  - [ ] 3.4 最初の clone の前の検査で `blobs` を許す。
-- [ ] 4. MCP と保全（要件 5.7・7.2・7.3・7.4、設計 8・12）_Depends: 1、2_
-  - [ ] 4.1 `mcp_server.ts` がファイルを読み、upload し、引数を置き換える。
-  - [ ] 4.2 `mcp_service.ts` に `kind:"images"` と `import_structure` の `image` を足す。
-  - [ ] 4.3 `docs/protocols/mcp-map-operations.md` に画像の引数を書く。
-  - [ ] 4.4 `remote_backup_cli.ts` が、まだ写していない blob を export 先へ写す。
+- [x] 3. 同期（要件 5.5・6.1〜6.6、設計 5〜7）
+  - [x] 3.1 `store.ts` に `blobRefsOf` と `setBlobCheck`、`BLOB_MISSING` を足し、`active.ts` が remote のときだけ付ける。`map_commit.ts` はコードをそのまま返す。
+  - [x] 3.2 `sync/blob_sync_http.ts` に `missing`・`PUT`・`GET` を作る。
+  - [x] 3.3 `sync/blob_transfer.ts` と `local.ts` で、push の前の blob と lazy fetch を作る。
+  - [x] 3.4 最初の clone の前の検査で `blobs` を許す。
+- [x] 4. MCP と保全（要件 5.7・7.2・7.3・7.4、設計 8・12）_Depends: 1、2_
+  - [x] 4.1 `mcp_server.ts` がファイルを読み、upload し、引数を置き換える。
+  - [x] 4.2 `mcp_service.ts` に `kind:"images"` と `import_structure` の `image` を足す。
+  - [x] 4.3 `docs/protocols/mcp-map-operations.md` に画像の引数を書く。
+  - [x] 4.4 `remote_backup_cli.ts` が、まだ写していない blob を export 先へ写す。
 - [ ] 5. データの経路の受入（要件 8.4・8.5、設計「試験」）_Depends: 1〜4_
-  - [ ] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
+  - [x] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
   - [ ] 5.2 `dev-beta` に統合し、remote と端末を更新し、通常の Beta で確かめる。
 
 ## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
