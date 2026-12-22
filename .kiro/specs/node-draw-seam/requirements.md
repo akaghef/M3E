@@ -1,5 +1,7 @@
 # Requirements Document
 
+> **2026-12-19 の決定で一部を置き換えた。** node の描画の出力は SVG/DOM fragment ではなく、描画に依らない描画命令（`PaintCommand`）にする（[Decision_Pool 2026-12-19-001](../../../docs/06_Operations/Decision_Pool.md#2026-12-19-001)、[Render_Pipeline.md](../../../docs/03_Spec/Render_Pipeline.md)）。以下の SVG fragment に関する記述は、この決定より前のものである。
+
 ## Project Description (Input)
 
 **node-draw-seam** — positioned node を SVG/DOM fragment に描く nodeDraw seam と node-lab

@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { laneServer } = require("./lane_helpers");
+const { nodePaint } = require("../paint_scene");
 const open = laneServer(test);
 const fixture = require("../fixtures/lane_view.json");
 
@@ -15,8 +16,10 @@ test("agent modules can be toggled and removed independently on each map", async
   ]);
   const filter = page.getByRole("checkbox", { name: "担当だけ" });
   const palette = page.getByRole("checkbox", { name: "担当色" });
-  const body = page.locator('.node-hit[data-node-id="diagram"]').first();
-  const paint = () => body.evaluate(el => [getComputedStyle(el).fill, getComputedStyle(el).opacity]);
+  const paint = async () => {
+    const value = await nodePaint(page, "diagram");
+    return [value.fill, value.opacity];
+  };
   const base = await paint();
   await filter.check();
   await expect.poll(paint).toEqual([base[0], "0.18"]);

@@ -52,7 +52,7 @@ test("Lane crossing visible link stays above nodes while node/link selection and
  const editor=page.locator("textarea.inline-node-editor");await expect(editor).toBeVisible();await expect(editor).toHaveAttribute("data-node-id","viewer");
  await page.keyboard.press("Escape");
  await surfaceAction(page,"view","tree");
- const restored=await page.evaluate(()=>Array.from(document.querySelector('#canvas').children).map(el=>el.getAttribute('data-render-key')));
+ const restored=await page.evaluate(()=>window.m3ePaintRead?.()?.order || []);
  expect(restored).not.toContain("lane-visible-links");expect(restored.indexOf("links")).toBeLessThan(restored.indexOf("node:viewer"));
 });
 

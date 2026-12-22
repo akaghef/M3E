@@ -50,6 +50,7 @@ export function settleSaveCommand(): void {
  * Sends the edits since `base` as one Command.
  * Nothing changed: no request, answers as saved at `savedAt`.
  * The map has no row yet (404): falls back to the whole-map save.
+ * A 404 is not remembered. The next save tries `/commands` again.
  */
 export async function postSaveCommand(
   saveUrl: string,

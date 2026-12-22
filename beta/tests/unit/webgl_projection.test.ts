@@ -79,6 +79,7 @@ function projectionHarness() {
   let paint: PaintCommand[] = [];
   internals.sceneTiles = {setScene:vi.fn(scene => { paint = scene.commands; }),
     forEachPaint: (visit: (command: PaintCommand, slot: number) => void) => paint.forEach(visit),
+    accepts: () => true,
     updateCommands:vi.fn(),setEditingNode:vi.fn()};
   const draw = vi.spyOn(internals,"draw").mockImplementation(()=>{});
   vi.spyOn(internals,"uploadInteractionGeometry").mockImplementation(()=>{});

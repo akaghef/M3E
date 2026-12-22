@@ -1,0 +1,581 @@
+{
+ "visual": [
+  {
+   "file": "concreteness_axis.spec.js",
+   "title": "svg: j/k changes concreteness on the normal Tree without saving topology",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "concreteness_axis.spec.js",
+   "title": "cross-parent grouping and recursive scopes persist, undo, and reopen without changing level 0",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "concreteness_axis.spec.js",
+   "title": "copy, paste, export and undo retain contents hidden by a negative level",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "concreteness_axis.spec.js",
+   "title": "returning to level zero restores an entered scope and its selected content",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"b\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"b\"]')\n\n\n  89 | test('returning to level zero restores an entered scope and its selected content',async({page})=>{\n  90 |  await open(page,fixture(),{scope:'B',surfaceReady:true});\n> 91 |  await expect(page.locator('.node-hit[data-node-id=\"b\"]')).toBeVisible();\n     |                                                            ^\n  92 |  a"
+  },
+  {
+   "file": "edge_graphlink_edit.spec.js",
+   "title": "read-only line selection refuses all edit keys without writes",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "edge_graphlink_edit.spec.js",
+   "title": "tree right: parent label clears, cancellation has no undo entry, Delete preserves children",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"parent-child\"\nReceived: \"node\"\n\n  27 |   throw new Error('No editable GraphLink reached');\n  28 |  }\n> 29 |  expect((await inspect(page)).selection.kind).toBe(kind);\n     |                                               ^\n  30 | }\n  31 | for(const [kind,direction,renderer] of [\n  32 |  ['tree','right','svg'],['tree','right','webgl'],['timeline','right','svg'],\n    at choose (/Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/edge_graphlink_edit.spec.js:29:47)\n    at /Users/akaghef/dev/M3E-worktrees/rend"
+  },
+  {
+   "file": "edge_graphlink_edit.spec.js",
+   "title": "scatter right: parent label clears, cancellation has no undo entry, Delete preserves children",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"parent-child\"\nReceived: \"node\"\n\n  27 |   throw new Error('No editable GraphLink reached');\n  28 |  }\n> 29 |  expect((await inspect(page)).selection.kind).toBe(kind);\n     |                                               ^\n  30 | }\n  31 | for(const [kind,direction,renderer] of [\n  32 |  ['tree','right','svg'],['tree','right','webgl'],['timeline','right','svg'],\n    at choose (/Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/edge_graphlink_edit.spec.js:29:47)\n    at /Users/akaghef/dev/M3E-worktrees/rend"
+  },
+  {
+   "file": "edge_graphlink_selection.spec.js",
+   "title": "tree right svg: keyboard selection, full wrap, endpoints, editor boundary",
+   "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 11\n+ Received  +  1\n\n- Array [\n-   \"aggregate-one\",\n-   \"aggregate-three\",\n-   \"aggregate-two\",\n-   \"empty\",\n-   \"handoff\",\n-   \"lane-hidden\",\n-   \"reference\",\n-   \"return\",\n-   \"save\",\n- ]\n+ Array []\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  63 |   // Independent expected renderer set, not candidates fed back as their own oracle.\n  64 |   const expected=fixture.expected[kind];\n> 65 |   await expect.poll(()=>page.locator('.graph-link').evaluateAll(els=>els.map(el=>el.dataset.linkId).sort()))"
+  },
+  {
+   "file": "edge_graphlink_selection.spec.js",
+   "title": "tree right webgl: keyboard selection, full wrap, endpoints, editor boundary",
+   "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 11\n+ Received  +  1\n\n- Array [\n-   \"aggregate-one\",\n-   \"aggregate-three\",\n-   \"aggregate-two\",\n-   \"empty\",\n-   \"handoff\",\n-   \"lane-hidden\",\n-   \"reference\",\n-   \"return\",\n-   \"save\",\n- ]\n+ Array []\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  63 |   // Independent expected renderer set, not candidates fed back as their own oracle.\n  64 |   const expected=fixture.expected[kind];\n> 65 |   await expect.poll(()=>page.locator('.graph-link').evaluateAll(els=>els.map(el=>el.dataset.linkId).sort()))"
+  },
+  {
+   "file": "edge_graphlink_selection.spec.js",
+   "title": "scatter right svg: keyboard selection, full wrap, endpoints, editor boundary",
+   "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 10\n+ Received  +  1\n\n- Array [\n-   \"aggregate-one\",\n-   \"aggregate-three\",\n-   \"aggregate-two\",\n-   \"empty\",\n-   \"handoff\",\n-   \"reference\",\n-   \"return\",\n-   \"save\",\n- ]\n+ Array []\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  63 |   // Independent expected renderer set, not candidates fed back as their own oracle.\n  64 |   const expected=fixture.expected[kind];\n> 65 |   await expect.poll(()=>page.locator('.graph-link').evaluateAll(els=>els.map(el=>el.dataset.linkId).sort())).toEqual([...expect"
+  },
+  {
+   "file": "edge_graphlink_selection.spec.js",
+   "title": "scatter right webgl: keyboard selection, full wrap, endpoints, editor boundary",
+   "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 10\n+ Received  +  1\n\n- Array [\n-   \"aggregate-one\",\n-   \"aggregate-three\",\n-   \"aggregate-two\",\n-   \"empty\",\n-   \"handoff\",\n-   \"reference\",\n-   \"return\",\n-   \"save\",\n- ]\n+ Array []\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  63 |   // Independent expected renderer set, not candidates fed back as their own oracle.\n  64 |   const expected=fixture.expected[kind];\n> 65 |   await expect.poll(()=>page.locator('.graph-link').evaluateAll(els=>els.map(el=>el.dataset.linkId).sort())).toEqual([...expect"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "svg: initial graph, forward/reverse targets and selection stability",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\n  51 | async function expectFits(page, ids = null) {\n  52 |   const { boxes, safe } = await geometry(page, ids);\n> 53 |   expect(boxes.length).toBeGreaterThan(0);\n     |                        ^\n  54 |   for (const b of boxes) {\n  55 |     expect(b.left).toBeGreaterThanOrEqual(safe.left-1); expect(b.right).toBeLessThanOrEqual(safe.right+1);\n  56 |     expect(b.top).toBeGreaterThanOrEqual(safe.top-1); expect(b.bottom).toBeLessThanOrEqual(safe.bottom+1);\n    at expectFits (/Users/akaghef/dev/M3E-worktrees/render-dire"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "svg: collapsed descendants stay hidden; editing does not trigger fit",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\n  51 | async function expectFits(page, ids = null) {\n  52 |   const { boxes, safe } = await geometry(page, ids);\n> 53 |   expect(boxes.length).toBeGreaterThan(0);\n     |                        ^\n  54 |   for (const b of boxes) {\n  55 |     expect(b.left).toBeGreaterThanOrEqual(safe.left-1); expect(b.right).toBeLessThanOrEqual(safe.right+1);\n  56 |     expect(b.top).toBeGreaterThanOrEqual(safe.top-1); expect(b.bottom).toBeLessThanOrEqual(safe.bottom+1);\n    at expectFits (/Users/akaghef/dev/M3E-worktrees/render-dire"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "webgl: initial graph, forward/reverse targets and selection stability",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\n  51 | async function expectFits(page, ids = null) {\n  52 |   const { boxes, safe } = await geometry(page, ids);\n> 53 |   expect(boxes.length).toBeGreaterThan(0);\n     |                        ^\n  54 |   for (const b of boxes) {\n  55 |     expect(b.left).toBeGreaterThanOrEqual(safe.left-1); expect(b.right).toBeLessThanOrEqual(safe.right+1);\n  56 |     expect(b.top).toBeGreaterThanOrEqual(safe.top-1); expect(b.bottom).toBeLessThanOrEqual(safe.bottom+1);\n    at expectFits (/Users/akaghef/dev/M3E-worktrees/render-dire"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "webgl: collapsed descendants stay hidden; editing does not trigger fit",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\n  51 | async function expectFits(page, ids = null) {\n  52 |   const { boxes, safe } = await geometry(page, ids);\n> 53 |   expect(boxes.length).toBeGreaterThan(0);\n     |                        ^\n  54 |   for (const b of boxes) {\n  55 |     expect(b.left).toBeGreaterThanOrEqual(safe.left-1); expect(b.right).toBeLessThanOrEqual(safe.right+1);\n  56 |     expect(b.top).toBeGreaterThanOrEqual(safe.top-1); expect(b.bottom).toBeLessThanOrEqual(safe.bottom+1);\n    at expectFits (/Users/akaghef/dev/M3E-worktrees/render-dire"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "macOS physical Option+V, reverse, command fit and smaller viewport",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\n  51 | async function expectFits(page, ids = null) {\n  52 |   const { boxes, safe } = await geometry(page, ids);\n> 53 |   expect(boxes.length).toBeGreaterThan(0);\n     |                        ^\n  54 |   for (const b of boxes) {\n  55 |     expect(b.left).toBeGreaterThanOrEqual(safe.left-1); expect(b.right).toBeLessThanOrEqual(safe.right+1);\n  56 |     expect(b.top).toBeGreaterThanOrEqual(safe.top-1); expect(b.bottom).toBeLessThanOrEqual(safe.bottom+1);\n    at expectFits (/Users/akaghef/dev/M3E-worktrees/render-dire"
+  },
+  {
+   "file": "fit_cycle.spec.js",
+   "title": "webgl: camera-only fit retains scene and scope fit renders once",
+   "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('#board')\nExpected: \"true\"\nReceived: \"\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('#board')\n\n\n  16 |   });\n  17 |   await page.goto(`/viewer.html?renderer=${renderer}&map=fit-fixture${options.surface ? `&surface=${options.surface}` : ''}`);\n> 18 |   await expect(page.locator('#board')).toHaveAttribute('data-ready', 'true');\n     |                                        ^\n  19 |   if (renderer === 'webgl') await expect(page.locator('#webgl-canvas')).toBeVisible"
+  },
+  {
+   "file": "graph_link_attributes.spec.js",
+   "title": "viewer keeps API-created attributes after unrelated node edit, save and reload",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"n_1797732549404_e71dtt\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"n_1797732549404_e71dtt\"]')\n\n\n  50 |   await page.goto(`${baseUrl}/viewer.html?map=${encodeURIComponent(mapId)}&renderer=svg`);\n  51 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\", \"true\");\n> 52 |   await expect(page.locator(`.node-hit[data-node-id=\"${unrelated}\"]`)).toBeVisible();\n     |      "
+  },
+  {
+   "file": "graph_link_attributes.spec.js",
+   "title": "JSON export, import and export preserve GraphLink attributes",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"n_1797732575829_qua38k\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"n_1797732575829_qua38k\"]')\n\n\n  50 |   await page.goto(`${baseUrl}/viewer.html?map=${encodeURIComponent(mapId)}&renderer=svg`);\n  51 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\", \"true\");\n> 52 |   await expect(page.locator(`.node-hit[data-node-id=\"${unrelated}\"]`)).toBeVisible();\n     |      "
+  },
+  {
+   "file": "graph_link_attributes.spec.js",
+   "title": "viewer JSON read retains only string attribute values",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"n_1797732626417_zoc7ws\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"n_1797732626417_zoc7ws\"]')\n\n\n  50 |   await page.goto(`${baseUrl}/viewer.html?map=${encodeURIComponent(mapId)}&renderer=svg`);\n  51 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\", \"true\");\n> 52 |   await expect(page.locator(`.node-hit[data-node-id=\"${unrelated}\"]`)).toBeVisible();\n     |      "
+  },
+  {
+   "file": "keyboard_modes.spec.js",
+   "title": "Win32 webgl keyboard modes > Tab and Enter create exactly one node each and edit it before the next paint",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  29 |         if (renderer === \"webgl\") {\n  30 |           // Do not silently count SVG fallback as a passing WebGL regression.\n> 31 |           await expect.poll(()=>page.evaluate(()=>Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);\n     |           ^\n  32 |         }\n  33 |         await page.locator(\"#board\").focus();\n  34 |         await expect(page.locator(\"#board\")).toBeFocused();\n    at /Users/akaghe"
+  },
+  {
+   "file": "keyboard_modes.spec.js",
+   "title": "Win32 webgl keyboard modes > platform shortcuts, IME and native text events cannot leak into Navigate",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  29 |         if (renderer === \"webgl\") {\n  30 |           // Do not silently count SVG fallback as a passing WebGL regression.\n> 31 |           await expect.poll(()=>page.evaluate(()=>Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);\n     |           ^\n  32 |         }\n  33 |         await page.locator(\"#board\").focus();\n  34 |         await expect(page.locator(\"#board\")).toBeFocused();\n    at /Users/akaghe"
+  },
+  {
+   "file": "lane_graphlink_layers.spec.js",
+   "title": "Lane crossing visible link stays above nodes while node/link selection and F2 editing work",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "lane_graphlink_layers.spec.js",
+   "title": "Lane crossing visible link permits drag start on its middle node",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "lane_view.spec.js",
+   "title": "scope Lane, links, labels and preferences survive real save and reopening",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "lane_view.spec.js",
+   "title": "Tree to Lane to Tree leaves all nodes and GraphLinks intact and restores Lane preferences",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "lane_view.spec.js",
+   "title": "Lane navigation offers only right/down, has no parent-child Edge Route and retains Link Route",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "lane_view.spec.js",
+   "title": "A-sys keeps 25 grandchildren on six sibling-ordered centerlines in down and right",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"asys\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"asys\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "layout_integrity.spec.js",
+   "title": "structured layout integrity > Tree right edges attach to source and target side ports",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 18\nReceived: 0\n\n  74 |   const result = await diagnose(page);\n  75 |   expect(result.ok, JSON.stringify(result.issues, null, 2)).toBe(true);\n> 76 |   expect(result.labelCount).toBe(18);\n     |                             ^\n  77 |   expect(result.hitCount).toBe(18);\n  78 | }\n  79 |\n    at expectLayoutClean (/Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/layout_integrity.spec.js:76:29)\n    at /Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/layout_integrity.spec.js:109:5"
+  },
+  {
+   "file": "linear_panel_explicit.spec.js",
+   "title": "initial display, tree editing and real external append do not generate linear text",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "linear_panel_explicit.spec.js",
+   "title": "explicit focus loads text, external append preserves the memo, explicit reload regenerates",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "linear_panel_explicit.spec.js",
+   "title": "scope navigation leaves text alone until explicit focus and saves into the correct scope",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "pen_annotations.spec.js",
+   "title": "saved pen annotations render as SVG paths",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('path.annotation-pen')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('path.annotation-pen')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  50 |   await launchViewer(page, map);\n  51 |\n> 52 |   await expect(page.locator(\"path.annotation-pen\")).toHaveCount(1);\n     |                                                     ^\n  53 |   await expect(page.locator(\"path.annotation-pen\").first()).toHaveAttribute(\"data-annotation-id\", "
+  },
+  {
+   "file": "pen_annotations.spec.js",
+   "title": "drawing toolbar controls pen style and date labels",
+   "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator: locator('path.annotation-pen:not(.annotation-pen-draft)').first()\nExpected: \"#e64980\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('path.annotation-pen:not(.annotation-pen-draft)').first()\n\n\n  108 |\n  109 |   const penPath = page.locator(\"path.annotation-pen:not(.annotation-pen-draft)\").first();\n> 110 |   await expect(penPath).toHaveAttribute(\"stroke\", \"#e64980\");\n      |                         ^\n  111 |   await expect(penPath).toHaveAttribute("
+  },
+  {
+   "file": "pen_annotations.spec.js",
+   "title": "graph links render as smooth curves",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('path.graph-link').first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('path.graph-link').first()\n\n\n  137 |\n  138 |   const graphLink = page.locator(\"path.graph-link\").first();\n> 139 |   await expect(graphLink).toBeVisible();\n      |                           ^\n  140 |   await expect(graphLink).toHaveAttribute(\"d\", / C /);\n  141 | });\n  142 |\n    at /Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/pen_annotations"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "svg Tree drag starts, reparents, and Undo restores the parent",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "webgl Tree drag starts, reparents, and Undo restores the parent",
+   "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: [\"5\", \"1\"]\nReceived array: []\n\nCall Log:\n- Test timeout of 30000ms exceeded\n\n  86 |     await page.screenshot({ path: testInfo.outputPath(\"tree-reparent-preview.png\") });\n  87 |     await page.mouse.up();\n> 88 |     await expect.poll(() => treeEdges(page)).toContainEqual([\"5\", \"1\"]);\n     |     ^\n  89 |     expect(await treeEdges(page)).not.toContainEqual([\"root\", \"1\"]);\n  90 |     await page.keyboard.press(\"Meta+z\");\n  91 |     await expect.poll(() => treeEdges(page)).toEqual(before);\n    at /Users/akaghef/dev/"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "default Tree drag starts, reparents, and Undo restores the parent",
+   "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: [\"5\", \"1\"]\nReceived array: []\n\nCall Log:\n- Test timeout of 30000ms exceeded\n\n  86 |     await page.screenshot({ path: testInfo.outputPath(\"tree-reparent-preview.png\") });\n  87 |     await page.mouse.up();\n> 88 |     await expect.poll(() => treeEdges(page)).toContainEqual([\"5\", \"1\"]);\n     |     ^\n  89 |     expect(await treeEdges(page)).not.toContainEqual([\"root\", \"1\"]);\n  90 |     await page.keyboard.press(\"Meta+z\");\n  91 |     await expect.poll(() => treeEdges(page)).toEqual(before);\n    at /Users/akaghef/dev/"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "svg Tree reorder reaches last, first and middle slots",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "svg Tree multi-selection moves together and one Undo restores both",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "svg Escape cancels a pending drop, root cannot move, and the next drag works",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "webgl Tree reorder reaches last, first and middle slots",
+   "error": "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 7\n+ Received  + 1\n\n- Array [\n-   \"2\",\n-   \"3\",\n-   \"4\",\n-   \"5\",\n-   \"1\",\n- ]\n+ Array []\n\nCall Log:\n- Test timeout of 30000ms exceeded\n\n  112 |       await page.screenshot({path:testInfo.outputPath(`reorder-${source}-${target}.png`)});\n  113 |       await page.mouse.up();\n> 114 |       await expect.poll(order).toEqual(expected);\n      |       ^\n  115 |       await page.keyboard.press(\"Meta+z\");\n  116 |       await expect.poll(order).toEqual([\"1\",\"2\",\"3\",\"4\",\"5\"]);\n  117 |     }\n    at /Users/akaghef/dev/M3E-worktrees/ren"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "webgl Tree multi-selection moves together and one Undo restores both",
+   "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: [\"5\", \"1\"]\nReceived array: []\n\nCall Log:\n- Test timeout of 30000ms exceeded\n\n  128 |     await expect(page.locator(\"#meta\")).toContainText(\"drop-target: child of 5\");\n  129 |     await page.mouse.up();\n> 130 |     await expect.poll(() => treeEdges(page)).toContainEqual([\"5\",\"1\"]);\n      |     ^\n  131 |     await expect.poll(() => treeEdges(page)).toContainEqual([\"5\",\"2\"]);\n  132 |     await page.keyboard.press(\"Meta+z\");\n  133 |     await expect.poll(() => treeEdges(page)).toEqual(before);\n    at /Users/akaghef/"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "webgl Escape cancels a pending drop, root cannot move, and the next drag works",
+   "error": "Error: expect(received).toContainEqual(expected) // deep equality\n\nExpected value: [\"5\", \"1\"]\nReceived array: []\n\nCall Log:\n- Test timeout of 30000ms exceeded\n\n  146 |     expect(storage.writes).toHaveLength(0);\n  147 |     await dragOnto(page,renderer,\"1\",\"5\"); await page.mouse.up();\n> 148 |     await expect.poll(() => treeEdges(page)).toContainEqual([\"5\",\"1\"]);\n      |     ^\n  149 |   });\n  150 | }\n  151 |\n    at /Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/render_interaction_updates.spec.js:148:5"
+  },
+  {
+   "file": "render_interaction_updates.spec.js",
+   "title": "SVG reorder preview preserves layout, reaches the final slot, and supports Undo",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "render_updates.spec.js",
+   "title": "svg: inspector reports real updates without causing scene redraws",
+   "error": "Error: expect(locator).toHaveAttribute(expected) failed\n\nLocator:  locator('#board')\nExpected: \"1\"\nReceived: \"2\"\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveAttribute\" with timeout 10000ms\n  - waiting for locator('#board')\n    14 × locator resolved to <div id=\"board\" tabindex=\"0\" class=\"board\" data-ready=\"true\" data-render-revision=\"2\" data-concreteness-level=\"0\" data-keyboard-mode=\"navigate\" data-edit-work=\"{\"incremental\":false,\"measured\":0,\"layouts\":0,\"branches\":0,\"nodes\":7,\"edges\":6,\"fragments\":0}\">…</div>\n       - unexpected value \"2\"\n\n\n  38 |     await page.waitForTimeout(1200);\n  39 |"
+  },
+  {
+   "file": "render_updates.spec.js",
+   "title": "webgl: inspector reports real updates without causing scene redraws",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  20 |     const count = key => panel.locator(`[data-metric=\"${key}\"] [data-value=\"count\"]`);\n  21 |     await expect.poll(async () => Number(await count('render').textContent())).toBeGreaterThan(0);\n> 22 |     if (renderer === 'webgl') await expect.poll(async () => Number(await count('draw').textContent())).toBeGreaterThan(0);\n     |                               ^\n  23 |     const revision = await page.locator('#board').getAttribute('data-render"
+  },
+  {
+   "file": "scatter_surface.spec.js",
+   "title": "scatter surface renders descendants and edits visible edges",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text.label-node[data-node-id=\"alpha\"]')\nExpected substring: \"Alpha\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('text.label-node[data-node-id=\"alpha\"]')\n\n\n  130 |   await expect(page.locator(\".scatter-node-circle[data-node-id='root']\")).toHaveCount(0);\n  131 |   await expect(page.locator(\"text.label-root\", { hasText: \"Scatter Root\" })).toHaveCount(0);\n> 132 |   await expect(page.locator('text.label-node[data-node-id=\"alpha\"]')).toContainTe"
+  },
+  {
+   "file": "scatter_surface.spec.js",
+   "title": "scatter surface renders collapsed tree anchors as expandable graph groups",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('.scatter-node-circle.scatter-group[data-node-id=\\'alpha\\']')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('.scatter-node-circle.scatter-group[data-node-id=\\'alpha\\']')\n    13 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  168 |   await clickLegacy(page, \"#view-scatter\");\n  169 |   await expect(page.locator(\"#mode-meta\")).toContainText(\"/ Disperse\");\n> 170 |   await expect(page.locator(\".scatter-node-circle.scatter-group[data-n"
+  },
+  {
+   "file": "scope_layout_diff.spec.js",
+   "title": "svg: cross-scope alias dependency is updated",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text[data-node-id=\"child-b\"]')\nExpected substring: \"Referenced text\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('text[data-node-id=\"child-b\"]')\n\n\n  71 |     const records = await external(page, url, 'grandchild-c1', 'Referenced text\\nextra line\\nmore');\n  72 |     expect(records.some(w => w.layouts === 1 && w.measured === 1)).toBe(true);\n> 73 |     await expect(page.locator('text[data-node-id=\"child-b\"]')).toContainText('Referenced text')"
+  },
+  {
+   "file": "scope_layout_diff.spec.js",
+   "title": "webgl: unrelated scope edits and append reuse layout; affected edits invalidate it",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  45 |     fixture.state.nodes['child-c'].nodeType = 'folder';\n  46 |     const { url } = await open(page, fixture, { renderer, surfaceReady: true });\n> 47 |     if (renderer === 'webgl') await expect.poll(() => page.evaluate(() => Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);\n     |                               ^\n  48 |     const rootGeometry = await geometry(page);\n  49 |     await enterA(page);\n  50 |"
+  },
+  {
+   "file": "scope_layout_diff.spec.js",
+   "title": "webgl: cross-scope alias dependency is updated",
+   "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  68 |     Object.assign(fixture.state.nodes['child-b'], { nodeType: 'alias', targetNodeId: 'grandchild-c1', aliasLabel: '', access: 'read' });\n  69 |     const { url } = await open(page, fixture, { renderer, surfaceReady: true });\n> 70 |     if (renderer === 'webgl') await expect.poll(() => page.evaluate(() => Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);\n     |                               ^\n  71 |    "
+  },
+  {
+   "file": "scope_layout_diff.spec.js",
+   "title": "timeline: reuse unchanged scope and refresh settings and preview dependencies",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "scope_layout_diff.spec.js",
+   "title": "system: reuse unchanged scope and refresh settings and preview dependencies",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "scope_mcp_live.spec.js",
+   "title": "sqlite > open scope view follows MCP import and subtree delete, then Surface PN reaches Lane",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text[data-node-id=\"grandchild-a1\"]')\nExpected substring: \"Grandchild A1\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('text[data-node-id=\"grandchild-a1\"]')\n\n\n  29 |   await expect(page.locator(\"#meta\")).toHaveAttribute(\"data-scope-id\", \"child-a\");\n  30 |   await expect(page.locator(\"#meta\")).toHaveAttribute(\"data-selected-node-id\", \"child-a\");\n> 31 |   await expect(page.locator('text[data-node-id=\"grandchild-a1\"]')).toContainText(\"Grandchil"
+  },
+  {
+   "file": "scope_mcp_live.spec.js",
+   "title": "record store > open scope view follows MCP import and subtree delete, then Surface PN reaches Lane",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text[data-node-id=\"grandchild-a1\"]')\nExpected substring: \"Grandchild A1\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('text[data-node-id=\"grandchild-a1\"]')\n\n\n  29 |   await expect(page.locator(\"#meta\")).toHaveAttribute(\"data-scope-id\", \"child-a\");\n  30 |   await expect(page.locator(\"#meta\")).toHaveAttribute(\"data-selected-node-id\", \"child-a\");\n> 31 |   await expect(page.locator('text[data-node-id=\"grandchild-a1\"]')).toContainText(\"Grandchil"
+  },
+  {
+   "file": "scope_plane.spec.js",
+   "title": "a child outside a scope shows beside the entry and not inside; Shift+F moves a child across",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "shortcuts.spec.js",
+   "title": "T: template completion > T opens template completion and applies only template children to active node",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('text').filter({ hasText: /^5W1H$/ })\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('text').filter({ hasText: /^5W1H$/ })\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  314 |     expect(await getNodeCount(page)).toBe(before + 6);\n  315 |     await expectStatusContains(page, \"Template applied: 5W1H (6 node(s), 0 skipped)\");\n> 316 |     await expect(page.locator(\"text\").filter({ hasText: /^5W1H$/ })).toHaveCount(1);\n      |"
+  },
+  {
+   "file": "shortcuts.spec.js",
+   "title": "Incoming edge label shortcuts > Alt+L edits the selected node parent edge label",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('text.edge-label').filter({ hasText: 'blocks' })\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('text.edge-label').filter({ hasText: 'blocks' })\n\n\n  731 |     await waitForRender(page);\n  732 |\n> 733 |     await expect(page.locator(\"text.edge-label\", { hasText: \"blocks\" })).toBeVisible();\n      |                                                                          ^\n  734 |     await expectStatusContains(page, \"Edge label updated.\");"
+  },
+  {
+   "file": "shortcuts.spec.js",
+   "title": "Incoming edge label shortcuts > Alt+Enter edits the selected node parent edge label",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('text.edge-label').filter({ hasText: 'depends on' })\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('text.edge-label').filter({ hasText: 'depends on' })\n\n\n  751 |     await waitForRender(page);\n  752 |\n> 753 |     await expect(page.locator(\"text.edge-label\", { hasText: \"depends on\" })).toBeVisible();\n      |                                                                              ^\n  754 |     await expectStatusContains(page, \"Edge l"
+  },
+  {
+   "file": "shortcuts.spec.js",
+   "title": "Viewport pan > drag pan moves the linear panel with tree content during motion",
+   "error": "Error: page.evaluate: Error: Selected visual node is not rendered.\n    at eval (eval at evaluate (:290:30), <anonymous>:4:13)\n    at UtilityScript.evaluate (<anonymous>:292:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at eval (eval at evaluate (:290:30), <anonymous>:4:13)\n    at UtilityScript.evaluate (<anonymous>:292:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)\n    at selectedVisualCenter (/Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/shortcuts.spec.js:63:15)\n    at /Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/shortc"
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "selection frame and resize handle share target and follow selection, pan and zoom",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "long labels wrap; corner resize reflows, undo/redo and reload retain width and text",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "30 additions keep native scroll at zero, camera scale stable and pointer zoom anchored",
+   "error": "Test timeout of 60000ms exceeded."
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "default wrapping preference persists and does not override manually resized nodes",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "touch pinch from background follows its midpoint and transitions back to pan",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "surface_camera_resize.spec.js",
+   "title": "touch pinch from node follows its midpoint and transitions back to pan",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "theme_text_color.spec.js",
+   "title": "webgl surface text changes light → dark → light without reload",
+   "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('#canvas .label-node[data-node-id=\"a\"]')\nExpected: \"Alpha\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('#canvas .label-node[data-node-id=\"a\"]')\n\n\n  38 |     buffer: Buffer.from(JSON.stringify(fixture)),\n  39 |   });\n> 40 |   await expect(page.locator('#canvas .label-node[data-node-id=\"a\"]')).toHaveText(\"Alpha\");\n     |                                                                       ^\n  41 | }\n  42 |\n  43 | // Expected colors are the existin"
+  },
+  {
+   "file": "theme_text_color.spec.js",
+   "title": "svg surface text changes light → dark → light without reload",
+   "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('#canvas .label-node[data-node-id=\"a\"]')\nExpected: \"Alpha\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('#canvas .label-node[data-node-id=\"a\"]')\n\n\n  38 |     buffer: Buffer.from(JSON.stringify(fixture)),\n  39 |   });\n> 40 |   await expect(page.locator('#canvas .label-node[data-node-id=\"a\"]')).toHaveText(\"Alpha\");\n     |                                                                       ^\n  41 | }\n  42 |\n  43 | // Expected colors are the existin"
+  },
+  {
+   "file": "theme_text_color.spec.js",
+   "title": "Lane heading, names and counts use theme tokens live in both directions",
+   "error": "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('#canvas .label-node[data-node-id=\"a\"]')\nExpected: \"Alpha\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toHaveText\" with timeout 10000ms\n  - waiting for locator('#canvas .label-node[data-node-id=\"a\"]')\n\n\n  38 |     buffer: Buffer.from(JSON.stringify(fixture)),\n  39 |   });\n> 40 |   await expect(page.locator('#canvas .label-node[data-node-id=\"a\"]')).toHaveText(\"Alpha\");\n     |                                                                       ^\n  41 | }\n  42 |\n  43 | // Expected colors are the existin"
+  },
+  {
+   "file": "viewer_display_scripts.spec.js",
+   "title": "agent modules can be toggled and removed independently on each map",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"diagram\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"diagram\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |       "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "Lane filter never covers top-bar controls or Inspector across window resizes",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"asys\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"asys\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "filter remeasures changing top-bar contents without a window resize",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "tree: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "timeline: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "logic-chart: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "system: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "scatter: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "lane: filter-only geometry and render counts remain unchanged",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "Tree svg: exact opacity sets, selection, counts, text/arrow paint and reset",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "same-map scope changes retain selections while missing keys disable the axis",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter_renderers.spec.js",
+   "title": "GraphLink selection, editing and drag redraw preserve dimming",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter.spec.js",
+   "title": "Lane down: independent sets, counts, geometry, reset and persistence",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"asys\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"asys\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter.spec.js",
+   "title": "Lane right: independent sets, counts, geometry, reset and persistence",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"asys\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"asys\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_filter.spec.js",
+   "title": "menus, keyboard, disabled explanations, zero counts and map reset",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"asys\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"asys\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer_surface_edge_paths.spec.js",
+   "title": "viewer renders every surface mode and direction through its live edge path",
+   "error": "Error: expect(locator).toBeAttached() failed\n\nLocator: locator('.node-hit').first()\nExpected: attached\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeAttached\" with timeout 10000ms\n  - waiting for locator('.node-hit').first()\n\n\n  21 |       }, { mode, direction });\n  22 |       await expect(page.locator(\"#canvas\")).toBeAttached();\n> 23 |       await expect(page.locator(\".node-hit\").first()).toBeAttached();\n     |                                                       ^\n  24 |       await expect(page.locator(\"#mode-meta\")).toContainText(`/ ${modeLabel}`);\n  25 |       aw"
+  },
+  {
+   "file": "viewer_surface_edge_paths.spec.js",
+   "title": "Radial in the product viewer > Radial settles around the root and draws both kinds of edge",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('.node-hit[data-node-id=\"root\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('.node-hit[data-node-id=\"root\"]')\n\n\n   at lane_helpers.js:32\n\n  30 |   await expect(page.locator(\"#board\")).toHaveAttribute(\"data-ready\",\"true\");\n  31 |   const initialNode=state.nodes.diagram ? \"diagram\" : state.rootId;\n> 32 |   if(!options.surfaceReady)await expect(page.locator(`.node-hit[data-node-id=\"${initialNode}\"]`)).toBeVisible();\n     |             "
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer drag reparent to root",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('text.label-node').filter({ hasText: 'Background' }).first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('text.label-node').filter({ hasText: 'Background' }).first()\n\n\n  84 |   const target = page.locator(\"text.label-root\", { hasText: targetText }).first();\n  85 |\n> 86 |   await expect(source).toBeVisible();\n     |                        ^\n  87 |   await expect(target).toBeVisible();\n  88 |\n  89 |   const sourceId = await source.getAt"
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer range select multi reparent",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer multi drag reparent",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer multi reparent ignores root in marked sources",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer add graph link by toolbar flow",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer renders persisted graph link",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('path.graph-link[data-link-id=\\'link_1\\']')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('path.graph-link[data-link-id=\\'link_1\\']')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  323 |\n  324 |   expect(await getLinkCount(page)).toBe(1);\n> 325 |   await expect(page.locator(\"path.graph-link[data-link-id='link_1']\")).toHaveCount(1);\n      |                                                                        ^\n  326 | })"
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer renders tabular registered component and selects backing row",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('foreignObject[data-component-kind=\\'tabular\\']')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('foreignObject[data-component-kind=\\'tabular\\']')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  360 |   await loadJsonDoc(page, map);\n  361 |\n> 362 |   await expect(page.locator(\"foreignObject[data-component-kind='tabular']\")).toHaveCount(1);\n      |                                                                              "
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer renders tabular legacy view type and falls back on invalid component spec",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('foreignObject[data-component-kind=\\'tabular\\']')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('foreignObject[data-component-kind=\\'tabular\\']')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  388 |   await loadJsonDoc(page, map);\n  389 |\n> 390 |   await expect(page.locator(\"foreignObject[data-component-kind='tabular']\")).toHaveCount(1);\n      |                                                                              "
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer tabular toggle writes canonical component behavior",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('foreignObject[data-component-kind=\\'tabular\\']')\nExpected: 1\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('foreignObject[data-component-kind=\\'tabular\\']')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  415 |   await page.dispatchEvent(\"#component-tabular-toggle\", \"click\");\n  416 |\n> 417 |   await expect(page.locator(\"foreignObject[data-component-kind='tabular']\")).toHaveCount(1);\n      |                                            "
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "viewer drag reorder above sibling keeps same parent",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('text.label-node').filter({ hasText: 'C2-2' }).first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('text.label-node').filter({ hasText: 'C2-2' }).first()\n\n\n  465 |   const target = page.locator(\"text.label-node\", { hasText: \"C2-1\" }).first();\n  466 |\n> 467 |   await expect(source).toBeVisible();\n      |                        ^\n  468 |   await expect(target).toBeVisible();\n  469 |\n  470 |   const sourceBox = await source.boundingBox()"
+  },
+  {
+   "file": "viewer.visual.spec.js",
+   "title": "meeting card renders escaped fields and retains ordinary child nodes",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('[data-component-kind=\"meeting-card\"]')\nExpected substring: \"次回の判断\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('[data-component-kind=\"meeting-card\"]')\n\n\n  525 |   } } });\n  526 |   const face = page.locator('[data-component-kind=\"meeting-card\"]');\n> 527 |   await expect(face).toContainText(\"次回の判断\");\n      |                      ^\n  528 |   await expect(face).toContainText(\"<em>比較中</em>\");\n  529 |   await expect(face.locator(\"em\")).toHaveCo"
+  },
+  {
+   "file": "webgl_projection.spec.js",
+   "title": "unavailable WebGL retains the fitted SVG camera on opening a meeting",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('.meeting-card')\nExpected: 12\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('.meeting-card')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  388 |   await expect(page.locator(\"#webgl-canvas\")).toHaveAttribute(\"data-context-unavailable\", \"true\");\n  389 |   await expect(page.locator(\"#webgl-canvas\")).toBeHidden();\n> 390 |   await expect(page.locator(\".meeting-card\")).toHaveCount(12);\n      |                                              "
+  },
+  {
+   "file": "workbench_progressive_nav.spec.js",
+   "title": "Workbench progressive navigation > Node Vault output passes the selected root after saving current edits",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "workbench_progressive_nav.spec.js",
+   "title": "Workbench progressive navigation > Node output downloads the complete selected subtree as json",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "workbench_progressive_nav.spec.js",
+   "title": "Workbench progressive navigation > Node output downloads the complete selected subtree as mm",
+   "error": "Test timeout of 30000ms exceeded."
+  },
+  {
+   "file": "workbench_progressive_nav.spec.js",
+   "title": "Workbench progressive navigation > E toggles selected node collapse and expand",
+   "error": "Error: expect(received).toBeGreaterThan(expected)\n\nExpected: > 0\nReceived:   0\n\nCall Log:\n- Timeout 10000ms exceeded while waiting on the predicate\n\n  455 |\n  456 |     await page.keyboard.press(\"E\");\n> 457 |     await expect.poll(() => page.locator(\".collapsed-badge\").count()).toBeGreaterThan(0);\n      |     ^\n  458 |\n  459 |     await page.keyboard.press(\"E\");\n  460 |     await expect.poll(() => page.locator(\".collapsed-badge\").count()).toBe(0);\n    at /Users/akaghef/dev/M3E-worktrees/render-direct-paint/beta/tests/visual/workbench_progressive_nav.spec.js:457:5"
+  },
+  {
+   "file": "workbench_ui.spec.js",
+   "title": "M3E Workbench UI > renders Miro-style workbench chrome without changing the canvas surface",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('svg text').filter({ hasText: 'Test Root' }).first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('svg text').filter({ hasText: 'Test Root' }).first()\n\n\n  15 |     await expect(page.locator(\"#canvas\")).toBeVisible();\n  16 |     await expect(page.locator(\"#meta\")).toContainText(\"nodes:\");\n> 17 |     await expect(page.locator(\"svg text\").filter({ hasText: \"Test Root\" }).first()).toBeVisible();\n     |                                      "
+  },
+  {
+   "file": "workbench_ui.spec.js",
+   "title": "M3E Workbench UI > toggles the inspector panel without hiding the canvas surface",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('svg text').filter({ hasText: 'Test Root' }).first()\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('svg text').filter({ hasText: 'Test Root' }).first()\n\n\n  66 |     await expect(page.getByRole(\"button\", { name: \"Show inspector\" })).toBeVisible();\n  67 |     await expect(page.locator(\"#canvas\")).toBeVisible();\n> 68 |     await expect(page.locator(\"svg text\").filter({ hasText: \"Test Root\" }).first()).toBeVisible();\n     |                 "
+  }
+ ],
+ "e2e": [
+  {
+   "file": "agent_node_map.spec.js",
+   "title": "standard zoom keeps Agent detail fixed and the verified icon keeps playing",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('[data-agent-node-id=\"agent\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('[data-agent-node-id=\"agent\"]')\n\n\n  15 |   expect((await request.post(`/api/maps/${id}`, { data: { version: 1, savedAt: new Date().toISOString(), state } })).ok()).toBeTruthy();\n  16 |   await page.goto(`/viewer.html?map=${id}`);\n> 17 |   await expect(page.locator('[data-agent-node-id=\"agent\"]')).toBeVisible();\n     |                                           "
+  },
+  {
+   "file": "node_path_copy.spec.js",
+   "title": "scope context menu reports failure when every clipboard route is unavailable",
+   "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: locator('rect.node-hit[data-node-id=\"n_1785589333513_xiueid\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for locator('rect.node-hit[data-node-id=\"n_1785589333513_xiueid\"]')\n\n\n  63 | async function invokeContextMenuCopy(page) {\n  64 |   const scopeHit = page.locator(`rect.node-hit[data-node-id=\"${TARGET_SCOPE_ID}\"]`);\n> 65 |   await expect(scopeHit).toBeVisible();\n     |                          ^\n  66 |   await scopeHit.click({ button: \"right\", force:"
+  },
+  {
+   "file": "orrery_network.spec.js",
+   "title": "NETWORK shares the Viewer canvas, protects authoring, updates evidence, and rolls back",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-orrery-node-id]')\nExpected: 2\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-orrery-node-id]')\n    13 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  28 |   });\n  29 |   await page.goto(`/viewer.html?localMapId=${id}&network=1`);\n> 30 |   await expect(page.locator('[data-orrery-node-id]')).toHaveCount(2);\n     |                                                       ^\n  31 |   await page.locator('#orrery-network-panel summary').c"
+  },
+  {
+   "file": "orrery_network.spec.js",
+   "title": "runtime drag and tuning stay out of authoring persistence",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-orrery-node-id]')\nExpected: 2\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-orrery-node-id]')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  28 |   });\n  29 |   await page.goto(`/viewer.html?localMapId=${id}&network=1`);\n> 30 |   await expect(page.locator('[data-orrery-node-id]')).toHaveCount(2);\n     |                                                       ^\n  31 |   await page.locator('#orrery-network-panel summary').c"
+  },
+  {
+   "file": "orrery_network.spec.js",
+   "title": "runtime input focus preserves native range keys without authoring undo or redo",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-orrery-node-id]')\nExpected: 2\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-orrery-node-id]')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  28 |   });\n  29 |   await page.goto(`/viewer.html?localMapId=${id}&network=1`);\n> 30 |   await expect(page.locator('[data-orrery-node-id]')).toHaveCount(2);\n     |                                                       ^\n  31 |   await page.locator('#orrery-network-panel summary').c"
+  },
+  {
+   "file": "orrery_network.spec.js",
+   "title": "drag release keeps the newest queued observation after an older arrival",
+   "error": "Error: expect(locator).toHaveCount(expected) failed\n\nLocator:  locator('[data-orrery-node-id]')\nExpected: 2\nReceived: 0\nTimeout:  10000ms\n\nCall log:\n  - Expect \"toHaveCount\" with timeout 10000ms\n  - waiting for locator('[data-orrery-node-id]')\n    14 × locator resolved to 0 elements\n       - unexpected value \"0\"\n\n\n  28 |   });\n  29 |   await page.goto(`/viewer.html?localMapId=${id}&network=1`);\n> 30 |   await expect(page.locator('[data-orrery-node-id]')).toHaveCount(2);\n     |                                                       ^\n  31 |   await page.locator('#orrery-network-panel summary').c"
+  },
+  {
+   "file": "persistence_feel.spec.js",
+   "title": "keyboard edits are stored and survive a reload",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text.label-node[data-node-id=\"B\"]').first()\nExpected substring: \"Bravo renamed\"\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 10000ms\n  - waiting for locator('text.label-node[data-node-id=\"B\"]').first()\n\n\n  167 |   await page.reload();\n  168 |   await expect(page.locator(\"#meta\")).toContainText(\"nodes: 6\", { timeout: 30_000 });\n> 169 |   await expect(page.locator('text.label-node[data-node-id=\"B\"]').first()).toContainText(\"Bravo renamed\");\n      |                          "
+  },
+  {
+   "file": "persistence_feel.spec.js",
+   "title": "an edit in one tab reaches a second tab without a reload",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text.label-node[data-node-id=\"A\"]').first()\nExpected substring: \"Alpha from tab one\"\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('text.label-node[data-node-id=\"A\"]').first()\n\n\n  228 |   await nextSave(saves, () => editSelected(first, \"Alpha from tab one\"));\n  229 |\n> 230 |   await expect(second.locator('text.label-node[data-node-id=\"A\"]').first()).toContainText(\"Alpha from tab one\", { timeout: 15_000 });\n      |                            "
+  },
+  {
+   "file": "persistence_feel.spec.js",
+   "title": "a write through the MCP route shows in the open viewer and is not overwritten by the next viewer edit",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text.label-node[data-node-id=\"B\"]').first()\nExpected substring: \"Bravo from agent\"\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('text.label-node[data-node-id=\"B\"]').first()\n\n\n  251 |   });\n  252 |\n> 253 |   await expect(page.locator('text.label-node[data-node-id=\"B\"]').first()).toContainText(\"Bravo from agent\", { timeout: 15_000 });\n      |                                                                           ^\n  254 |\n  255 |   await p"
+  },
+  {
+   "file": "scope_partial_load.spec.js",
+   "title": "a forced whole-map save is blocked in scope view",
+   "error": "Error: expect(locator).toContainText(expected) failed\n\nLocator: locator('text.label-node[data-node-id=\"s_g0\"]').first()\nExpected substring: \"Renamed by another writer\"\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toContainText\" with timeout 15000ms\n  - waiting for locator('text.label-node[data-node-id=\"s_g0\"]').first()\n\n\n  379 |   // Taking the server's version reloads the scope view, not the whole map.\n  380 |   await page.locator(\"#conflict-use-remote\").click();\n> 381 |   await expect(page.locator('text.label-node[data-node-id=\"s_g0\"]').first()).toContainText(\"Renamed "
+  }
+ ]
+}

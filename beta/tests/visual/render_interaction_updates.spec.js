@@ -1,4 +1,5 @@
 const {test,expect}=require("@playwright/test");
+const { read, nodeBox, edgePairs, expectNode, rememberNode, rememberedNode, nodeOrder, reorderLine } = require("../paint_scene");
 const fixture=require("../fixtures/reorder-five-siblings.json");
 test.use({launchOptions:{args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]}});
 
@@ -47,6 +48,8 @@ async function waitForViewSettled(page) {
 async function nodeBounds(page, renderer, id) {
   // Undo updates the tree before the next WebGL projection frame is presented.
   await waitForViewSettled(page);
+  const scene = await read(page);
+  if (scene?.direct) return nodeBox(page, id);
   if (renderer === "svg") return page.locator(`.node-hit[data-node-id="${id}"]`).boundingBox();
   await expect(page.locator("#webgl-canvas")).toBeVisible();
   return page.evaluate(id => {
@@ -66,8 +69,7 @@ async function dragOnto(page, renderer, source, target) {
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
 }
 
-const treeEdges = page => page.locator("#canvas .edge").evaluateAll(elements => elements.map(el =>
-  [el.dataset.sourceNodeId, el.dataset.targetNodeId]));
+const treeEdges = page => edgePairs(page);
 
 for (const renderer of ["svg", "webgl", "default"]) {
   test(`${renderer} Tree drag starts, reparents, and Undo restores the parent`, async ({ page }, testInfo) => {
@@ -108,7 +110,7 @@ for (const renderer of ["svg", "webgl"]) {
       await expect(page.locator("#meta")).toContainText("drop-target: reorder in");
       if (renderer === "webgl") {
         await expect.poll(() => page.evaluate(() => window.__m3eWebGLProjection.getDebugState().reorderLine)).not.toBeNull();
-      } else await expect(page.locator(".reorder-line")).toHaveCount(1);
+      } else await expect.poll(() => reorderLine(page)).not.toBeNull();
       await page.screenshot({path:testInfo.outputPath(`reorder-${source}-${target}.png`)});
       await page.mouse.up();
       await expect.poll(order).toEqual(expected);
@@ -173,26 +175,25 @@ test("SVG reorder preview preserves layout, reaches the final slot, and supports
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   await load(page,"svg");
   const ids=fixture.state.nodes[fixture.state.rootId].children;
-  const hit=id=>page.locator(`.node-hit[data-node-id="${id}"]`);
-  await hit(ids[0]).click({trial:true});
-  const a=await hit(ids[0]).boundingBox(),z=await hit(ids.at(-1)).boundingBox();
+  await expectNode(page, ids[0]);
+  const a=await nodeBox(page, ids[0]),z=await nodeBox(page, ids.at(-1));
   const revision=await page.locator("#board").getAttribute("data-render-revision");
   // Siblings crossed by the pointer legitimately gain/lose drop-target paint.
   // The root is outside this gesture's source/target working set.
-  await page.evaluate(id=>{window.unrelatedDragLabel=document.querySelector(`text[data-node-id="${id}"]`);},fixture.state.rootId);
+  await rememberNode(page, fixture.state.rootId);
   await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();
   await page.mouse.move(z.x+z.width/2,z.y+z.height*1.25,{steps:12});
   // Horizontal SVG lines have a zero-height bounding box; Playwright's
   // toBeVisible is false despite their painted stroke. Check paint + screenshot.
-  await expect(page.locator(".reorder-line")).toHaveCount(1);
-  expect(await page.locator(".reorder-line").evaluate(el=>getComputedStyle(el).stroke)).not.toBe("none");
+  await expect.poll(() => reorderLine(page)).not.toBeNull();
+  expect((await reorderLine(page)).stroke).not.toBe("none");
   expect(await page.locator("#board").getAttribute("data-render-revision")).toBe(revision);
-  expect(await page.evaluate(id=>window.unrelatedDragLabel===document.querySelector(`text[data-node-id="${id}"]`),fixture.state.rootId)).toBe(true);
+  expect(await rememberedNode(page, fixture.state.rootId)).toBe(true);
   await page.screenshot({path:testInfo.outputPath("reorder-preview.png")});
   await page.mouse.up();
-  const order=()=>page.locator("#canvas .node-hit").evaluateAll(elements=>elements.map(el=>el.dataset.nodeId));
+  const order=()=>nodeOrder(page);
   await expect.poll(order).toEqual([fixture.state.rootId,...ids.slice(1),ids[0]]);
-  await expect(page.locator(".reorder-line")).toHaveCount(0);
+  await expect.poll(() => reorderLine(page)).toBeNull();
   await page.keyboard.press("Meta+z");
   await expect.poll(order).toEqual([fixture.state.rootId,...ids]);
   expect(errors).toEqual([]);

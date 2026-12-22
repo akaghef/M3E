@@ -387,7 +387,16 @@ test("unavailable WebGL retains the fitted SVG camera on opening a meeting", asy
   await page.goto("/viewer.html?map=camera-meeting&scope=scope");
   await expect(page.locator("#webgl-canvas")).toHaveAttribute("data-context-unavailable", "true");
   await expect(page.locator("#webgl-canvas")).toBeHidden();
-  await expect(page.locator(".meeting-card")).toHaveCount(12);
-  await expect(page.locator(".meeting-card").last()).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => (window.m3ePaintRead?.()?.nodes || []).filter((node) => node.nodeType === "meeting-card").length)).toBe(12);
+  const last = await page.evaluate(() => {
+    const cards = (window.m3ePaintRead?.()?.nodes || []).filter((node) => node.nodeType === "meeting-card");
+    return cards[cards.length - 1]?.viewport || null;
+  });
+  const viewport = page.viewportSize();
+  expect(last).toBeTruthy();
+  expect(last.x).toBeLessThan(viewport.width);
+  expect(last.x + last.width).toBeGreaterThan(0);
+  expect(last.y).toBeLessThan(viewport.height);
+  expect(last.y + last.height).toBeGreaterThan(0);
   await expect.poll(() => page.locator("#canvas").evaluate(svg => svg.style.transform)).toContain("scale(");
 });

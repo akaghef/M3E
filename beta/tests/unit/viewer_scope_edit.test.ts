@@ -4,7 +4,10 @@ import {afterEach, expect, it, vi} from 'vitest';
 import fs from 'node:fs';
 import ts from 'typescript';
 import base from '../fixtures/shortcut_test.json';
+import {createRequire} from 'node:module';
 import {keysBetween} from '../../src/shared/record_model/order_key';
+
+const {shownIdsFromWindow} = createRequire(import.meta.url)('../paint_scene.js');
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -18,8 +21,20 @@ it('creates an outside child during scope exit without leaving the camera at the
   vi.stubGlobal('EventSource', class {addEventListener(){} close(){}});
   vi.stubGlobal('BroadcastChannel', class {postMessage(){} close(){}});
   vi.stubGlobal('CSS', {escape:(x:string)=>x, supports:()=>false});
+  vi.stubGlobal('Path2D', class { constructor(_path?: string) {} });
   Object.defineProperty(SVGElement.prototype, 'getBBox', {value:()=>({x:0,y:0,width:100,height:40}), configurable:true});
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({measureText:(text:string)=>({width:text.length*8}), clearRect(){}, fillText(){}}) as any);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => new Proxy({
+    measureText: (text: string) => ({width: String(text).length * 8}),
+    clearRect() {},
+    fillText() {},
+    canvas: {width: 300, height: 150},
+  }, {
+    get(target, key) {
+      if (key in target) return (target as Record<PropertyKey, unknown>)[key];
+      return () => {};
+    },
+    set() { return true; },
+  }) as any);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({x:0,y:0,left:0,top:0,right:1200,bottom:800,width:1200,height:800,toJSON(){}});
   const fixture:any=structuredClone(base);
   for(const node of Object.values(fixture.state.nodes) as any[]) {
@@ -39,7 +54,7 @@ it('creates an outside child during scope exit without leaving the camera at the
   const press = (key:string, shiftKey=false, ctrlKey=false) => {
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {key,shiftKey,ctrlKey,bubbles:true,cancelable:true})); for(let i=0;i<4;i++) frame();
   };
-  const shown = () => [...new Set([...document.querySelectorAll<SVGElement>('.node-hit[data-node-id]')].map(n=>n.dataset.nodeId))].sort();
+  const shown = () => shownIdsFromWindow();
   press('ArrowRight'); expect(meta.dataset.selectedNodeId).toBe('child-a');
   press('f'); press(']'); expect(meta.dataset.scopeId).toBe('child-a');
   press('ArrowRight'); expect(meta.dataset.selectedNodeId).toBe('grandchild-a1');

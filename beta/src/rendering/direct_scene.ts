@@ -1,0 +1,296 @@
+import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
+import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
+import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
+import { painterFor, registerContentPainter, resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
+import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
+import { requestImage } from "./image_bitmaps";
+import type { RowHit } from "./scene_hit";
+import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
+import "./builtin_node_draw";
+import "./agent_icon";
+import "./meeting_card_paint";
+import "./money_card_paint";
+import "./agent_card_paint";
+import "./latex_paint";
+import "./tabular_paint";
+
+for (const key of ["meeting-card", "agent-card", "latex"]) {
+  const painter = painterFor(key);
+  if (painter) registerContentPainter(painter);
+}
+
+export type { CollapseHit } from "./common_scene_paint";
+export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide } from "./direct_types";
+
+function paintInput(node: DirectNode): NodePaintInput {
+  return {
+    id: node.id,
+    text: node.text,
+    body: node.body,
+    nodeType: node.nodeType,
+    extensions: node.extensions,
+    attributes: node.attributes,
+    labelLines: node.labelLines,
+    width: node.visual.w,
+    height: node.visual.h,
+    fontSize: node.fontSize,
+    surface: node.surface,
+    isRoot: node.isRoot,
+    selected: node.selected,
+    primary: node.primary,
+    relationEndpoint: node.relationEndpoint,
+    collapsedGroup: node.surface === "scatter" && (node.collapsedCount ?? 0) > 0,
+    collapsedCount: node.collapsedCount,
+    layoutHeight: node.layoutHeight,
+    zoom: node.zoom,
+    table: node.table,
+    agent: node.agent,
+    preview: node.preview,
+    derived: node.derived,
+    theme: node.theme,
+  };
+}
+
+export function nodePaintCommands(node: DirectNode): PaintCommand[] {
+  const painter = resolvePainter(node);
+  const local = painter.draw(paintInput(node)).map((command) => ({ ...command, editorBody: command.editorBody !== false }));
+  const placed = placeCommands(local, node.visual.x, node.visual.y, node.id);
+  const common = commonNodePaint(node).commands;
+  const table = tableExtras(node).commands;
+  return scaleOpacity([...placed, ...table, ...common], node.opacity ?? 1);
+}
+
+function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[] {
+  if (opacity === 1) return commands;
+  return commands.map((command) => ({ ...command, style: { ...command.style, opacity: command.style.opacity * opacity } }));
+}
+
+const ARROW_END = "M 0 1 L 10 6 L 0 11 z";
+const ARROW_START = "M 10 1 L 0 6 L 10 11 z";
+
+function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
+  const points = samplePath(edge.d) || [];
+  const width = edge.selected ? Math.max(edge.width, 4.5) : edge.width;
+  const color = edge.selected ? "#6f39ff" : edge.color;
+  const pad = Math.max(3, width * 2);
+  const bounds = points.length ? boundsOfPoints(points, pad) : { x: 0, y: 0, width: 1, height: 1 };
+  const scatterLink = surface === "scatter" && edge.kind === "graph-link" ? edge.id : undefined;
+  const commands: PaintCommand[] = [pathCommand(edge.d, paintStyle({
+    fill: "none", stroke: color, width, dash: edge.dash || [], opacity: edge.opacity ?? 1, cap: "round", join: "round",
+  }), bounds, {
+    sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false, scatterLinkId: scatterLink,
+  })];
+  const direction = edge.direction || "none";
+  const heads: Array<"start" | "end"> = [];
+  if (direction === "forward" || direction === "both") heads.push("end");
+  if (direction === "backward" || direction === "both") heads.push("start");
+  for (const end of heads) {
+    if (edge.kind !== "graph-link") continue;
+    const marker = scatterMarker(points, end, color, width, scatterLink);
+    if (marker) commands.push(marker);
+  }
+  if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
+    const graphLink = edge.kind === "graph-link";
+    const fontSize = graphLink ? 12 : 11;
+    const weight = graphLink ? 700 : 600;
+    const fill = graphLink ? theme.linkLabel : theme.edgeLabel;
+    const textWidth = labelWidth(edge.label, fontSize);
+    const textX = edge.labelX - textWidth / 2;
+    if (graphLink && surface === "tree") {
+      const pillW = Math.max(48, edge.label.length * 7 + 18);
+      const pillX = edge.labelX - pillW / 2;
+      const pillY = edge.labelY - 14;
+      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
+        fill: theme.linkPill, stroke: theme.linkPillStroke, width: 1.2,
+      }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
+        sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
+      }));
+    }
+    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill }), {
+      font: fontCss(fontSize, weight),
+      sourceNodeId: edge.sourceNodeId,
+      targetNodeId: edge.targetNodeId,
+      editorBody: false,
+      scatterLinkId: scatterLink,
+    }));
+  }
+  return commands;
+}
+
+/** Disperse moves arrowheads by marker id. A world-space triangle would reject the position frame. */
+function scatterMarker(points: { x: number; y: number }[], end: "start" | "end", color: string, width: number, scatterLinkId?: string): PaintCommand | null {
+  if (points.length < 2) return null;
+  const tip = end === "end" ? points[points.length - 1]! : points[0]!;
+  const prev = end === "end" ? points[points.length - 2]! : points[1]!;
+  const direction = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+  const spec: NonNullable<PaintCommand["marker"]> = {
+    end,
+    orient: end === "end" ? "auto" : "auto-start-reverse",
+    scale: width * (8 / 12),
+    pad: Math.max(3, width * 2),
+    localBounds: { x: 0, y: 1, width: 10, height: 10 },
+    refX: end === "end" ? 10 : 2,
+    refY: 6,
+  };
+  const pose = markerPose(spec, tip.x, tip.y, direction);
+  return {
+    kind: "path",
+    path: end === "end" ? ARROW_END : ARROW_START,
+    style: paintStyle({ fill: color, stroke: "none" }),
+    bounds: pose.bounds,
+    matrix: pose.matrix,
+    ...(scatterLinkId ? { scatterLinkId } : {}),
+    marker: spec,
+    editorBody: false,
+  };
+}
+
+function collectImageKeys(commands: PaintCommand[]): void {
+  for (const command of commands) {
+    if (command.kind === "image" && command.imageKey) requestImage(command.imageKey);
+  }
+}
+
+export function paintDirectNodes(request: DirectSceneRequest, ids: ReadonlySet<string>): PaintScene {
+  const commands = request.nodes.filter((node) => ids.has(node.id)).flatMap(nodePaintCommands);
+  collectImageKeys(commands);
+  return { commands };
+}
+
+export interface BuiltDirectScene {
+  snapshot: RenderSnapshot;
+  collapseHits: CollapseHit[];
+  rowHits: RowHit[];
+  sceneElementCount: 0;
+  svgSceneBuilt: false;
+}
+
+function tableExtras(node: DirectNode): { commands: PaintCommand[]; hits: RowHit[] } {
+  if (!node.table) return { commands: [], hits: [] };
+  const painter = painterFor("tabular");
+  if (!painter) return { commands: [], hits: [] };
+  const input = paintInput(node);
+  const commands = placeCommands(painter.draw(input), node.visual.x, node.visual.y, node.id);
+  const hits = (painter.hits?.(input) || []).map((hit) => ({
+    nodeId: hit.nodeId,
+    x: hit.x + node.visual.x,
+    y: hit.y + node.visual.y,
+    w: hit.w,
+    h: hit.h,
+  }));
+  return { commands, hits };
+}
+
+export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene {
+  const commands: PaintCommand[] = [];
+  const collapseHits: CollapseHit[] = [];
+  const rowHits: RowHit[] = [];
+  if (request.extraCommands?.length) commands.push(...request.extraCommands);
+  for (const group of request.groups) {
+    const path = roundRectPath(group.x, group.y, group.w, group.h, 12);
+    commands.push(pathCommand(path, paintStyle({
+      fill: request.theme.groupFill,
+      stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+      width: group.selected ? 3 : 1.5,
+      dash: [6, 4],
+    }), { x: group.x, y: group.y, width: group.w, height: group.h }, { groupId: group.id, editorBody: false }));
+  }
+  for (const edge of request.edges) commands.push(...edgeCommands(edge, request.surface, request.theme));
+  if (request.guide) {
+    const { x1, y1, x2, y2 } = request.guide;
+    const d = `M ${x1} ${y1} L ${x2} ${y2}`;
+    const points = samplePath(d) || [{ x: x1, y: y1 }, { x: x2, y: y2 }];
+    commands.push(pathCommand(d, paintStyle({
+      fill: "none", stroke: request.theme.guideStroke, width: request.surface === "scatter" ? 3 : 1.4,
+    }), boundsOfPoints(points, 4), { editorBody: false }));
+  }
+  for (const node of request.nodes) {
+    const common = commonNodePaint(node);
+    if (common.collapse) collapseHits.push(common.collapse);
+    commands.push(...nodePaintCommands(node));
+    rowHits.push(...tableExtras(node).hits);
+  }
+  for (const annotation of request.annotations) {
+    if (annotation.kind === "pen" && annotation.d) {
+      const points = samplePath(annotation.d) || [];
+      commands.push(pathCommand(annotation.d, paintStyle({
+        fill: "none",
+        stroke: annotation.stroke || "#111111",
+        width: annotation.strokeWidth || 2,
+        opacity: annotation.opacity ?? 1,
+      }), points.length ? boundsOfPoints(points, 4) : { x: 0, y: 0, width: 1, height: 1 }, { editorBody: false }));
+    } else if (annotation.kind === "text" && annotation.text) {
+      commands.push(textCommand(annotation.text, annotation.x || 0, annotation.y || 0, annotation.fontSize || 16, paintStyle({
+        fill: request.theme.annotationText,
+      }), { editorBody: false }));
+    }
+  }
+  collectImageKeys(commands);
+  let minX = 0, minY = 0, maxX = request.width, maxY = request.height;
+  for (const command of commands) {
+    minX = Math.min(minX, command.bounds.x);
+    minY = Math.min(minY, command.bounds.y);
+    maxX = Math.max(maxX, command.bounds.x + command.bounds.width);
+    maxY = Math.max(maxY, command.bounds.y + command.bounds.height);
+  }
+  const nodes: RenderNode[] = request.nodes.map((node) => ({
+    id: node.id,
+    x: node.hit.x,
+    y: node.hit.y,
+    width: Math.max(1, node.hit.w),
+    height: Math.max(1, node.hit.h),
+    label: node.text,
+    labelLines: node.labelLines,
+    fontSize: node.fontSize,
+    textColor: node.attributes["m3e:color"] || node.theme.label,
+    shape: node.hit.shape,
+    fill: node.attributes["m3e:bg"] || "#ffffff",
+    stroke: node.attributes["m3e:border"] || node.theme.accent,
+  }));
+  const toEdge = (edge: DirectEdge): RenderEdge => ({
+    id: edge.id,
+    sourceNodeId: edge.sourceNodeId,
+    targetNodeId: edge.targetNodeId,
+    points: samplePath(edge.d) || [],
+    color: edge.color,
+    width: edge.width,
+    kind: edge.kind,
+    direction: edge.direction || "none",
+    dash: edge.dash,
+    opacity: edge.opacity,
+  });
+  const groups: RenderGroupBoundary[] = request.groups.map((group) => ({
+    id: group.id,
+    memberIds: [...group.memberIds],
+    x: group.x,
+    y: group.y,
+    width: group.w,
+    height: group.h,
+    fill: request.theme.groupFill,
+    stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+    strokeWidth: group.selected ? 3 : 1.5,
+    dash: [6, 4],
+  }));
+  const snapshot: RenderSnapshot = {
+    revision: `${request.surface}:${request.nodes.length}:${request.edges.length}`,
+    nodes,
+    edges: [
+      ...request.edges.filter((edge) => edge.kind === "edge").map(toEdge).filter((edge) => edge.points.length >= 2),
+      ...(request.guide ? [{
+        id: `guide:${request.guide.parentNodeId || ""}:${request.guide.childNodeId || ""}`,
+        sourceNodeId: request.guide.parentNodeId || "",
+        targetNodeId: request.guide.childNodeId || "",
+        points: [{ x: request.guide.x1, y: request.guide.y1 }, { x: request.guide.x2, y: request.guide.y2 }],
+        color: request.theme.guideStroke,
+        width: request.surface === "scatter" ? 3 : 1.4,
+        kind: "edge" as const,
+        direction: "none" as const,
+      }] : []),
+    ],
+    graphLinks: request.edges.filter((edge) => edge.kind === "graph-link").map(toEdge).filter((edge) => edge.points.length >= 2),
+    groups,
+    bounds: { minX, minY, maxX, maxY },
+    paintScene: { commands },
+  };
+  return { snapshot, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
+}

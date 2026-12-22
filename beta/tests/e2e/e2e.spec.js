@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { labelVisible, clickLabel } = require("../paint_scene");
 
 const BASE = process.env.M3E_PORT
   ? `http://127.0.0.1:${process.env.M3E_PORT}`
@@ -57,8 +58,7 @@ test("root node is displayed after map load", async ({ page }) => {
   expect(nodeCount).toBeGreaterThanOrEqual(1);
 
   // A root label element should be visible in the SVG canvas.
-  const rootLabels = page.locator("text.label-root");
-  await expect(rootLabels.first()).toBeVisible({ timeout: 5_000 });
+  await expect.poll(() => labelVisible(page, null, { root: true }), { timeout: 5_000 }).toBe(true);
 });
 
 // ---------------------------------------------------------------------------
@@ -93,9 +93,8 @@ test("select a node and edit its text via Enter key", async ({ page }) => {
   // First click the root node to select it, then use keyboard Enter to edit.
   // Direct dblclick on SVG elements is unreliable due to pointer intercept,
   // so we click-to-select then Enter (which triggers inline edit).
-  const rootLabel = page.locator("text.label-root").first();
-  await expect(rootLabel).toBeVisible();
-  await rootLabel.click({ force: true });
+  await expect.poll(() => labelVisible(page, null, { root: true })).toBe(true);
+  await clickLabel(page, null, { root: true });
   await page.keyboard.press("Enter");
 
   // An inline text editor (textarea) should appear.

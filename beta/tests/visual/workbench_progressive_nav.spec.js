@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { clickNode, collapsedBadgeCount } = require("../paint_scene");
 
 async function progressiveNavGeometry(page, fromSelector, toSelector, pathSelector) {
   return page.evaluate(({ fromSelector, toSelector, pathSelector }) => {
@@ -136,7 +137,7 @@ test.describe("Workbench progressive navigation", () => {
       await route.fulfill({ status: 200, contentType: "text/event-stream", body: 'event: vault-export-complete\ndata: {"ok":true,"fileCount":1}\n\n' });
     });
     await page.goto(`/viewer.html?renderer=svg&localMapId=${mapId}&cloudMapId=${mapId}`);
-    await page.locator('.node-hit[data-node-id="background"]').click();
+    await clickNode(page, "background");
     await page.keyboard.press("Space");
     await page.locator('[data-pn-node="rapid-output"]').hover();
     page.once("dialog", dialog => dialog.accept("/tmp/pn-export-destination"));
@@ -161,7 +162,7 @@ test.describe("Workbench progressive navigation", () => {
       };
       await routeRapidFixture(page, mapId, doc);
       await page.goto(`/viewer.html?renderer=svg&localMapId=${mapId}&cloudMapId=${mapId}`);
-      await page.locator('.node-hit[data-node-id="background"]').click();
+      await clickNode(page, "background");
       await page.keyboard.press("Space");
       await page.locator('[data-pn-node="rapid-output"]').hover();
       await expect(page.locator('[data-pn-node="rapid-markdown"], [data-pn-node="rapid-presentation"]')).toHaveCount(0);
@@ -454,10 +455,10 @@ test.describe("Workbench progressive navigation", () => {
     await expect(page.locator("#meta")).toContainText("selected:");
 
     await page.keyboard.press("E");
-    await expect.poll(() => page.locator(".collapsed-badge").count()).toBeGreaterThan(0);
+    await expect.poll(() => collapsedBadgeCount(page)).toBeGreaterThan(0);
 
     await page.keyboard.press("E");
-    await expect.poll(() => page.locator(".collapsed-badge").count()).toBe(0);
+    await expect.poll(() => collapsedBadgeCount(page)).toBe(0);
   });
 
   test("Space does not open Node PN while typing", async ({ page }) => {

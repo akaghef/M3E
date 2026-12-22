@@ -1,5 +1,6 @@
 // Mode-transition regressions: isolated fixture, no personal workspace/clipboard.
 const { test, expect } = require("@playwright/test");
+const { nodeText } = require("../paint_scene");
 const fixture = require("../fixtures/shortcut_test.json");
 // Software WebGL for correctness coverage, never a GPU benchmark.
 test.use({launchOptions:{args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]}});
@@ -78,7 +79,7 @@ for (const platform of ["MacIntel", "Win32"]) {
         await editor.fill("保持する日本語");
         await page.keyboard.press("Shift+Enter");
         await page.keyboard.insertText("二行目");
-        await expect(page.locator('#canvas text.label-node[data-node-id="child-a"]')).toHaveText("Child A");
+        await expect.poll(() => nodeText(page, "child-a")).toBe("Child A");
         await page.keyboard.press("ArrowUp");
         await expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id","child-a");
         await page.keyboard.press("Escape");
@@ -93,7 +94,7 @@ for (const platform of ["MacIntel", "Win32"]) {
         await expect(editor).toHaveAttribute("data-node-id","child-b");
         await expect(editor).toBeFocused();
         await expect(editor).toHaveValue("Child B");
-        await expect(page.locator('#canvas text.label-node[data-node-id="child-a"]')).toHaveText("次へ移っても保持");
+        await expect.poll(() => nodeText(page, "child-a")).toBe("次へ移っても保持");
         await expect(page.locator("#meta")).toContainText("nodes: 7");
         await editor.fill("blurでも保持");
         await board.focus();

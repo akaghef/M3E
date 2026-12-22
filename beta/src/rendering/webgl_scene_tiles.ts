@@ -1,10 +1,13 @@
 import { logicalSvgRoot } from './svg_viewport';
 import RBush from "rbush";
 import { PaintSlots } from "./paint_slots";
+import { imageBitmap } from "./image_bitmaps";
 /**
  * Retained vector paint commands, rasterized only for the camera's working set.
- * SVG is the appearance authority, not a bitmap stretched over the whole map.
- * Paths keep their original Bezier commands; hit geometry is a separate concern.
+ * Tree and Disperse build these commands directly. Other surfaces still capture
+ * an SVG scene. Paths keep their original Bezier commands; hit geometry is separate.
+ * Image bitmaps live in a side cache: the command stores only the key, so a
+ * decode can repaint tiles without changing command identity.
  */
 export interface PaintBounds { x: number; y: number; width: number; height: number }
 export type PaintMatrix = [number, number, number, number, number, number];
@@ -28,13 +31,27 @@ export interface PaintCommand {
   editorBody?: boolean;
   sourceNodeId?: string;
   targetNodeId?: string;
-  kind: "path" | "text";
+  kind: "path" | "text" | "image";
   path?: string;
   text?: string;
   x?: number; y?: number;
   font?: string; fontSize?: number; decoration?: string; letterSpacing?: string;
+  /** Cache key (sanitized URL). The bitmap is not part of the command. */
+  imageKey?: string;
+  clip?: "rect" | "circle";
+  imageW?: number;
+  imageH?: number;
+  /** Source rectangle on the bitmap. Absent means the whole image. */
+  sourceX?: number;
+  sourceY?: number;
+  sourceW?: number;
+  sourceH?: number;
 }
-export interface PaintScene { commands: PaintCommand[] }
+export interface PaintScene {
+  commands: PaintCommand[];
+  /** Sparse slot handles parallel to `commands`. Absent means the handles are 0..n-1. */
+  slots?: number[];
+}
 export interface TileCamera { x: number; y: number; zoom: number }
 
 export function sceneWorldBounds(box: PaintBounds, width: number, height: number, pad = 32) {
@@ -84,8 +101,8 @@ export function translatePaintScene(scene: PaintScene, moved: Set<string>, delta
 }
 
 const IDENTITY: PaintMatrix = [1, 0, 0, 1, 0, 0];
-const TILE_PIXELS = 512;
-const GUTTER = 2;
+export const TILE_PIXELS = 512;
+export const GUTTER = 2;
 const CACHE_LIMIT = 64;
 /**
  * Rasterising a tile (Canvas 2D paint plus a texture upload) costs milliseconds.
@@ -95,7 +112,7 @@ const CACHE_LIMIT = 64;
 const RASTER_BUDGET_MS = 6;
 
 /** Tile scale (device pixels per world unit) for a zoom: the next power of two at or above it. */
-function tileScaleFor(deviceZoom: number): number {
+export function tileScaleFor(deviceZoom: number): number {
   return Math.pow(2, Math.ceil(Math.log2(Math.max(0.015625, deviceZoom))));
 }
 
@@ -377,7 +394,33 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
   return { commands };
 }
 
-function paint(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
+export function paintCommand(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
+  if (command.kind === "image") {
+    const bitmap = imageBitmap(command.imageKey);
+    const imageW = command.imageW || 0;
+    const imageH = command.imageH || 0;
+    if (!bitmap || imageW <= 0 || imageH <= 0) return;
+    context.save();
+    context.transform(...command.matrix);
+    context.globalAlpha = command.style.opacity;
+    if (command.clip === "circle") {
+      const cx = (command.x || 0) + imageW / 2;
+      const cy = (command.y || 0) + imageH / 2;
+      context.beginPath();
+      context.arc(cx, cy, Math.min(imageW, imageH) / 2, 0, Math.PI * 2);
+      context.clip();
+    }
+    if (command.sourceW && command.sourceH) {
+      context.drawImage(
+        bitmap, command.sourceX || 0, command.sourceY || 0, command.sourceW, command.sourceH,
+        command.x || 0, command.y || 0, imageW, imageH,
+      );
+    } else {
+      context.drawImage(bitmap, command.x || 0, command.y || 0, imageW, imageH);
+    }
+    context.restore();
+    return;
+  }
   const s = command.style;
   context.save();
   context.transform(...command.matrix);
@@ -487,6 +530,14 @@ export class WebGLSceneTiles {
     this.slots.commands.forEach(visit);
   }
   reorderOwners(ids: string[]): void { this.slots.reorder(ids); }
+  /** True when every update names an existing slot with the same owner. A miss needs setScene. */
+  accepts(updates: Map<number, PaintCommand>): boolean {
+    for (const [slot, command] of updates) {
+      const old = this.slots.commands[slot];
+      if (!old || command.nodeId !== old.nodeId) return false;
+    }
+    return true;
+  }
   /** Patch stable paint slots and their index memberships, preserving z-order. */
   updateCommands(updates: Map<number, PaintCommand>): PaintScene {
     const dirty: PaintBounds[] = [];
@@ -503,6 +554,13 @@ export class WebGLSceneTiles {
     });
     this.invalidateBounds(dirty);
     return this.scene;
+  }
+  /** Drop tiles that show an image whose bitmap just arrived. The command JSON is unchanged. */
+  invalidateImage(imageKey: string): void {
+    const dirty = this.slots.commands
+      .filter((command) => command.kind === "image" && command.imageKey === imageKey)
+      .map((command) => command.bounds);
+    if (dirty.length) this.invalidateBounds(dirty);
   }
   private invalidateBounds(dirty: PaintBounds[]): void {
     this.tiles.forEach((tile,key) => {
@@ -600,7 +658,7 @@ export class WebGLSceneTiles {
     indices.forEach((index) => {
       const command = this.slots.commands[index]!;
       if (command.nodeId === this.editingNodeId && command.editorBody !== false) return;
-      paint(context, command, this.paths[index]);
+      paintCommand(context, command, this.paths[index]);
     });
     const texture = this.gl.createTexture();
     if (!texture) throw new Error("Unable to allocate a visible map tile");

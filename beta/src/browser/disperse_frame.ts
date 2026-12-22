@@ -3,13 +3,18 @@ import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import type { RenderSnapshot } from "../rendering/webgl_projection";
 import { markerPose, type PaintCommand } from "../rendering/webgl_scene_tiles";
 
-/** The same circle boundary rule used by the canonical SVG guide renderer. */
+function connectionAnchor(node: LayoutNodePosition): { cx: number; cy: number; r: number } {
+  if (node.connection) return node.connection;
+  const r = Math.max(18, node.w / 2);
+  return { cx: node.x + r, cy: node.y, r };
+}
+
+/** Circle boundary. A painter connection replaces the shared disc of radius max(18, w/2). */
 export function disperseGuideEndpoints(source: LayoutNodePosition, target: LayoutNodePosition) {
-  const sr = Math.max(18, source.w / 2), tr = Math.max(18, target.w / 2);
-  const sx = source.x + sr, tx = target.x + tr;
-  const dx = tx - sx, dy = target.y - source.y, len = Math.max(1, Math.hypot(dx, dy));
-  return { x1: sx + dx / len * sr, y1: source.y + dy / len * sr,
-    x2: tx - dx / len * tr, y2: target.y - dy / len * tr, mx: (sx + tx) / 2, my: (source.y + target.y) / 2 };
+  const a = connectionAnchor(source), b = connectionAnchor(target);
+  const dx = b.cx - a.cx, dy = b.cy - a.cy, len = Math.max(1, Math.hypot(dx, dy));
+  return { x1: a.cx + dx / len * a.r, y1: a.cy + dy / len * a.r,
+    x2: b.cx - dx / len * b.r, y2: b.cy - dy / len * b.r, mx: (a.cx + b.cx) / 2, my: (a.cy + b.cy) / 2 };
 }
 
 function translate(c: PaintCommand, dx: number, dy: number): PaintCommand {
@@ -27,7 +32,14 @@ export function dispersePositionFrame(previous: RenderSnapshot, layout: LayoutRe
   }));
   if ([...deltas.values()].some(p => !p)) return null;
   const pos = { ...layout.pos };
-  for (const n of force.nodes) pos[n.id] = { ...pos[n.id], x: n.x - n.w / 2, y: n.y };
+  for (const n of force.nodes) {
+    const placed = pos[n.id]!;
+    const x = n.x - n.w / 2, y = n.y;
+    const connection = placed.connection
+      ? { cx: placed.connection.cx + (x - placed.x), cy: placed.connection.cy + (y - placed.y), r: placed.connection.r }
+      : undefined;
+    pos[n.id] = connection ? { ...placed, x, y, connection } : { ...placed, x, y };
+  }
   const groupById = new Map(force.groups.map(g => [g.id, g]));
   const routes = new Map<string, ReturnType<typeof disperseGuideEndpoints>>();
   const oldRoutes = new Map<string, ReturnType<typeof disperseGuideEndpoints>>();
@@ -48,14 +60,14 @@ export function dispersePositionFrame(previous: RenderSnapshot, layout: LayoutRe
     if (c.scatterLinkId) {
       const route = routes.get(c.scatterLinkId), old = oldRoutes.get(c.scatterLinkId);
       if (!route || !old) { supported = false; return c; }
-      if (c.kind === "path" && !c.marker) shafts.add(c.scatterLinkId);
+      if (c.kind === "path" && !c.marker && c.sourceNodeId) shafts.add(c.scatterLinkId);
       if (old.x1 === route.x1 && old.y1 === route.y1 && old.x2 === route.x2 && old.y2 === route.y2) return c;
       if (c.marker) {
         const start = c.marker.end === "start";
         return { ...c, ...markerPose(c.marker, start ? route.x1 : route.x2, start ? route.y1 : route.y2,
           Math.atan2(route.y2 - route.y1, route.x2 - route.x1)) };
       }
-      if (c.kind === "text") return translate(c, route.mx - old.mx, route.my - old.my);
+      if (c.kind === "text" || (c.kind === "path" && !c.marker && !c.sourceNodeId)) return translate(c, route.mx - old.mx, route.my - old.my);
     }
     if (c.groupId) {
       const g = groupById.get(c.groupId); if (!g) { supported = false; return c; }
@@ -90,9 +102,13 @@ export function dispersePositionFrame(previous: RenderSnapshot, layout: LayoutRe
     return { ...link, points: [{ x:r.x1, y:r.y1 }, { x:r.x2, y:r.y2 }] };
   });
   const updates = new Map<number, PaintCommand>();
-  commands.forEach((command, slot) => { if (command !== previous.paintScene!.commands[slot]) updates.set(slot, command); });
+  const previousSlots = previous.paintScene.slots;
+  commands.forEach((command, index) => {
+    if (command !== previous.paintScene!.commands[index]) updates.set(previousSlots?.[index] ?? index, command);
+  });
+  const slots = previousSlots ?? commands.map((_, index) => index);
   const bounds = force.nodes.reduce((b,n) => ({ minX: Math.min(b.minX,n.x-n.w/2-32), minY: Math.min(b.minY,n.y-n.h/2-32), maxX: Math.max(b.maxX,n.x+n.w/2+32), maxY: Math.max(b.maxY,n.y+n.h/2+32) }), { minX:0,minY:0,maxX:800,maxY:600 });
   force.groups.forEach(g => { bounds.minX=Math.min(bounds.minX,g.x-32); bounds.minY=Math.min(bounds.minY,g.y-32); bounds.maxX=Math.max(bounds.maxX,g.x+g.w+32); bounds.maxY=Math.max(bounds.maxY,g.y+g.h+32); });
-  return { updates, scene: { ...previous, graphLinks, revision:`disperse:${force.steps}`, nodes, groups, edges, bounds, paintScene:{commands} },
+  return { updates, scene: { ...previous, graphLinks, revision:`disperse:${force.steps}`, nodes, groups, edges, bounds, paintScene:{ commands, slots } },
     layout: { ...layout, pos, groups:force.groups.map(g=>({...g,memberIds:g.members})), totalWidth:bounds.maxX, totalHeight:bounds.maxY } };
 }

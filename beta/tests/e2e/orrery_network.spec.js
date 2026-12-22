@@ -1,5 +1,12 @@
 // Synthetic transport on the isolated e2e server; no ordinary workspace or port 4173.
 const { test, expect } = require('@playwright/test');
+const { networkNodes, canvasText, clickNode, nodeBox, nodeWorld, graphLinkCount, clickLink, nodeText, read } = require('../paint_scene');
+
+async function runtimeCards(page) {
+  const nodes = await networkNodes(page);
+  if (!nodes) return null;
+  return [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 
 function observation(revision = '1') {
   const observedAt = `2026-09-22T00:00:0${revision}.000Z`;
@@ -27,7 +34,10 @@ async function setup(page, request) {
     };
   });
   await page.goto(`/viewer.html?localMapId=${id}&network=1`);
-  await expect(page.locator('[data-orrery-node-id]')).toHaveCount(2);
+  await expect.poll(async () => {
+    const cards = await runtimeCards(page);
+    return cards ? cards.length : await page.locator('[data-orrery-node-id]').count();
+  }).toBe(2);
   await page.locator('#orrery-network-panel summary').click();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Fit map + NETWORK', exact: true }).click();
@@ -38,52 +48,54 @@ test('NETWORK shares the Viewer canvas, protects authoring, updates evidence, an
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const { id, before } = await setup(page, request);
-  const cards = page.locator('#canvas [data-orrery-node-id]');
-  await expect(cards).toHaveCount(2);
-  await expect(page.locator('#canvas')).toContainText('Human task');
+  const cardCount = async () => {
+    const cards = await runtimeCards(page);
+    return cards ? cards.length : await page.locator('#canvas [data-orrery-node-id]').count();
+  };
+  await expect.poll(cardCount).toBe(2);
+  await expect.poll(() => canvasText(page)).toContain('Human task');
   await expect(page.getByRole('button', { name: 'Send instruction — unavailable' })).toBeDisabled();
-  await cards.first().dispatchEvent('pointerdown', { pointerId: 11, button: 1 });
+  const firstCard = (await runtimeCards(page))?.[0];
+  if (firstCard) await clickNode(page, firstCard.id, { button: 'middle' });
+  else await page.locator('#canvas [data-orrery-node-id]').first().dispatchEvent('pointerdown', { pointerId: 11, button: 1 });
   await expect(page.locator('#orrery-network-detail')).toContainText('Test Alpha');
   await page.locator('#component-tabular-toggle').dispatchEvent('click');
   await expect(page.locator('#orrery-network-status')).toContainText('read-only runtime selection');
   await page.keyboard.press('Delete');
   await page.keyboard.press('Tab');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(cards).toHaveCount(2);
-  const link = page.locator('#canvas .graph-link-hit[data-link-id="orrery-relation:relation"]');
-  await expect(link).toHaveCount(1);
-  await link.dispatchEvent('pointerdown', { pointerId: 12, button: 1 });
+  await expect.poll(cardCount).toBe(2);
+  await expect.poll(() => graphLinkCount(page, 'orrery-relation:relation')).toBe(1);
+  await clickLink(page, 'orrery-relation:relation', { button: 'middle', pointerId: 12 });
   await expect(page.locator('#orrery-network-detail')).toContainText('Synthetic evidence');
   await page.evaluate(snapshot => window.__orreryTestStream.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(snapshot) })), observation('2'));
-  await expect(page.locator('#canvas')).toContainText('Changed observation');
+  await expect.poll(() => canvasText(page)).toContain('Changed observation');
   await page.evaluate(() => window.__orreryTestStream.onerror());
   await expect(page.locator('#orrery-network-status')).toContainText('disconnected');
-  await expect(cards).toHaveCount(2);
+  await expect.poll(cardCount).toBe(2);
   expect((await (await request.get(`/api/maps/${id}`)).json()).state).toEqual(before.state);
   await page.screenshot({ path: info.outputPath('network-viewer.png'), fullPage: true });
-  await page.locator('#canvas .node-hit[data-node-id="task"]').click({ force: true });
+  await clickNode(page, 'task');
   await page.locator('#component-tabular-toggle').dispatchEvent('click');
   await expect(page.locator('#component-tabular-toggle')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.wb-top-actions #orrery-network-toggle')).toBeVisible();
   await page.locator('#orrery-network-toggle').click();
-  await expect(cards).toHaveCount(0);
-  await expect(page.locator('#canvas')).toContainText('Human task');
+  await expect.poll(cardCount).toBe(0);
+  await expect.poll(() => canvasText(page)).toContain('Human task');
   expect(await page.evaluate(() => window.__orreryTestStream.closed)).toBeTruthy();
   expect(errors).toEqual([]);
 });
 
 test('runtime drag and tuning stay out of authoring persistence', async ({ page, request }) => {
   const { id, before } = await setup(page, request);
-  const card = page.locator('[data-orrery-node-id]').first();
-  const initial = await card.getAttribute('transform');
-  // Dispatch to the real capture owner, with a browser-owned pointer for capture.
-  await card.scrollIntoViewIfNeeded();
-  const box = await card.boundingBox();
+  const card = (await runtimeCards(page))[0];
+  const initial = await nodeWorld(page, card.id);
+  const box = await nodeBox(page, card.id);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 55, box.y + box.height / 2 + 30, { steps: 3 });
   await page.mouse.up();
-  await expect(card).not.toHaveAttribute('transform', initial);
+  expect(await nodeWorld(page, card.id)).not.toEqual(initial);
   await page.getByLabel('NETWORK repulsion').evaluate(input => { input.value = '4000'; });
   await page.getByLabel('NETWORK repulsion').dispatchEvent('input');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -92,16 +104,22 @@ test('runtime drag and tuning stay out of authoring persistence', async ({ page,
 
 test('runtime input focus preserves native range keys without authoring undo or redo', async ({ page, request }) => {
   const { id } = await setup(page, request);
-  const task = page.locator('#canvas .node-hit[data-node-id="task"]');
+  const taskCount = async () => {
+    const scene = await read(page);
+    if (scene?.direct) return scene.nodes.filter((node) => node.id === 'task').length;
+    return page.locator('#canvas .node-hit[data-node-id="task"]').count();
+  };
   const toggle = page.locator('#component-tabular-toggle');
-  await task.click({ force: true });
+  await clickNode(page, 'task');
   await toggle.dispatchEvent('click');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await (await request.get(`/api/maps/${id}`)).json()).state.nodes.task.attributes).not.toEqual({});
   const edited = (await (await request.get(`/api/maps/${id}`)).json()).state;
   const range = page.getByLabel('NETWORK repulsion');
   const selectRuntime = async () => {
-    await page.locator('[data-orrery-node-id]').first().dispatchEvent('pointerdown', { pointerId: 31, button: 1 });
+    const runtime = (await runtimeCards(page))[0];
+    if (runtime) await clickNode(page, runtime.id, { button: 'middle' });
+    else await page.locator('[data-orrery-node-id]').first().dispatchEvent('pointerdown', { pointerId: 31, button: 1 });
     await range.focus();
   };
   await selectRuntime();
@@ -111,12 +129,12 @@ test('runtime input focus preserves native range keys without authoring undo or 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Delete');
-  await expect(task).toHaveCount(1);
+  await expect.poll(taskCount).toBe(1);
   expect((await (await request.get(`/api/maps/${id}`)).json()).state).toEqual(edited);
 
   // Establish a real redo entry using the authoring selection, then ensure the
   // same input-focus boundary also blocks redo while a runtime card is selected.
-  await task.click({ force: true });
+  await clickNode(page, 'task');
   await page.locator('#board').focus();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -127,8 +145,8 @@ test('runtime input focus preserves native range keys without authoring undo or 
 
 test('drag release keeps the newest queued observation after an older arrival', async ({ page, request }) => {
   const { id, before } = await setup(page, request);
-  const card = page.locator('[data-orrery-node-id]').first();
-  const box = await card.boundingBox();
+  const card = (await runtimeCards(page))[0];
+  const box = await nodeBox(page, card.id);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   const newer = observation('3');
@@ -142,10 +160,10 @@ test('drag release keeps the newest queued observation after an older arrival', 
       window.__orreryTestStream.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(snapshot) }));
     }
   }, [newer, older]);
-  await expect(card).toContainText('Working');
+  await expect.poll(() => nodeText(page, card.id)).toContain('Working');
   await page.mouse.up();
-  await expect(card).toContainText('Newest queued observation');
-  await expect(card).not.toContainText('Delayed older observation');
+  await expect.poll(() => nodeText(page, card.id)).toContain('Newest queued observation');
+  await expect.poll(() => nodeText(page, card.id)).not.toContain('Delayed older observation');
   expect((await (await request.get(`/api/maps/${id}`)).json()).state).toEqual(before.state);
 });
 
@@ -164,7 +182,7 @@ test('configured live observation reaches the isolated Viewer without transport 
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(`/viewer.html?localMapId=${id}&network=1`);
-  await expect.poll(() => page.locator('[data-orrery-node-id]').count()).toBeGreaterThan(0);
+  await expect.poll(async () => (await runtimeCards(page))?.length || 0).toBeGreaterThan(0);
   await expect(page.locator('#orrery-network-status')).toContainText('connected');
   await page.locator('#orrery-network-panel summary').click();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();

@@ -1,5 +1,6 @@
 const {test,expect}=require("@playwright/test");
 const {laneServer,surfaceAction,applyLane,ready}=require("./lane_helpers");
+const {expectNode}=require("../paint_scene");
 const open=laneServer(test);
 
 test("scope Lane, links, labels and preferences survive real save and reopening",async({page})=>{
@@ -35,7 +36,7 @@ test("Tree to Lane to Tree leaves all nodes and GraphLinks intact and restores L
  await surfaceAction(page,"view","lane-surface","lane-direction","lane-direction-down");await ready(page);
  await surfaceAction(page,"view","tree");
  await expect(page.locator("html")).toHaveAttribute("data-surface-view-mode","tree");
- await expect(page.locator('.node-hit[data-node-id="diagram"]')).toBeVisible();
+ await expectNode(page, "diagram");
  await expect.poll(async()=> (await read()).scopes?.["scope:diagram"]?.primarySurfaceId).toBe("surface:diagram:tree");
  const after=await read();expect(after.nodes).toEqual(before.nodes);expect(after.links).toEqual(before.links);
  await surfaceAction(page,"view","lane-surface","lane-direction","lane-direction-down");await ready(page);

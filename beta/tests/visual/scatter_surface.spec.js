@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { circleCount, labelCount, nodeText, edgeCount, guideCount, groupCount, nodeBox, nodeCount, graphLinkCount, nodePaint } = require("../paint_scene");
 
 function scatterFixture(options = {}) {
   const collapsedAlpha = Boolean(options.collapsedAlpha);
@@ -127,36 +128,36 @@ test("scatter surface renders descendants and edits visible edges", async ({ pag
   await expect(page.locator("#scatter-animate")).toBeVisible();
   await expect(page.locator("#scatter-reflow")).toBeVisible();
 
-  await expect(page.locator(".scatter-node-circle[data-node-id='root']")).toHaveCount(0);
-  await expect(page.locator("text.label-root", { hasText: "Scatter Root" })).toHaveCount(0);
-  await expect(page.locator('text.label-node[data-node-id="alpha"]')).toContainText("Alpha");
-  await expect(page.locator('text.label-node[data-node-id="alpha-child"]')).toContainText("Alpha Child");
-  await expect(page.locator("path.edge")).toHaveCount(0);
-  await expect(page.locator(".scatter-guide")).toHaveCount(0);
-  await expect(page.locator("rect.disperse-group")).not.toHaveCount(0);
+  await expect.poll(() => circleCount(page, "root")).toBe(0);
+  await expect.poll(() => labelCount(page, "Scatter Root", { root: true })).toBe(0);
+  await expect.poll(() => nodeText(page, "alpha")).toContain("Alpha");
+  await expect.poll(() => nodeText(page, "alpha-child")).toContain("Alpha Child");
+  await expect.poll(() => edgeCount(page)).toBe(0);
+  await expect.poll(() => guideCount(page)).toBe(0);
+  await expect.poll(() => groupCount(page)).not.toBe(0);
 
-  const alphaBefore = await page.locator('[data-node-id="alpha"].node-hit').boundingBox();
+  const alphaBefore = await nodeBox(page, "alpha");
   if (!alphaBefore) throw new Error("Alpha node was not rendered.");
   await page.mouse.move(alphaBefore.x + alphaBefore.width / 2, alphaBefore.y + alphaBefore.height / 2);
   await page.mouse.down();
   await page.mouse.move(alphaBefore.x + alphaBefore.width / 2 + 150, alphaBefore.y + alphaBefore.height / 2 + 70, { steps: 8 });
   await page.mouse.up();
   await page.waitForTimeout(400);
-  const alphaMoved = await page.locator('[data-node-id="alpha"].node-hit').boundingBox();
+  const alphaMoved = await nodeBox(page, "alpha");
   expect(alphaMoved.x).toBeGreaterThan(alphaBefore.x + 80);
 
   await clickLegacy(page, "#scatter-add-node");
   await page.mouse.click(820, 600);
   await expect(page.locator("#meta")).toContainText("nodes: 5");
-  await expect(page.locator(".node-hit[data-node-id]")).toHaveCount(4);
+  await expect.poll(() => nodeCount(page)).toBe(4);
 
   await clickLegacy(page, "#scatter-add-edge");
-  const alpha = await page.locator('[data-node-id="alpha"].node-hit').boundingBox();
-  const beta = await page.locator('[data-node-id="beta"].node-hit').boundingBox();
+  const alpha = await nodeBox(page, "alpha");
+  const beta = await nodeBox(page, "beta");
   if (!alpha || !beta) throw new Error("Scatter edge endpoints were not rendered.");
   await page.mouse.click(alpha.x + alpha.width / 2, alpha.y + alpha.height / 2);
   await page.mouse.click(beta.x + beta.width / 2, beta.y + beta.height / 2);
-  await expect(page.locator(".graph-link.scatter-edge")).toHaveCount(1);
+  await expect.poll(() => graphLinkCount(page)).toBe(1);
 
   await clickLegacy(page, "#view-tree");
   await expect(page.locator("#mode-meta")).toContainText("/ Tree");
@@ -167,13 +168,13 @@ test("scatter surface renders collapsed tree anchors as expandable graph groups"
 
   await clickLegacy(page, "#view-scatter");
   await expect(page.locator("#mode-meta")).toContainText("/ Disperse");
-  await expect(page.locator(".scatter-node-circle.scatter-group[data-node-id='alpha']")).toHaveCount(1);
-  await expect(page.locator('text.label-node[data-node-id="alpha"]')).toContainText("Alpha ×1");
-  await expect(page.locator('text.label-node[data-node-id="alpha-child"]')).toHaveCount(0);
+  await expect.poll(async () => (await nodePaint(page, "alpha"))?.grouped).toBe(true);
+  await expect.poll(() => nodeText(page, "alpha")).toContain("Alpha ×1");
+  await expect.poll(() => labelCount(page, null, { id: "alpha-child" })).toBe(0);
 
-  const alpha = await page.locator(".scatter-node-circle.scatter-group[data-node-id='alpha']").boundingBox();
+  const alpha = await nodeBox(page, "alpha");
   if (!alpha) throw new Error("Collapsed alpha group was not rendered.");
   await page.mouse.click(alpha.x + alpha.width / 2, alpha.y + alpha.height / 2);
-  await expect(page.locator(".scatter-node-circle.scatter-group[data-node-id='alpha']")).toHaveCount(0);
-  await expect(page.locator('text.label-node[data-node-id="alpha-child"]')).toContainText("Alpha Child");
+  await expect.poll(async () => (await nodePaint(page, "alpha"))?.grouped).toBe(false);
+  await expect.poll(() => nodeText(page, "alpha-child")).toContain("Alpha Child");
 });

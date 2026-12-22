@@ -1,4 +1,8 @@
 const { test, expect } = require("@playwright/test");
+const {
+  clickLabel, labelBox, labelId, labelVisible, labelCount, nodeBox, graphLinkCount, tabularCount, tabularText,
+  clickRow, latexShown, plainLabelShown, componentText, componentCount,
+} = require("../paint_scene");
 
 async function fitViewer(page) {
   const fitButton = page.locator("#fit-all");
@@ -80,15 +84,13 @@ async function loadJsonDoc(page, map) {
 }
 
 async function dragNodeLabel(page, sourceText, targetText) {
-  const source = page.locator("text.label-node", { hasText: sourceText }).first();
-  const target = page.locator("text.label-root", { hasText: targetText }).first();
+  await expect.poll(() => labelVisible(page, sourceText)).toBe(true);
+  await expect.poll(() => labelVisible(page, targetText, { root: true })).toBe(true);
 
-  await expect(source).toBeVisible();
-  await expect(target).toBeVisible();
-
-  const sourceId = await source.getAttribute("data-node-id"), targetId = await target.getAttribute("data-node-id");
-  const sourceBox = await page.locator(`.node-hit[data-node-id="${sourceId}"]`).boundingBox();
-  const targetBox = await page.locator(`.node-hit[data-node-id="${targetId}"]`).boundingBox();
+  const sourceId = await labelId(page, sourceText);
+  const targetId = await labelId(page, targetText, { root: true });
+  const sourceBox = await nodeBox(page, sourceId);
+  const targetBox = await nodeBox(page, targetId);
   if (!sourceBox || !targetBox) {
     throw new Error("Failed to get source/target bounds for drag operation.");
   }
@@ -105,19 +107,14 @@ async function dragNodeLabel(page, sourceText, targetText) {
 }
 
 async function dragNodeToNode(page, sourceText, targetText) {
-  const source = page.locator("text.label-node", { hasText: sourceText }).first();
-  const target = page.locator("text.label-node", { hasText: targetText }).first();
-
-  await expect(source).toBeVisible();
-  await expect(target).toBeVisible();
+  await expect.poll(() => labelVisible(page, sourceText)).toBe(true);
+  await expect.poll(() => labelVisible(page, targetText)).toBe(true);
 
   let sourceBox, targetBox;
-  // Selection redraw replaces the SVG; obtain both hit regions after it settles.
+  // Selection redraw replaces the scene; obtain both hit regions after it settles.
   await expect.poll(async () => {
-    const sourceId = await source.getAttribute("data-node-id");
-    const targetId = await target.getAttribute("data-node-id");
-    sourceBox = await page.locator(`.node-hit[data-node-id="${sourceId}"]`).boundingBox();
-    targetBox = await page.locator(`.node-hit[data-node-id="${targetId}"]`).boundingBox();
+    sourceBox = await nodeBox(page, await labelId(page, sourceText));
+    targetBox = await nodeBox(page, await labelId(page, targetText));
     return Boolean(sourceBox && targetBox);
   }).toBe(true);
 
@@ -206,17 +203,14 @@ test("viewer range select multi reparent", async ({ page }) => {
   await nameSelectedNode(page, "Target Node");
 
   // Range-select from Question to Hypothesis.
-  const question = page.locator("text.label-node", { hasText: "Question" }).first();
-  const hypothesis = page.locator("text.label-node", { hasText: "Hypothesis v2" }).first();
-  await question.click({ force: true });
-  await hypothesis.click({ modifiers: ["Shift"], force: true });
+  await clickLabel(page, "Question");
+  await clickLabel(page, "Hypothesis v2", { modifiers: ["Shift"] });
 
   // Mark selected roots.
   await page.keyboard.press("ControlOrMeta+m");
 
   // Select target node and apply multi reparent.
-  const target = page.locator("text.label-node", { hasText: "Target Node" }).first();
-  await target.click({ force: true });
+  await clickLabel(page, "Target Node");
   await expect(page.locator("#meta")).toContainText("selected: Target Node");
   await page.keyboard.press("p");
 
@@ -238,10 +232,8 @@ test("viewer multi drag reparent", async ({ page }) => {
   await page.keyboard.press("Tab");
   await nameSelectedNode(page, "Target Node");
 
-  const question = page.locator("text.label-node", { hasText: "Question" }).first();
-  const hypothesis = page.locator("text.label-node", { hasText: "Hypothesis v2" }).first();
-  await question.click({ force: true });
-  await hypothesis.click({ modifiers: ["ControlOrMeta"], force: true });
+  await clickLabel(page, "Question");
+  await clickLabel(page, "Hypothesis v2", { modifiers: ["ControlOrMeta"] });
 
   await dragNodeToNode(page, "Question", "Target Node");
 
@@ -259,17 +251,12 @@ test("viewer multi reparent ignores root in marked sources", async ({ page }) =>
   await page.keyboard.press("Tab");
   await nameSelectedNode(page, "Target Node");
 
-  const question = page.locator("text.label-node", { hasText: "Question" }).first();
-  const hypothesis = page.locator("text.label-node", { hasText: "Hypothesis v2" }).first();
-  const root = page.locator("text.label-root", { hasText: "Research Root" }).first();
-  const target = page.locator("text.label-node", { hasText: "Target Node" }).first();
-
-  await question.click({ force: true });
-  await hypothesis.click({ modifiers: ["ControlOrMeta"], force: true });
-  await root.click({ modifiers: ["ControlOrMeta"], force: true });
+  await clickLabel(page, "Question");
+  await clickLabel(page, "Hypothesis v2", { modifiers: ["ControlOrMeta"] });
+  await clickLabel(page, "Research Root", { root: true, modifiers: ["ControlOrMeta"] });
 
   await page.keyboard.press("ControlOrMeta+m");
-  await target.click({ force: true });
+  await clickLabel(page, "Target Node");
   await page.keyboard.press("p");
 
   await expect(page.locator("#status")).toContainText("Moved 2 node(s).");
@@ -280,19 +267,16 @@ test("viewer multi reparent ignores root in marked sources", async ({ page }) =>
 test("viewer add graph link by toolbar flow", async ({ page }) => {
   await loadAndStabilize(page, "#load-default");
 
-  const question = page.locator("text.label-node", { hasText: "Question" }).first();
-  const hypothesis = page.locator("text.label-node", { hasText: "Hypothesis v2" }).first();
-
-  await question.click({ force: true });
+  await clickLabel(page, "Question");
   await page.keyboard.press("l");
   await expect(page.locator("#meta")).toContainText("link-source: Question");
 
-  await hypothesis.click({ force: true });
+  await clickLabel(page, "Hypothesis v2");
   await page.keyboard.press("Shift+l");
 
   expect(await getLinkCount(page)).toBe(1);
   await expect(page.locator("#status")).toContainText("Linked Question -> Hypothesis v2.");
-  await expect(page.locator("path.graph-link")).toHaveCount(1);
+  await expect.poll(() => graphLinkCount(page)).toBe(1);
 });
 
 // 目的: 保存済み links を含む JSON を読み込んだとき、graph link が描画されることを確認する。
@@ -322,7 +306,7 @@ test("viewer renders persisted graph link", async ({ page }) => {
   await loadJsonDoc(page, map);
 
   expect(await getLinkCount(page)).toBe(1);
-  await expect(page.locator("path.graph-link[data-link-id='link_1']")).toHaveCount(1);
+  await expect.poll(() => graphLinkCount(page, "link_1")).toBe(1);
 });
 
 test("viewer renders tabular registered component and selects backing row", async ({ page }) => {
@@ -359,13 +343,13 @@ test("viewer renders tabular registered component and selects backing row", asyn
 
   await loadJsonDoc(page, map);
 
-  await expect(page.locator("foreignObject[data-component-kind='tabular']")).toHaveCount(1);
-  await expect(page.locator(".m3e-table-view")).toContainText("Row Alpha");
-  await expect(page.locator(".m3e-table-view")).toContainText("<script>bad()</script>");
+  await expect.poll(() => tabularCount(page)).toBe(1);
+  await expect.poll(() => tabularText(page)).toContain("Row Alpha");
+  await expect.poll(() => tabularText(page)).toContain("<script>bad()</script>");
   await expect(page.locator(".m3e-table-view script")).toHaveCount(0);
-  await expect(page.locator("text.label-node", { hasText: "Row Alpha" })).toHaveCount(0);
+  await expect.poll(() => labelCount(page, "Row Alpha")).toBe(0);
 
-  await page.locator(".m3e-table-view td[data-node-id='row1']").first().click();
+  await clickRow(page, "row1");
   await expect(page.locator("#meta")).toContainText("selected: Row Alpha");
 });
 
@@ -387,9 +371,9 @@ test("viewer renders tabular legacy view type and falls back on invalid componen
 
   await loadJsonDoc(page, map);
 
-  await expect(page.locator("foreignObject[data-component-kind='tabular']")).toHaveCount(1);
-  await expect(page.locator(".m3e-table-view")).toContainText("Legacy Row");
-  await expect(page.locator("text.label-node", { hasText: "Normal Child" })).toBeVisible();
+  await expect.poll(() => tabularCount(page)).toBe(1);
+  await expect.poll(() => tabularText(page)).toContain("Legacy Row");
+  await expect.poll(() => labelVisible(page, "Normal Child")).toBe(true);
 });
 
 test("viewer tabular toggle writes canonical component behavior", async ({ page }) => {
@@ -407,16 +391,16 @@ test("viewer tabular toggle writes canonical component behavior", async ({ page 
   };
 
   await loadJsonDoc(page, map);
-  await expect(page.locator(".m3e-table-view")).toHaveCount(0);
+  await expect.poll(() => tabularCount(page)).toBe(0);
 
   await page.locator("#board").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.locator("#meta")).toContainText("selected: Plain parent");
   await page.dispatchEvent("#component-tabular-toggle", "click");
 
-  await expect(page.locator("foreignObject[data-component-kind='tabular']")).toHaveCount(1);
-  await expect(page.locator(".m3e-table-view")).toContainText("Plain Row");
-  await expect(page.locator("text.label-node", { hasText: "Plain Row" })).toHaveCount(0);
+  await expect.poll(() => tabularCount(page)).toBe(1);
+  await expect.poll(() => tabularText(page)).toContain("Plain Row");
+  await expect.poll(() => labelCount(page, "Plain Row")).toBe(0);
   await expect(page.locator("#component-tabular-toggle")).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -461,14 +445,11 @@ test("viewer drag reorder above sibling keeps same parent", async ({ page }) => 
 
   await loadJsonDoc(page, map);
 
-  const source = page.locator("text.label-node", { hasText: "C2-2" }).first();
-  const target = page.locator("text.label-node", { hasText: "C2-1" }).first();
+  await expect.poll(() => labelVisible(page, "C2-2")).toBe(true);
+  await expect.poll(() => labelVisible(page, "C2-1")).toBe(true);
 
-  await expect(source).toBeVisible();
-  await expect(target).toBeVisible();
-
-  const sourceBox = await source.boundingBox();
-  const targetBox = await target.boundingBox();
+  const sourceBox = await labelBox(page, "C2-2");
+  const targetBox = await labelBox(page, "C2-1");
   if (!sourceBox || !targetBox) {
     throw new Error("Failed to get source/target bounds for reorder regression.");
   }
@@ -506,11 +487,11 @@ test("latex rendering visual baseline", async ({ page }) => {
 
   await loadJsonDoc(page, map);
 
-  // n1 and n2 are rendered as LaTeX (foreignObject), n3 and n4 stay as plain text labels.
-  await expect(page.locator("foreignObject[data-node-id='n1']")).toBeVisible();
-  await expect(page.locator("foreignObject[data-node-id='n2']")).toBeVisible();
-  await expect(page.locator("text.label-node[data-node-id='n3']")).toBeVisible();
-  await expect(page.locator("text.label-node[data-node-id='n4']")).toBeVisible();
+  // n1 and n2 are rendered as LaTeX, n3 and n4 stay as plain text labels.
+  await expect.poll(() => latexShown(page, "n1")).toBe(true);
+  await expect.poll(() => latexShown(page, "n2")).toBe(true);
+  await expect.poll(() => plainLabelShown(page, "n3")).toBe(true);
+  await expect.poll(() => plainLabelShown(page, "n4")).toBe(true);
 
   await expect(page.locator("#board")).toHaveScreenshot("latex-rendering.png");
 });
@@ -523,16 +504,15 @@ test("meeting card renders escaped fields and retains ordinary child nodes", asy
   await loadJsonDoc(page, { version: 1, state: { rootId: "root", nodes: {
     root: node("root", null, "会議", ["agenda"]), agenda: card, option: node("option", "agenda", "選択肢", []),
   } } });
-  const face = page.locator('[data-component-kind="meeting-card"]');
-  await expect(face).toContainText("次回の判断");
-  await expect(face).toContainText("<em>比較中</em>");
-  await expect(face.locator("em")).toHaveCount(0);
-  await expect(page.locator("text.label-node", { hasText: "選択肢" })).toBeVisible();
-  await page.locator('.meeting-card-hit').click();
+  await expect.poll(() => componentText(page, "meeting-card")).toContain("次回の判断");
+  await expect.poll(() => componentText(page, "meeting-card")).toContain("<em>比較中</em>");
+  await expect(page.locator("#board em")).toHaveCount(0);
+  await expect.poll(() => labelVisible(page, "選択肢")).toBe(true);
+  await clickLabel(page, "次回の判断");
   const toggle = page.getByTestId("workbench-right-panel").getByRole("button", { name: "会議カード" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await toggle.click();
-  await expect(face).toHaveCount(0);
+  await expect.poll(() => componentCount(page, "meeting-card")).toBe(0);
   await toggle.click();
-  await expect(face).toContainText("未決");
+  await expect.poll(() => componentText(page, "meeting-card")).toContain("未決");
 });

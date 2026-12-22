@@ -1,5 +1,6 @@
 const {test,expect}=require('@playwright/test');
 const {laneServer}=require('./lane_helpers');
+const {circle,edgeCount,graphLinkIds,read,relation}=require('../paint_scene');
 const {withSurface}=require('../selection_review_server');
 const fixture=require('../fixtures/edge_graphlink_selection.json');
 const open=laneServer(test);
@@ -16,13 +17,33 @@ async function boardFocus(page){
 async function press(page,key){await page.keyboard.press(key);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await expect.poll(()=>page.locator('#board').getAttribute('data-ready')).toBe('true');}
 async function selected(page,kind){await expect.poll(async()=>(await inspect(page)).selection.kind).toBe(kind);return (await inspect(page)).selection;}
 async function highlighted(page,presentation){
- await expect(page.locator(`.${presentation}.relation-selected`)).toHaveCount(1);
+ const painted=await relation(page);
  const {selection,scene}=await inspect(page);
  const i=scene.items.find(i=>identity(i.ref)===identity(selection));
  expect(i).toBeTruthy();
+ if(painted){
+  expect(presentation==='disperse-group'?painted.selectedGroups:painted.selectedEdges).toBe(1);
+  for(const end of [i.source,i.target]) expect(painted.endpoints).toContain(end.renderedNodeId);
+  return;
+ }
+ await expect(page.locator(`.${presentation}.relation-selected`)).toHaveCount(1);
  for(const end of [i.source,i.target]) await expect(page.locator(`[data-node-id="${end.renderedNodeId}"].relation-endpoint`).first()).toHaveCount(1);
 }
 async function disperseGuide(page,renderer,parent,child){
+ const painted=await relation(page);
+ if(painted){
+  expect(painted.guide?1:0).toBe(parent?1:0);
+  if(renderer==='webgl')await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().edgeCount)).toBe(parent?1:0);
+  if(!parent)return;
+  expect((await inspect(page)).selection).toMatchObject({kind:'parent-child',parentNodeId:parent,childNodeId:child});
+  expect(painted.guide.parentNodeId).toBe(parent);
+  expect(painted.guide.childNodeId).toBe(child);
+  const a=await circle(page,parent),b=await circle(page,child),angle=Math.atan2(b.y-a.y,b.x-a.x);
+  const errors=[painted.guide.x1-(a.x+Math.cos(angle)*a.r),painted.guide.y1-(a.y+Math.sin(angle)*a.r),
+   painted.guide.x2-(b.x-Math.cos(angle)*b.r),painted.guide.y2-(b.y-Math.sin(angle)*b.r)];
+  for(const error of errors)expect(Math.abs(error)).toBeLessThan(0.01);
+  return;
+ }
  const guide=page.locator('.scatter-guide');
  await expect(guide).toHaveCount(parent?1:0);
  if(renderer==='webgl')await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().edgeCount)).toBe(parent?1:0);
@@ -48,8 +69,9 @@ for(const [kind,direction] of cases)for(const renderer of (kind==='tree'||kind==
     if(text?.includes('WebGL')&&window.selectionRendererNotices.at(-1)!==text)window.selectionRendererNotices.push(text);
    }).observe(document,{subtree:true,childList:true,characterData:true});
   });
-  const {read}=await open(page,withSurface(fixture,kind,direction),{surfaceReady:true,renderer});
-  const before=await read();
+  const opened=await open(page,withSurface(fixture,kind,direction),{surfaceReady:true,renderer});
+  const readMap=opened.read;
+  const before=await readMap();
   try {
    if(renderer==='webgl')await expect.poll(()=>page.evaluate(()=>Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);
   } finally {
@@ -62,22 +84,30 @@ for(const [kind,direction] of cases)for(const renderer of (kind==='tree'||kind==
   }
   // Independent expected renderer set, not candidates fed back as their own oracle.
   const expected=fixture.expected[kind];
-  await expect.poll(()=>page.locator('.graph-link').evaluateAll(els=>els.map(el=>el.dataset.linkId).sort())).toEqual([...expected.graphLinks].sort());
-  await expect(page.locator('path.edge')).toHaveCount(expected.parentChildCount);
+  await expect.poll(()=>graphLinkIds(page)).toEqual([...expected.graphLinks].sort());
+  await expect.poll(()=>edgeCount(page)).toBe(expected.parentChildCount);
   const snapshot=(await inspect(page)).scene;
   expect(snapshot.items.filter(i=>i.ref.kind==='graph-link').map(i=>i.ref.renderKey).sort()).toEqual([...expected.graphLinks].sort());
   if(renderer==='svg') {
-   const errors=await page.locator('#board').evaluate(board=>{
-    const {scene}=board.edgeGraphlinkSelection();return scene.items.flatMap(item=>[item.source,item.target]).map(end=>{
-     const el=document.querySelector(`.node-hit[data-node-id="${end.renderedNodeId}"], [data-lane-header][data-node-id="${end.renderedNodeId}"]`);
-     // node_draw_svg: non-root hitX=p.x-8, hitW=p.w+36; the hit center is layout center+10.
-     // Circle hits, root boxes and measured Lane headings already have the intended center.
-     const box=el.getBBox(),root=document.querySelector(`.root-box[data-node-id="${end.renderedNodeId}"]`);
-     const padding=el.tagName.toLowerCase()==='rect'&&el.classList.contains('node-hit')&&!root?10:0;
-     const point=new DOMPoint(box.x+box.width/2-padding,box.y+box.height/2).matrixTransform(el.getScreenCTM());
-     return Math.hypot(end.center.x-point.x,end.center.y-point.y);
+   const painted=await read(page);
+   const errors=painted?.direct
+    ? (await inspect(page)).scene.items.flatMap(item=>[item.source,item.target]).map(end=>{
+      const node=painted.nodes.find(item=>item.id===end.renderedNodeId);
+      const padding=node&&node.shape!=='circle'&&!node.isRoot?10:0;
+      const point={x:node.viewport.x+node.viewport.width/2-padding*painted.camera.zoom,y:node.viewport.y+node.viewport.height/2};
+      return Math.hypot(end.center.x-point.x,end.center.y-point.y);
+     })
+    : await page.locator('#board').evaluate(board=>{
+     const {scene}=board.edgeGraphlinkSelection();return scene.items.flatMap(item=>[item.source,item.target]).map(end=>{
+      const el=document.querySelector(`.node-hit[data-node-id="${end.renderedNodeId}"], [data-lane-header][data-node-id="${end.renderedNodeId}"]`);
+      // node_draw_svg: non-root hitX=p.x-8, hitW=p.w+36; the hit center is layout center+10.
+      // Circle hits, root boxes and measured Lane headings already have the intended center.
+      const box=el.getBBox(),root=document.querySelector(`.root-box[data-node-id="${end.renderedNodeId}"]`);
+      const padding=el.tagName.toLowerCase()==='rect'&&el.classList.contains('node-hit')&&!root?10:0;
+      const point=new DOMPoint(box.x+box.width/2-padding,box.y+box.height/2).matrixTransform(el.getScreenCTM());
+      return Math.hypot(end.center.x-point.x,end.center.y-point.y);
+     });
     });
-   });
    expect(Math.max(0,...errors)).toBeLessThan(2);
   }
   if(kind==='scatter')await disperseGuide(page,renderer);
@@ -144,7 +174,7 @@ for(const [kind,direction] of cases)for(const renderer of (kind==='tree'||kind==
   for(const arrow of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'])await page.keyboard.press(`Alt+${arrow}`);
   expect(await page.evaluate(()=>window.altDefaults)).toEqual([false,false,false,false]);
   await press(page,'Escape');
-  const after=await read();expect(after.nodes).toEqual(before.nodes);expect(after.links).toEqual(before.links);
+  const after=await readMap();expect(after.nodes).toEqual(before.nodes);expect(after.links).toEqual(before.links);
   expect(await page.locator('#status').textContent()).not.toMatch(/aggregate-|handoff|root|sort|[0-9a-f]{8}-[0-9a-f]{4}/);
  });
 }

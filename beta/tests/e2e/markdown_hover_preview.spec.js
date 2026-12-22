@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require("@playwright/test");
+const { expectNode, hoverNode, clickNode } = require("../paint_scene");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -26,11 +27,10 @@ test("Markdown file node hover previews, panel hover preserves, click pins, and 
   await page.keyboard.press("Alt+v");
   await page.waitForTimeout(300);
 
-  const fileNode = page.locator('rect.node-hit[data-node-id="localfs:preview.md"]');
   const panel = page.locator("#markdown-preview-panel");
-  await expect(fileNode).toBeVisible();
+  await expectNode(page, "localfs:preview.md");
 
-  await fileNode.hover();
+  await hoverNode(page, "localfs:preview.md");
   await expect(panel).toBeVisible({ timeout: 2_000 });
   await expect(panel).toHaveAttribute("data-preview-mode", "hover");
   await expect(panel.locator("h1")).toHaveText("Hover Preview");
@@ -39,13 +39,13 @@ test("Markdown file node hover previews, panel hover preserves, click pins, and 
   await page.mouse.move(40, 700);
   await expect(panel).toBeHidden({ timeout: 2_000 });
 
-  await fileNode.hover();
+  await hoverNode(page, "localfs:preview.md");
   await expect(panel).toBeVisible({ timeout: 2_000 });
   await panel.hover();
   await page.waitForTimeout(250);
   await expect(panel).toBeVisible();
 
-  await fileNode.click({ force: true });
+  await clickNode(page, "localfs:preview.md");
   await expect(panel).toHaveAttribute("data-preview-mode", "pinned");
   await expect(panel.locator(".markdown-preview-title")).toContainText("preview.md");
 

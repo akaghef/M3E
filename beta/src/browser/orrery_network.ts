@@ -6,6 +6,9 @@ import type { OrrerySnapshot, OrreryTransportEvidence } from "../shared/orrery_s
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
 import type { ForceSimulation, ForceParameters } from "../shared/force_seam_interface";
+import type { AgentPaintPayload } from "../rendering/paint_payloads";
+import type { PaintCommand } from "../rendering/webgl_scene_tiles";
+import { circlePath, fontCss, paintStyle, pathCommand, pointOnPath, roundRectPath, textCommand } from "../rendering/paint_factory";
 
 interface NetworkHost {
   board: HTMLElement;
@@ -16,6 +19,9 @@ interface NetworkHost {
   cycleFit(reverse: boolean): void;
   point(x: number, y: number): { x: number; y: number };
   observe?(snapshot: OrrerySnapshot | null): void;
+  /** Paint-scene hit. Only a runtime id is consumed; authoring hits fall through. */
+  directHit?(event: Event): { nodeId?: string; linkId?: string } | null;
+  edgePath?(linkId: string): string | null;
 }
 const escape = (value: string): string => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]!));
 
@@ -313,11 +319,135 @@ export class OrreryNetwork {
     return `${chrome}<g data-node-id="${escape(id)}" data-orrery-node-id="${escape(id)}" data-orrery-host="${escape(actor.provenance.hostId)}" class="orrery-runtime-card${this.selected === id ? " orrery-selected" : ""}" transform="translate(${originX},${originY})"><title>${escape(`${actor.name}\n${actor.title ?? ""}\n${message}\n${actor.provenance.hostId}`)}</title>${output.svg}</g>`;
   }
 
+  /** Runtime card fields for the direct painter. Null for authoring nodes. */
+  agentPaint(nodeId: string): AgentPaintPayload | null {
+    const actor = this.projection?.actorByNodeId[nodeId];
+    if (!actor || !this.snapshot) return null;
+    return {
+      network: true,
+      zoom: 1,
+      displayAt: this.snapshot.generatedAt,
+      frameTime: performance.now(),
+      card: {
+        id: nodeId,
+        agentKind: actor.kind,
+        icon: "",
+        realm: actor.provenance.hostId,
+        name: actor.name,
+        title: actor.title ?? "",
+        message: orreryMessageText(actor.message ?? ""),
+        model: actor.model ?? actor.backend,
+        lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
+        lastActiveAt: actor.lastActiveAt,
+        attention: Boolean(this.snapshot.attention.some((item) => item.actorId === actor.id && item.state === "open")),
+        actorCount: 1,
+      },
+    };
+  }
+
+  /** Device boundaries and flow marks in world space. Not placed by a node painter. */
+  paintChrome(): PaintCommand[] {
+    if (!this.enabled || !this.projection) return [];
+    const commands: PaintCommand[] = [];
+    for (const frame of this.deviceFrames()) {
+      const stroke = frame.semantic === "unset" ? "#ffffff" : "#3978d4";
+      commands.push(pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 16), paintStyle({
+        fill: "none", stroke, width: 1.6,
+      }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: false }));
+      commands.push(textCommand(frame.hostId, frame.x + 12, frame.y + 16, 13, paintStyle({ fill: "#243044" }), {
+        font: fontCss(13, 600), editorBody: false,
+      }));
+    }
+    const now = performance.now();
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const flow of this.flows) {
+      if (now - flow.t0 >= 8000) continue;
+      const t = reduce ? 1 : Math.min(1, (now - flow.t0) / 1100);
+      const point = this.edgePoint(flow.linkId, t);
+      if (!point) continue;
+      commands.push(pathCommand(circlePath(point.x, point.y, 6), paintStyle({
+        fill: "#3978d4", stroke: "#245ca8", width: 1,
+      }), { x: point.x - 8, y: point.y - 8, width: 16, height: 16 }, { editorBody: false }));
+    }
+    return commands;
+  }
+
+  /** Device frames and flow dots the canvas paints. Tests read this instead of SVG chrome. */
+  chromeRead(): {
+    hosts: string[];
+    devices: Array<{ hostId: string; x: number; y: number; width: number; height: number }>;
+    flows: number;
+  } {
+    const projection = this.projection;
+    const hosts = (projection?.runtimeNodeIds ?? [])
+      .map((id) => projection?.actorByNodeId[id]?.provenance.hostId || "")
+      .filter((host) => host.length > 0);
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now = performance.now();
+    let flows = 0;
+    for (const flow of this.flows) {
+      if (now - flow.t0 >= 8000) continue;
+      const t = reduce ? 1 : Math.min(1, (now - flow.t0) / 1100);
+      if (this.edgePoint(flow.linkId, t)) flows += 1;
+    }
+    return {
+      hosts,
+      devices: this.deviceFrames().map((frame) => ({ hostId: frame.hostId, x: frame.x, y: frame.y, width: frame.w, height: frame.h })),
+      flows,
+    };
+  }
+
+  private deviceFrames(): Array<{ hostId: string; semantic: string; x: number; y: number; w: number; h: number }> {
+    const projection = this.projection;
+    const nodes = this.simulation?.snapshot().nodes;
+    if (!projection || !nodes) return [];
+    const byHost = new Map<string, string[]>();
+    for (const id of projection.runtimeNodeIds) {
+      const hostId = projection.actorByNodeId[id]?.provenance.hostId;
+      if (!hostId) continue;
+      byHost.set(hostId, [...(byHost.get(hostId) ?? []), id]);
+    }
+    const frames = [];
+    for (const [hostId, peers] of byHost) {
+      const sorted = [...peers].sort();
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      for (const peerId of sorted) {
+        const node = nodes.find((item) => item.id === peerId);
+        if (!node) continue;
+        const peerLeft = node.x - node.w / 2;
+        const peerTop = node.y - node.h / 2;
+        left = Math.min(left, peerLeft);
+        top = Math.min(top, peerTop);
+        right = Math.max(right, peerLeft + node.w);
+        bottom = Math.max(bottom, peerTop + node.h);
+      }
+      if (!Number.isFinite(left)) continue;
+      const pad = 28;
+      const header = 22;
+      frames.push({
+        hostId,
+        semantic: hostId === "unknown" ? "unset" : "normal",
+        x: left - pad,
+        y: top - pad - header,
+        w: right - left + pad * 2,
+        h: bottom - top + pad * 2 + header,
+      });
+    }
+    return frames;
+  }
+
   private pointer(event: Event): void {
     if (!this.enabled) return;
     const target = event.target instanceof Element ? event.target : null;
-    const id = target?.closest("[data-orrery-node-id]")?.getAttribute("data-orrery-node-id");
-    const link = target?.closest("[data-link-id]")?.getAttribute("data-link-id");
+    const domId = target?.closest("[data-orrery-node-id]")?.getAttribute("data-orrery-node-id") ?? null;
+    const domLink = target?.closest("[data-link-id]")?.getAttribute("data-link-id") ?? null;
+    const painted = !domId && !domLink ? this.host.directHit?.(event) ?? null : null;
+    // Null, not "", so a relation click keeps the link. "" ?? link stays "".
+    const id = domId || (painted?.nodeId && this.isRuntimeNode(painted.nodeId) ? painted.nodeId : null);
+    const link = domLink || (painted?.linkId && this.isRuntimeLink(painted.linkId) ? painted.linkId : null);
     if (!id && !(link && this.isRuntimeLink(link)) && !this.drag) {
       if (event.type === "pointerdown" && this.selected) { this.selected = null; this.updateDetail(); }
       return;
@@ -412,7 +542,10 @@ export class OrreryNetwork {
   }
   private edgePoint(linkId: string, t: number): { x: number; y: number } | null {
     const edge = this.host.canvas.querySelector<SVGGraphicsElement>(`.graph-link[data-link-id="${CSS.escape(linkId)}"]`);
-    if (!edge) return null;
+    if (!edge) {
+      const d = this.host.edgePath?.(linkId);
+      return d ? pointOnPath(d, t) : null;
+    }
     if (edge instanceof SVGLineElement) {
       const x1 = edge.x1.baseVal.value, y1 = edge.y1.baseVal.value, x2 = edge.x2.baseVal.value, y2 = edge.y2.baseVal.value;
       return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };

@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { launchViewer } = require("../helpers/viewer_test_utils");
+const { nodeWorld, parentEdges } = require("../paint_scene");
 
 function xmindLikeFixture() {
   const nodes = {
@@ -78,17 +79,14 @@ async function expectLayoutClean(page) {
 }
 
 async function centerX(page, nodeId) {
-  return page.evaluate((id) => {
-    const el = document.querySelector(`.node-hit[data-node-id="${id}"]`);
-    if (!(el instanceof SVGGraphicsElement)) {
-      throw new Error(`Missing node-hit for ${id}.`);
-    }
-    const box = el.getBBox();
-    return box.x + box.width / 2;
-  }, nodeId);
+  const box = await nodeWorld(page, nodeId);
+  if (!box) throw new Error(`Missing paint node for ${nodeId}.`);
+  return box.x + box.width / 2;
 }
 
 async function treeEdgePorts(page) {
+  const painted = await parentEdges(page);
+  if (painted) return painted;
   return page.evaluate(() => {
     return Array.from(document.querySelectorAll("path.edge-tree[data-source-node-id][data-target-node-id]"))
       .map((edge) => {
