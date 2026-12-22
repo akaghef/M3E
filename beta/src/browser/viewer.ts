@@ -17546,6 +17546,9 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
 /** The direct picture is on #paint-canvas. The SVG element is transformed away from that picture, so a click on the board must use the paint hit test. */
 function handleDirectBoardPointer(event: PointerEvent): boolean {
   if (canvas.dataset.directPaint !== "1" || !directRequest || annotationTool !== "select" || event.button !== 0) return false;
+  // The #canvas handler sees the press first and may already have acted (it adds a Disperse node,
+  // for one); a second action here would add a second node.
+  if (event.defaultPrevented) return false;
   const target = event.target as Element | null;
   // #paint-canvas does not receive hits. The cleared SVG still covers the picture, so a click on it uses the paint hit test.
   if (!target || (target !== board && target !== paintCanvas && target !== canvas)) return false;
