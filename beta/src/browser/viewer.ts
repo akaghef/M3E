@@ -5374,6 +5374,7 @@ function publishActiveWebGLScene(): boolean {
     webglLastSnapshot = directSnapshot;
     webglProjection.setCamera({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
     webglProjection.setSnapshot(webglLastSnapshot);
+    syncWebGLInteraction(); // An edit selects without a selection refresh, and a refresh gives way to a queued render.
     webglProjection.present();
     presentedSceneGeneration = directSceneGeneration;
     webglNeedsPresent = false;

@@ -107,6 +107,13 @@ for(const renderer of ["svg","webgl"]) {
       await expect(page.locator("#meta")).toContainText("nodes: 308");
     });
 
+    if(renderer==="webgl") test("the selection frame comes back with an undo",async({page})=>{
+      const selected=id=>expect(page.locator("#meta")).toHaveAttribute("data-selected-node-id",id);
+      const framed=()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().selectedNodeIds);
+      await page.keyboard.press("Delete"); await selected("root"); await expect.poll(framed).toEqual(["root"]);
+      await page.keyboard.press("Meta+z"); await selected("child-b"); await expect.poll(framed).toEqual(["child-b"]);
+    });
+
     test("alias followers and GraphLink geometry update with the resized target",async({page})=>{
       const before=await graphLinkPath(page, "related");
       await page.keyboard.press("F2");
