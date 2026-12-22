@@ -1,62 +1,5 @@
-export interface TableViewChild {
-  id: string;
-  text: string;
-  details: string;
-  attributes: Readonly<Record<string, string>>;
-}
-
-export interface TableViewParent {
-  children: readonly string[];
-}
-
-export type TableViewNodeMap = Readonly<Record<string, TableViewChild | undefined>>;
-
-export interface TableViewModel {
-  children: readonly TableViewChild[];
-  attributeColumns: readonly string[];
-  includeDetails: boolean;
-}
-
-const TABLE_STATUS_CLASSES = new Set([
-  "placeholder",
-  "confirmed",
-  "contested",
-  "frozen",
-  "active",
-  "review",
-]);
-
-/** Resolve only the children named by the canonical parent-child edge list. */
-export function directTableViewChildren(
-  parent: TableViewParent,
-  nodes: TableViewNodeMap,
-): TableViewChild[] {
-  return parent.children
-    .map((childId) => Object.prototype.hasOwnProperty.call(nodes, childId) ? nodes[childId] : undefined)
-    .filter((child): child is TableViewChild => Boolean(child));
-}
-
-/** Build metadata for a table without copying or mutating canonical child data. */
-export function buildTableViewModel(children: readonly TableViewChild[]): TableViewModel {
-  const attributeKeys = new Set<string>();
-  for (const child of children) {
-    for (const key of Object.keys(child.attributes)) {
-      if (!key.startsWith("m3e:")) attributeKeys.add(key);
-    }
-  }
-
-  return {
-    children,
-    attributeColumns: Array.from(attributeKeys).sort(),
-    includeDetails: children.some((child) => Boolean(child.details)),
-  };
-}
-
-export function normalizeTableStatus(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const status = raw.trim().toLowerCase();
-  return TABLE_STATUS_CLASSES.has(status) ? status : null;
-}
+import { childValue, directTableViewChildren, buildTableViewModel, normalizeTableStatus, type TableViewChild, type TableViewParent, type TableViewNodeMap, type TableViewModel } from "../shared/table_view_model";
+export { directTableViewChildren, buildTableViewModel, normalizeTableStatus, type TableViewChild, type TableViewParent, type TableViewNodeMap, type TableViewModel } from "../shared/table_view_model";
 
 function escapeHtml(value: unknown): string {
   return String(value ?? "")
@@ -67,11 +10,6 @@ function escapeHtml(value: unknown): string {
     .replaceAll("'", "&#039;");
 }
 
-function childValue(child: TableViewChild, key: string): string {
-  return child.attributes[key] ?? "";
-}
-
-/** Render the table body as escaped HTML; the caller owns placement and sizing. */
 export function renderTableViewHtml(model: TableViewModel): string {
   let html = '<table class="m3e-table-view" data-component-kind="tabular"><thead><tr><th>Name</th>';
   for (const key of model.attributeColumns) {
