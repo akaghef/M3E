@@ -46,6 +46,14 @@ interface TreeNode {
   certainty?: number;
   /** Extensions on this node: `name@version` in string order (Database_Spec 10.4). */
   extensions?: string[];
+  /** `relationType` of the parent edge that points at this node. */
+  edgeRelationType?: string;
+  /** Attributes of the parent edge that points at this node. */
+  edgeAttributes?: Record<string, unknown>;
+  /** Extensions of the parent edge that points at this node. */
+  edgeExtensions?: string[];
+  /** Entity validity. Absent means the entity has no period. */
+  valid?: { from?: string; to?: string };
 }
 
 interface GraphLink {
@@ -60,6 +68,8 @@ interface GraphLink {
   sourcePort?: LinkPort;
   targetPort?: LinkPort;
   attributes?: Record<string, string>;
+  /** Extensions on this relation edge: `name@version`. Omitted when empty. */
+  extensions?: string[];
 }
 
 interface SurfaceNodeView {
@@ -308,6 +318,8 @@ interface PinchState {
   initialCenterY: number;
 }
 
+type ClipboardJson = null | boolean | number | string | ClipboardJson[] | { [key: string]: ClipboardJson };
+
 interface SubtreeSnapshot {
   id: string;
   nodeType?: NodeType;
@@ -315,13 +327,19 @@ interface SubtreeSnapshot {
   collapsed?: boolean;
   details: string;
   note: string;
-  attributes: Record<string, string>;
+  attributes: { [key: string]: ClipboardJson };
   link?: string;
   targetNodeId?: string;
   aliasLabel?: string;
   access?: AliasAccess;
   targetSnapshotLabel?: string;
   isBroken?: boolean;
+  extensions?: string[];
+  certainty?: number;
+  valid?: { [key: string]: ClipboardJson };
+  edgeRelationType?: string;
+  edgeAttributes?: { [key: string]: ClipboardJson };
+  edgeExtensions?: string[];
   children: SubtreeSnapshot[];
 }
 
