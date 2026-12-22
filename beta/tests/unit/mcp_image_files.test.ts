@@ -163,8 +163,9 @@ test("an imported structure shows an Assembly that two parents use as one image 
   expect(hubs).toHaveLength(1);
   expect(hubs[0]!.extensions).toEqual(["m3e:nodeType:image@1", "m3e:nodeType:money@1"]);
   expect(readImage(hubs[0]!)).toMatchObject({ width: 1000 });
-  expect(Object.values(state().links!).map((link) => [state().nodes[link.sourceNodeId]!.text, link.targetNodeId, link.relationType]))
-    .toEqual([["胴体", hubs[0]!.id, "m3e:consist-of"], ["尾翼", hubs[0]!.id, "m3e:consist-of"]]);
+  // The order of the relation edges is not part of the result.
+  expect(new Set(Object.values(state().links!).map((link) => `${state().nodes[link.sourceNodeId]!.text} ${link.targetNodeId} ${link.relationType}`)))
+    .toEqual(new Set(["胴体", "尾翼"].map((parent) => `${parent} ${hubs[0]!.id} m3e:consist-of`)));
 });
 
 test("an image goes beneath an image node, and beneath an alias it is refused", async () => {
