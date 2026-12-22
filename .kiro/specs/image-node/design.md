@@ -234,7 +234,7 @@ sequenceDiagram
 - 送る前に、outbox 全体の blob を push の順番待ち（`ordered`）の外で送る。大きい画像を送るあいだ、状態の表示と pull を止めない。先に push と同じまとめ（squash）を手元で行うので、あとで差し替えた前の画像は送らない。順番待ちの中では、batch ごとに残りを確かめる。
 - blob を送れなかったとき（通信の失敗、remote の拒否、古い remote）も、その blob を要る最初の Command より前の Command は送る。その Command の所で push を止め、送れなかった理由を返す。
 - remote が `BLOB_MISSING` で拒否し、その blob を端末が「remote に有る」と思っていたときは、その記憶を捨て、送り直して、Command ごとに一度だけ再送する（remote を blob の無い保全から戻した場合）。
-- 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。
+- 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。まとめ（squash）では、この Command をほかの変更と一つにしない。ほかの変更はそのまま送られる。
 - remote は、`BLOB_MISSING` で拒否した Command の後ろにある同じ要求の Command を処理せず、その結果も返さない。後ろの Command は、拒否された Command が作るはずの node を前提にしていることがあり、処理すると `CONFLICT` か `INVALID_STATE` で拒否して、それを覚えてしまう（`REMEMBERED_REJECTIONS`）。覚えた拒否は、blob が届いたあとの再送でも変わらない。端末は、結果の無い Command を outbox に残し、同じ push の中で続きから送る。
 - remote がこの契約を知らない（`missing` が 404）ときの理由は `REMOTE_NEEDS_UPDATE` と「remote の M3E を更新してください」とする。Command は outbox に残る。
 - push の失敗の理由は、viewer の同期の表示に、次の push か pull まで出しておく。

@@ -274,12 +274,23 @@ test("a blob the remote lost is sent again together with its Command and the one
 
 test("a Command whose blob nobody holds becomes a conflict with that reason, and the ones behind it go on", async () => {
   const a = await client("a");
-  edit(a.store(), (nodes) => addNode(nodes, "ghost", "root", refOf(picture())));
-  edit(a.store(), (nodes) => { nodes.root2.text = "Still sent"; }, "other");
-  expect(await a.push(quiet)).toMatchObject({ sent: 2, committed: 1, conflicts: 1 });
+  const image = (blob: BlobRef) => ({ blob, width: 10, height: 10, mime: "image/png" as const });
+  edit(a.store(), (nodes) => { addNode(nodes, "ghost", "root"); addNode(nodes, "n", "root"); });
+  await a.push(quiet);
+  edit(a.store(), (nodes) => writeImage(nodes.ghost, image(refOf(picture()))));
+  edit(a.store(), (nodes) => { nodes.n.text = "Of the same map"; });
+  edit(a.store(), (nodes) => { nodes.root2.text = "Of another map"; }, "other");
+  expect(await a.push(quiet)).toMatchObject({ sent: 3, committed: 2, conflicts: 1 });
   expect(a.conflictList()).toMatchObject([{ code: "BLOB_MISSING", reason: "画像の実体が見つかりません。" }]);
-  expect(mapOf(remote(), "other").nodes.root2!.text).toBe("Still sent");
+  expect(mapOf(remote()).nodes).toMatchObject({ ghost: { nodeType: "text" }, n: { text: "Of the same map" } });
+  expect(mapOf(remote(), "other").nodes.root2!.text).toBe("Of another map");
   expect(await a.status()).toMatchObject({ unsent: 0 });
+
+  // Replaced before the push by a picture this device holds: nothing refers to the lost one.
+  edit(a.store(), (nodes) => writeImage(nodes.n, image(refOf(picture()))));
+  const held = await blobsOf("a").write(picture());
+  edit(a.store(), (nodes) => writeImage(nodes.n, image(held)));
+  expect(await a.push(quiet)).toMatchObject({ sent: 1, committed: 1, conflicts: 0 });
 });
 
 test("a reader brings a blob from the remote once, and only the right bytes are stored", async () => {
