@@ -1,7 +1,9 @@
 // The image extension `m3e:nodeType:image` (Database_Spec 10.10).
 // Field values live in attributes `m3e:nodeType:image/<field>` (10.3).
 
-import type { BlobRef } from "./blob_ref";
+import { isBlobRef, type BlobRef } from "./blob_ref";
+import { parseExtensionRef } from "./record_model/extensions";
+import { compareStrings, type ExtensionDefRecord } from "./record_model/types";
 
 export const IMAGE_EXTENSION = "m3e:nodeType:image";
 export const IMAGE_EXTENSION_REF = `${IMAGE_EXTENSION}@1`;
@@ -20,4 +22,98 @@ export interface ImageMeta {
   height: number;
   mime: ImageMime;
   thumb?: BlobRef;
+}
+
+const IMAGE_FIELDS = ["blob", "width", "height", "mime", "thumb"] as const;
+
+function imageAttr(field: string): string {
+  return `${IMAGE_EXTENSION}/${field}`;
+}
+
+/** The extensionDef of 10.10. It lives in code; a workspace does not register a record for it. */
+export const IMAGE_EXTENSION_DEF: ExtensionDefRecord = {
+  kind: "extensionDef",
+  name: IMAGE_EXTENSION,
+  version: 1,
+  target: "node",
+  fields: [
+    { name: "blob", type: "blobRef", required: true },
+    { name: "width", type: "int", required: true },
+    { name: "height", type: "int", required: true },
+    { name: "mime", type: "enum", values: [...IMAGE_MIMES], required: true },
+    { name: "thumb", type: "blobRef" },
+  ],
+  render: { attributes: IMAGE_FIELDS.map(imageAttr), size: "attribute" },
+  rev: 0,
+};
+
+function carriesImage(extensions: readonly string[] | undefined): boolean {
+  return extensions?.some((entry) => parseExtensionRef(entry)?.name === IMAGE_EXTENSION) ?? false;
+}
+
+function isImageInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+function isImageMime(value: unknown): value is ImageMime {
+  return typeof value === "string" && (IMAGE_MIMES as readonly string[]).includes(value);
+}
+
+/** The image this node stores, or null when the extension or a present field does not hold. */
+export function readImage(node: { extensions?: readonly string[]; attributes?: Readonly<Record<string, unknown>> }): ImageMeta | null {
+  if (!carriesImage(node.extensions)) return null;
+  const attributes = node.attributes ?? {};
+  const blob = attributes[imageAttr("blob")];
+  const width = attributes[imageAttr("width")];
+  const height = attributes[imageAttr("height")];
+  const mime = attributes[imageAttr("mime")];
+  if (!isBlobRef(blob) || !isImageInt(width) || !isImageInt(height) || !isImageMime(mime)) return null;
+  const thumbKey = imageAttr("thumb");
+  const thumb = attributes[thumbKey];
+  if (thumb === undefined) return { blob, width, height, mime };
+  if (!isBlobRef(thumb)) return null;
+  return { blob, width, height, mime, thumb };
+}
+
+/**
+ * Writes the five image fields. Numbers are stored as JSON numbers through the cast below;
+ * every other reader keeps treating attributes as strings.
+ */
+export function writeImage(node: { nodeType?: string; extensions?: string[]; attributes: Record<string, string> }, meta: ImageMeta): void {
+  const attributes = node.attributes as Record<string, unknown>;
+  attributes[imageAttr("blob")] = meta.blob;
+  attributes[imageAttr("width")] = meta.width;
+  attributes[imageAttr("height")] = meta.height;
+  attributes[imageAttr("mime")] = meta.mime;
+  if (meta.thumb !== undefined) attributes[imageAttr("thumb")] = meta.thumb;
+  else delete attributes[imageAttr("thumb")];
+  node.nodeType = "image";
+  if (!carriesImage(node.extensions)) {
+    const list = node.extensions ? [...node.extensions] : [];
+    const at = list.findIndex((entry) => compareStrings(entry, IMAGE_EXTENSION_REF) > 0);
+    list.splice(at < 0 ? list.length : at, 0, IMAGE_EXTENSION_REF);
+    node.extensions = list;
+  }
+}
+
+const FRAME_MAX_W = 240;
+const FRAME_MAX_H = 180;
+const FRAME_MIN_W = 40;
+const FRAME_MIN_H = 30;
+
+function positiveFinite(value: number): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/** Frame for an image of this pixel size: fit inside 240×180, never enlarge, then at least 40×30. */
+export function imageFrame(width: number, height: number): { w: number; h: number } {
+  if (!positiveFinite(width) || !positiveFinite(height)) return { w: FRAME_MIN_W, h: FRAME_MIN_H };
+  const scale = Math.min(1, FRAME_MAX_W / width, FRAME_MAX_H / height);
+  return { w: Math.max(FRAME_MIN_W, width * scale), h: Math.max(FRAME_MIN_H, height * scale) };
+}
+
+/** `original` when the frame's longest side times zoom times 2 is above the thumbnail's longest side. */
+export function imageDetail(frame: { w: number; h: number }, zoom: number): "thumb" | "original" {
+  const longest = Math.max(frame.w, frame.h);
+  return longest * zoom * 2 > THUMB_SIDE ? "original" : "thumb";
 }
