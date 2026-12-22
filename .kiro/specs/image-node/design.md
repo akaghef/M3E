@@ -227,8 +227,11 @@ sequenceDiagram
 
 - 参照する blob が全部「remote に有る」と分かっていれば、問い合わせもしない。blob を参照しない Command では、何も増えない。
 - 送る前に、outbox 全体の blob を push の順番待ち（`ordered`）の外で送る。大きい画像を送るあいだ、状態の表示と pull を止めない。順番待ちの中では、batch ごとに残りを確かめる。
+- remote が `BLOB_MISSING` で拒否し、その blob が手元に有るときは、「remote に有る」という記憶を捨て、送り直して、その Command を一度だけ再送する（remote を blob の無い保全から戻した場合）。
 - 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。
 - remote がこの契約を知らない（`missing` が 404）ときは、blob を参照する Command を送らずに push を止め、`REMOTE_NEEDS_UPDATE` と「remote の M3E を更新してください」を返す。Command は outbox に残る。
+- 「remote に有る」という記憶は process の中だけに持ち、remote の workspace か history が変わったら捨てる。
+- lazy fetch では、`BLOB_MISSING` の付いた 404 だけを「無い」とし、ほかの失敗（この契約を知らない remote の 404 を含む）は「届かない」とする。前者は再試行せず、後者は再試行する。
 - blob 1 件の要求の時間の上限は 120 秒とする。
 
 ### 8. MCP
@@ -240,7 +243,7 @@ sequenceDiagram
 
 - ファイルを読むのは MCP の接続（`mcp_server.ts`、AI agent の端末で動く process）である。絶対パスだけを受け、`POST /api/blobs` で送り、引数の `{path}` を `{blob, thumb?}` に置き換えてから server を呼ぶ。server はパスを受け取らず、ファイルを読まない。画像でないファイルは、受け付け（3 節）が拒否するので残らない。
 - 一つでも読めない・拒否されるファイルがあれば、どのファイルかと理由を返し、何も確定しない。
-- server は `width`・`height`・`mime` を置き場の blob から読む。引数の値は使わない。
+- server は `width`・`height`・`mime` を置き場の blob から読む。引数の値は使わない。置き場に無い `blob` か `thumb` を渡されたら、何も確定しない。
 - `text` の既定は、ファイル名から拡張子を除いたもの。
 - 1 回の呼び出しは 1 件の Command になる。
 
@@ -275,7 +278,7 @@ sequenceDiagram
 
 ### 12. 保全
 
-定期 export（`remote_backup_cli.ts`）は、record を保存したあと、それらが参照する blob のうち export 先の `blobs/` に無いものを remote から写す。世代の整理は blob を消さない。
+定期 export（`remote_backup_cli.ts`）は、record を保存したあと、それらが参照する blob のうち export 先の `blobs/` に無いものを remote から写す。世代の整理は blob を消さない。remote に無い blob があれば、件数を出して exit code 1 で終わる（record の保存は済んでいる）。
 
 ## 要件との対応
 
