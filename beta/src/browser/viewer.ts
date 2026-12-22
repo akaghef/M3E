@@ -8349,7 +8349,7 @@ function directTheme(): DirectTheme {
     label: dark ? "#f8fafc" : "#232323",
     muted: "#666666",
     scatterFill: scatter ? "#60a5fa" : "#ffffff",
-    scatterStroke: scatter ? "#0a0a12" : "#969696",
+    scatterStroke: dark ? "rgba(167,139,250,0.86)" : scatter ? "#0a0a12" : "#969696",
     groupFill: "rgba(95,127,173,0.06)",
     groupStroke: "#5f7fad",
     guideStroke: scatter ? "rgba(56,189,248,0.46)" : "rgba(70,105,150,0.3)",
@@ -8359,6 +8359,14 @@ function directTheme(): DirectTheme {
     annotationText: dark ? "#f8fafc" : "#242424",
     linkPill: dark ? "rgba(15,23,42,0.9)" : "rgba(255,255,255,0.9)",
     linkPillStroke: dark ? "rgba(167,139,250,0.28)" : "rgba(122,53,255,0.22)",
+    // The dark values are the ones viewer.css gives .root-box, .folder-box, .node-visual-box and .scatter-label.
+    nodeFill: dark ? "rgba(15,23,42,0.96)" : DEFAULT_THEME.nodeFill,
+    nodeStroke: dark ? "rgba(167,139,250,0.86)" : DEFAULT_THEME.nodeStroke,
+    folderStroke: dark ? "rgba(167,139,250,0.86)" : DEFAULT_THEME.folderStroke,
+    labelHalo: dark ? "rgba(15,23,42,0.72)" : DEFAULT_THEME.labelHalo,
+    labelHaloWidth: dark ? 3 : DEFAULT_THEME.labelHaloWidth,
+    dark,
+    edgeOverride: dark ? "rgba(148,163,184,0.76)" : null,
   };
 }
 
