@@ -33,6 +33,7 @@ function refOf(bytes: Buffer): BlobRef {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   for (const dir of directories.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -108,6 +109,23 @@ it("syncs a temporary file in the target directory, renames it, and syncs the di
   expect(synced[1]).toBe(directory);
   expect(filesUnder(directory).some((file) => file.endsWith(".tmp"))).toBe(false);
   expect(fs.readFileSync(path.join(directory, hex.slice(2))).equals(bytes)).toBe(true);
+});
+
+it("syncs the directory on Windows, which refuses it on a handle that only reads", async () => {
+  const store = blobStoreFor(tempDir());
+  const open = fs.promises.open.bind(fs.promises);
+  const synced: string[] = [];
+  vi.stubGlobal("process", Object.create(process, { platform: { value: "win32" } }));
+  vi.spyOn(fs.promises, "open").mockImplementation(async (file, flags, mode) => {
+    if (!fs.statSync(file, { throwIfNoEntry: false })?.isDirectory()) return open(file, flags, mode);
+    const sync = async () => {
+      if (flags !== "r+") throw Object.assign(new Error("EPERM: operation not permitted, fsync"), { code: "EPERM" });
+      synced.push(path.basename(String(file)));
+    };
+    return { sync, close: async () => undefined } as unknown as fs.promises.FileHandle;
+  });
+  const ref = await store.write(Buffer.from("windows"));
+  expect(synced).toEqual([blobHex(ref).slice(0, 2)]);
 });
 
 it("removes the temporary file when the rename fails", async () => {
