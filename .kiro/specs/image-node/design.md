@@ -193,8 +193,8 @@ export function imageMetaOf(store: BlobStore, ref: BlobRef): Promise<Omit<ImageM
 
 | 要求 | 応答 |
 |---|---|
-| `POST /api/sync/blobs/missing` `{workspaceId, historyId, epoch, blobs}`（1 回 1,000 件まで） | 200 `{ok:true, missing}` |
-| `PUT /api/sync/blobs/<hex>?workspaceId&historyId&epoch` | 200 `{ok:true}`、422 `HASH_MISMATCH`、413 / 415 は 4 節と同じ |
+| `POST /api/sync/blobs/missing` `{workspaceId, historyId, epoch, blobs}`（1 回 1,000 件まで） | 200 `{workspaceId, historyId, epoch, ok:true, missing}` |
+| `PUT /api/sync/blobs/<hex>?workspaceId&historyId&epoch` | 200 `{workspaceId, historyId, epoch, ok:true}`、422 `HASH_MISMATCH`、413 / 415 は 4 節と同じ |
 | `GET /api/sync/blobs/<hex>?workspaceId&historyId&epoch` | 200 とバイト列、404 `BLOB_MISSING` |
 
 - fence（409 `FENCED`）と、端末への要求の拒否（409 `LOCAL_MODE`）は、push / pull / clone と同じ。
@@ -229,6 +229,7 @@ sequenceDiagram
 - 送る前に、outbox 全体の blob を push の順番待ち（`ordered`）の外で送る。大きい画像を送るあいだ、状態の表示と pull を止めない。順番待ちの中では、batch ごとに残りを確かめる。
 - remote が `BLOB_MISSING` で拒否し、その blob が手元に有るときは、「remote に有る」という記憶を捨て、送り直して、その Command を一度だけ再送する（remote を blob の無い保全から戻した場合）。
 - 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。
+- remote は、`BLOB_MISSING` で拒否した Command の後ろにある同じ要求の Command を処理せず、その結果も返さない。後ろの Command は、拒否された Command が作るはずの node を前提にしていることがあり、処理すると `CONFLICT` か `INVALID_STATE` で拒否して、それを覚えてしまう（`REMEMBERED_REJECTIONS`）。覚えた拒否は、blob が届いたあとの再送でも変わらない。端末は、結果の無い Command を outbox に残し、同じ push の中で続きから送る。
 - remote がこの契約を知らない（`missing` が 404）ときは、blob を参照する Command を送らずに push を止め、`REMOTE_NEEDS_UPDATE` と「remote の M3E を更新してください」を返す。Command は outbox に残る。
 - 「remote に有る」という記憶は process の中だけに持ち、remote の workspace か history が変わったら捨てる。
 - lazy fetch では、`BLOB_MISSING` の付いた 404 だけを「無い」とし、ほかの失敗（この契約を知らない remote の 404 を含む）は「届かない」とする。前者は再試行せず、後者は再試行する。

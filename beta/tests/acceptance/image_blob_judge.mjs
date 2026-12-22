@@ -306,6 +306,32 @@ async function main() {
   const back = (await getMap(remote, "m1")).state.nodes;
   check("RESUME", resumed.status === 200 && (await status(A)).unsent === 0 && back.n4.nodeType === "image" && back.n5.nodeType === "image" && (await blob(remote, sha(quiet))).status === 200 && (await blob(B, sha(second))).status === 200, brief(resumed));
 
+  // The remote lost a blob the device still holds, as after a restore without it (design 7). The remote stops at the
+  // refused Command: the next one needs the node it creates, and a remembered refusal would never be lifted.
+  const gone = (await upload(A, await noise(420, 300, "png", 8))).body;
+  await setImage(A, "n1", imageAttributes(gone));
+  const first2 = await push(A);
+  fs.rmSync(path.join(remote.dir, "blobs", "sha256", hex(gone.blob).slice(0, 2), hex(gone.blob).slice(2)));
+  const ground = (await getMap(remote, "m1")).state;
+  const withImage = structuredClone(ground);
+  withImage.nodes.x1 = { ...node("x1", "r", [], "x1"), nodeType: "image", extensions: [`${EXT}@1`], attributes: imageAttributes(gone) };
+  withImage.nodes.r.children.push("x1");
+  const withChild = structuredClone(withImage);
+  withChild.nodes.x2 = node("x2", "x1", [], "x2");
+  withChild.nodes.x1.children.push("x2");
+  const commands = [[ground, withImage], [withImage, withChild]].map(([before, after]) => {
+    const id = randomUUID();
+    return { commandId: id, mapId: "m1", baseSeq: 0, command: { commandId: id, actor: { kind: "human", id: "judge" }, intent: "edit", changes: diffState(before, after) } };
+  });
+  const send = () => call(remote.base, "POST", "/api/sync/push", { ...fence, commands });
+  const halted = await send();
+  await setImage(A, "n2", imageAttributes(gone));
+  const resent = await push(A);
+  const healed = (await getMap(remote, "m1")).state.nodes.n2.nodeType;
+  const whole = await send();
+  check("LOST", first2.status === 200 && halted.body?.results?.length === 1 && halted.body.results[0].code === "BLOB_MISSING" && resent.status === 200 && healed === "image" && (await blob(remote, gone.blob)).status === 200
+    && (await conflictsOf(A)).length === 1 && whole.body?.results?.length === 2 && whole.body.results.every((item) => item.status === "committed"), brief({ halted: halted.body?.results, resent: resent.body, healed, whole: whole.body?.results }));
+
   // MCP on the device of the AI agent (7.2, 7.3): paths in, one Command out
   const files = path.join(root, "parts");
   fs.mkdirSync(files);
