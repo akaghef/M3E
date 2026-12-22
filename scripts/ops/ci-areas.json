@@ -60,7 +60,7 @@
         "tests/unit/tree_grab*", "tests/unit/reorder_insertion*", "tests/unit/view_filter*", "tests/unit/pinch_zoom*",
         "tests/unit/inline_node_editor*", "tests/unit/clipboard_subtree*", "tests/unit/concreteness_axis*",
         "tests/unit/graph_link_attributes*", "tests/unit/save_*", "tests/unit/autosave_status*", "tests/unit/markdown_renderer*",
-        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*", "tests/unit/image_*"
+        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*", "tests/unit/image_*", "tests/unit/paint_*", "tests/unit/direct_*"
       ]
     },
     {
