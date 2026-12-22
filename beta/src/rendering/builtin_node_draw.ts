@@ -129,8 +129,8 @@ export function scatterDisc(input: NodePaintInput, face?: (box: PaintBounds) => 
     const weight = input.isRoot ? 500 : selected ? 600 : 450;
     commands.push(textCommand(text, r * 2 + 7, r + fontSize * 0.35, fontSize, paintStyle({
       fill: color,
-      stroke: "#ffffff",
-      width: 4,
+      stroke: input.theme.labelHalo,
+      width: input.theme.labelHaloWidth,
       strokeFirst: true,
     }), {
       font: fontCss(fontSize, weight, false, input.theme.fontFamily),
@@ -153,7 +153,7 @@ const textPainter: NodePainter = {
     if (input.surface === "scatter") return scatterDisc(input);
     const commands: PaintCommand[] = [];
     const styled = Boolean(input.attributes["m3e:bg"] || input.attributes["m3e:border"] || input.attributes["m3e:shape"]);
-    if (styled) commands.push(boxCommand(input, "#ffffff", "#666666", 3, input.isRoot ? 60 : 12));
+    if (styled) commands.push(boxCommand(input, input.theme.nodeFill, input.theme.nodeStroke, 3, input.isRoot ? 60 : 12));
     else if (input.selected) {
       const frameW = input.width + 28;
       const frameH = input.height - 12;
@@ -176,7 +176,7 @@ const rootPainter: NodePainter = {
   draw(input) {
     if (input.surface === "scatter") return scatterDisc(input);
     return [
-      boxCommand(input, "#ffffff", input.theme.accent, 4, input.attributes["m3e:shape"] ? 24 : 60),
+      boxCommand(input, input.theme.nodeFill, input.theme.accent, 4, input.attributes["m3e:shape"] ? 24 : 60),
       ...labelCommands(input, 0, true),
       ...statusCommands(input),
     ];
@@ -192,8 +192,8 @@ const folderPainter: NodePainter = {
     const frame = folderFrame(input);
     const commands: PaintCommand[] = [
       pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 8), paintStyle({
-        fill: input.attributes["m3e:bg"] || "#ffffff",
-        stroke: input.attributes["m3e:border"] || "#9a6b1f",
+        fill: input.attributes["m3e:bg"] || input.theme.nodeFill,
+        stroke: input.attributes["m3e:border"] || input.theme.folderStroke,
         width: input.selected ? (input.primary ? 3 : 2) : 3,
       }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: true }),
       ...labelCommands(input, 12, false),
@@ -240,7 +240,7 @@ const aliasPainter: NodePainter = {
         dash: frame.dash,
       }), { x: 0, y: 0, width: input.width, height: input.height }, { editorBody: true }));
     } else if (input.attributes["m3e:bg"]) {
-      commands.push(boxCommand(input, "#ffffff", "#666666", 2, 12));
+      commands.push(boxCommand(input, input.theme.nodeFill, input.theme.nodeStroke, 2, 12));
     }
     commands.push(...labelCommands(colored, 0, false, true));
     return commands;

@@ -244,3 +244,38 @@ describe("edge hit test", () => {
     expect(hitTestDirect([], [edge("far", 20)], [], { x: 50, y: 0 }, 8)).toBeNull();
   });
 });
+
+describe("dark theme", () => {
+  test("root, folder, styled and alias boxes and the Disperse label halo take the theme's colours", async () => {
+    const { DEFAULT_THEME } = await import("../../src/rendering/paint_factory");
+    const theme = { ...DEFAULT_THEME, label: "#f8fafc", nodeFill: "rgba(15,23,42,0.96)", nodeStroke: "rgba(167,139,250,0.86)",
+      folderStroke: "rgba(167,139,250,0.86)", labelHalo: "rgba(15,23,42,0.72)", labelHaloWidth: 3 };
+    const draw = (partial: Parameters<typeof emptyPaintInput>[0]) => {
+      const input = emptyPaintInput({ ...partial, theme });
+      return resolvePainter(input).draw(input);
+    };
+    const fills = (commands: ReturnType<typeof draw>) => commands.filter((command) => command.kind === "path").map((command) => command.style.fill);
+    expect(fills(draw({ isRoot: true, text: "Root", width: 200, height: 80 }))).toContain(theme.nodeFill);
+    expect(fills(draw({ nodeType: "folder", text: "Folder", width: 140, height: 40 }))).toContain(theme.nodeFill);
+    expect(fills(draw({ text: "Styled", attributes: { "m3e:border": "#123456" }, width: 140, height: 40 }))).toContain(theme.nodeFill);
+    const label = draw({ text: "Disc", surface: "scatter", width: 40, height: 40 }).find((command) => command.kind === "text")!;
+    expect(label.style.fill).toBe("#f8fafc");
+    expect([label.style.stroke, label.style.width]).toEqual([theme.labelHalo, 3]);
+    for (const commands of [draw({ isRoot: true, text: "Root", width: 200, height: 80 }), draw({ nodeType: "folder", text: "F", width: 140, height: 40 })]) {
+      expect(fills(commands)).not.toContain("#ffffff");
+    }
+  });
+});
+
+describe("dark theme cards and tables", () => {
+  test("a table takes the dark table colours", async () => {
+    const { DEFAULT_THEME } = await import("../../src/rendering/paint_factory");
+    const { drawTable, tableModelFromChildren } = await import("../../src/rendering/tabular_paint");
+    const table = tableModelFromChildren([{ id: "r", text: "Row", details: "", attributes: { owner: "Ada" } } as never], "regular", "medium", 0, 0);
+    const commands = drawTable(emptyPaintInput({ text: "T", theme: { ...DEFAULT_THEME, dark: true }, table, width: 120, height: 38 }));
+    expect(commands.find((command) => command.text === "Row")?.style.fill).toBe("#f8fafc");
+    expect(commands.some((command) => command.style.fill === "#ffffff")).toBe(false);
+    const light = drawTable(emptyPaintInput({ text: "T", table, width: 120, height: 38 }));
+    expect(light.find((command) => command.text === "Row")?.style.fill).toBe("#232323");
+  });
+});

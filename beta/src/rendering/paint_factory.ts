@@ -20,6 +20,16 @@ export interface DirectTheme {
   annotationText: string;
   linkPill: string;
   linkPillStroke: string;
+  /** Fill and default outline of root, folder, alias and styled boxes, and the halo behind Disperse labels. */
+  nodeFill: string;
+  nodeStroke: string;
+  folderStroke: string;
+  labelHalo: string;
+  labelHaloWidth: number;
+  /** The dark colour scheme is active. */
+  dark: boolean;
+  /** Replaces the palette colour of parent edges and relation links, as the dark scheme's `.edge, .graph-link` rule does. */
+  edgeOverride: string | null;
 }
 
 export const DEFAULT_THEME: DirectTheme = {
@@ -40,6 +50,13 @@ export const DEFAULT_THEME: DirectTheme = {
   annotationText: "#242424",
   linkPill: "rgba(255,255,255,0.9)",
   linkPillStroke: "rgba(122,53,255,0.22)",
+  nodeFill: "#ffffff",
+  nodeStroke: "#666666",
+  folderStroke: "#9a6b1f",
+  labelHalo: "#ffffff",
+  labelHaloWidth: 4,
+  dark: false,
+  edgeOverride: null,
 };
 
 const IDENTITY: PaintMatrix = [1, 0, 0, 1, 0, 0];

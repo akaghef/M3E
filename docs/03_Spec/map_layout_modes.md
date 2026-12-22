@@ -158,7 +158,7 @@ Radial と Disperse は同一の力学による配置の計算を共有し、**�
 
 Disperse の force には配置戦略の option として **Force**（既定）と **Rank-flow** がある。Rank-flow は、relation edge の向きから計算した段（畳む前の DAG で求め、保存しない）に対応する x へ各 node を引き寄せる力を足す。座標は引き続き力の釣り合いで決まるので force の内側の option であり、subtype ではない。詳細は [dag-view](../../.kiro/specs/dag-view/requirements.md)。
 
-**Circular**（円形配置）も Disperse の配置の規則の option であり、subtype ではない（[Decision_Pool 2026-12-23-001](../06_Operations/Decision_Pool.md#2026-12-23-001)）。Force・Rank-flow と違い力の釣り合いを使わず、表示中の node を 1 つの円の上に等間隔に置く。relation edge から求めた集まりを円の上で連続させる。永続 Topology は変えない。
+**Circular**（円形配置）も Disperse の配置の規則の option であり、subtype ではない（[Decision_Pool 2026-12-23-003](../06_Operations/Decision_Pool.md#2026-12-23-003)）。Force・Rank-flow と違い力の釣り合いを使わず、表示中の node を 1 つの円の上に等間隔に置く。relation edge から求めた集まりを円の上で連続させる。永続 Topology は変えない。
 
 #### pipeline / system graph の参照 UI
 

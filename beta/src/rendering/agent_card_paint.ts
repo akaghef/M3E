@@ -114,6 +114,11 @@ function stackSurfaces(width: number, height: number, actorCount: number, fill: 
 
 function drawAuthored(input: NodePaintInput, card: AgentCardData): PaintCommand[] {
   const color = SEMANTIC[card.semanticColor ?? "unset"];
+  // agent_node.css lights the text only on Disperse in the dark scheme.
+  const lit = input.theme.dark && input.surface === "scatter";
+  const ink = lit
+    ? { name: "#e6edf7", header: "#e6edf7", value: "#aebed4", meta: "#aebed4", state: color.stroke }
+    : { name: "#252d38", header: "#242c37", value: "#485261", meta: "#505a68", state: color.ink };
   const lod = agentNodeLod(input.agent?.zoom ?? input.zoom ?? 1);
   const actorCount = card.actorCount;
   const stack = (actorCount - 1) * STACK;
@@ -133,9 +138,9 @@ function drawAuthored(input: NodePaintInput, card: AgentCardData): PaintCommand[
     return [
       ...stackSurfaces(cardWidth, cardHeight, actorCount, withAlpha(color.stroke, 0.1), color.stroke, 1, 12, attention),
       ...spriteCommands(input, input.agent?.sprite, card.icon, 8, 8 + stack, 48, 44),
-      textCommand(fit(card.name || "—", cardWidth - 134, 12), 64, 21 + stack, 12, paintStyle({ fill: "#252d38" }), { font: fontCss(12, 650) }),
-      textCommand(age, cardWidth - 48, 21 + stack, 10, paintStyle({ fill: "#505a68" }), { font: fontCss(10, 550) }),
-      textCommand(fit(card.title, cardWidth - 76, 14), 64, 44 + stack, 14, paintStyle({ fill: "#242c37" }), { font: fontCss(14, 650) }),
+      textCommand(fit(card.name || "—", cardWidth - 134, 12), 64, 21 + stack, 12, paintStyle({ fill: ink.name }), { font: fontCss(12, 650) }),
+      textCommand(age, cardWidth - 48, 21 + stack, 10, paintStyle({ fill: ink.meta }), { font: fontCss(10, 550) }),
+      textCommand(fit(card.title, cardWidth - 76, 14), 64, 44 + stack, 14, paintStyle({ fill: ink.header }), { font: fontCss(14, 650) }),
     ];
   }
   const cardWidth = Math.max(240, (input.width || 320) - stack);
@@ -156,21 +161,21 @@ function drawAuthored(input: NodePaintInput, card: AgentCardData): PaintCommand[
   let cursor = textX;
   header.forEach((value) => {
     const shown = fit(value, textWidth * 0.3, 12);
-    commands.push(textCommand(shown, cursor, innerY + 19, 12, paintStyle({ fill: "#242c37" }), { font: fontCss(12, 650) }));
+    commands.push(textCommand(shown, cursor, innerY + 19, 12, paintStyle({ fill: ink.header }), { font: fontCss(12, 650) }));
     cursor += Array.from(shown).reduce((sum, char) => sum + agentCardCharacterWidth(char, 12), 0) + 13;
   });
   const title = wrapAgentCardText(card.title, textWidth - 4, 17).slice(0, 1);
-  commands.push(textCommand(title[0] || "", textX, innerY + 42, 17, paintStyle({ fill: "#242c37" }), { font: fontCss(17, 650) }));
+  commands.push(textCommand(title[0] || "", textX, innerY + 42, 17, paintStyle({ fill: ink.header }), { font: fontCss(17, 650) }));
   commands.push(pathCommand(`M ${textX} ${innerY + 49} H ${textRight}`, paintStyle({ fill: "none", stroke: "#bcc7d7", width: 0.8 }), { x: textX, y: innerY + 48, width: textWidth, height: 2 }));
   wrapAgentCardText(card.message, textWidth - 5, 11).slice(0, 2).forEach((line, index) => {
-    commands.push(textCommand(line, textX, innerY + 65 + index * 15, 11, paintStyle({ fill: "#485261" }), { font: fontCss(11, 450) }));
+    commands.push(textCommand(line, textX, innerY + 65 + index * 15, 11, paintStyle({ fill: ink.value }), { font: fontCss(11, 450) }));
   });
   const age = formatAgentCardAge(input.agent?.displayAt ?? Date.now(), card.lastActiveAt);
   const state = card.lifecycleState || "";
   commands.push(pathCommand(`M ${textX} ${innerY + 100} H ${textRight}`, paintStyle({ fill: "none", stroke: "#bcc7d7", width: 0.8 }), { x: textX, y: innerY + 99, width: textWidth, height: 2 }));
-  commands.push(textCommand(fit(card.model, textWidth * 0.44, 10), textX, innerY + 113, 10, paintStyle({ fill: "#505a68" }), { font: fontCss(10, 550) }));
-  commands.push(textCommand(age, textX + textWidth * 0.48, innerY + 113, 10, paintStyle({ fill: "#505a68" }), { font: fontCss(10, 550) }));
-  commands.push(textCommand(fit(state, textWidth * 0.38, 10), textRight - 36, innerY + 113, 10, paintStyle({ fill: color.ink }), { font: fontCss(10, 750) }));
+  commands.push(textCommand(fit(card.model, textWidth * 0.44, 10), textX, innerY + 113, 10, paintStyle({ fill: ink.meta }), { font: fontCss(10, 550) }));
+  commands.push(textCommand(age, textX + textWidth * 0.48, innerY + 113, 10, paintStyle({ fill: ink.meta }), { font: fontCss(10, 550) }));
+  commands.push(textCommand(fit(state, textWidth * 0.38, 10), textRight - 36, innerY + 113, 10, paintStyle({ fill: ink.state }), { font: fontCss(10, 750) }));
   if (input.selected) {
     commands.push(pathCommand(roundRectPath(0, 0, cardWidth + stack, cardHeight + stack, 12), paintStyle({
       fill: "none", stroke: "#739fea", width: 2,
