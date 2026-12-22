@@ -1,7 +1,7 @@
 import type http from "http";
 import { localModeStore } from "../record_store/active";
 import { sendSyncJson } from "./http";
-import { LocalSyncError } from "./local";
+import { LocalSyncError } from "./remote_request";
 
 export async function handleLocalSyncHttp(
   req: http.IncomingMessage,

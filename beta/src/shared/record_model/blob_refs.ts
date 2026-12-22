@@ -1,98 +1,64 @@
-// Blob references a Command introduces. The field's type decides, not its name: any version of
-// the extension named before the slash counts, whether or not that extension is attached.
+// The blobs that Commands and records refer to. The type of the field decides, not its name: any
+// version of the extension named before the slash counts, attached or not, because a Command may
+// write the field before the extension. Values that look like a reference are gathered first, so
+// that changes without one never read the definitions.
 
 import { isBlobRef, type BlobRef } from "../blob_ref";
 import type { RecordChange } from "../map_changes";
-import type { ExtensionDefRecord } from "./types";
+import type { ExtensionDefRecord, SnapshotRecord } from "./types";
 
-type FieldMode = "scalar" | "list" | "either";
+type BlobField = "blobRef" | "list<blobRef>";
+interface Candidate { attribute: string; type: BlobField; refs: BlobRef[] }
 
-function definitionOf(value: unknown): { name: string; fields: readonly { name?: unknown; type?: unknown }[] } | undefined {
-  if (value === null || typeof value !== "object") return undefined;
-  const record = value as { kind?: unknown; name?: unknown; fields?: unknown };
-  if (record.kind !== undefined && record.kind !== "extensionDef") return undefined;
-  if (typeof record.name !== "string" || !Array.isArray(record.fields)) return undefined;
-  return { name: record.name, fields: record.fields as readonly { name?: unknown; type?: unknown }[] };
-}
-
-function fieldMode(defs: readonly { name: string; fields: readonly { name?: unknown; type?: unknown }[] }[], attributeKey: string): FieldMode | undefined {
-  const slash = attributeKey.indexOf("/");
-  if (slash <= 0) return undefined;
-  const name = attributeKey.slice(0, slash);
-  const field = attributeKey.slice(slash + 1);
-  let scalar = false;
-  let list = false;
-  for (const def of defs) {
-    if (def.name !== name) continue;
-    for (const item of def.fields) {
-      if (item?.name !== field) continue;
-      if (item.type === "blobRef") scalar = true;
-      else if (item.type === "list<blobRef>") list = true;
+function gather(attributes: unknown, into: Candidate[]): void {
+  if (attributes === null || typeof attributes !== "object") return;
+  for (const [attribute, value] of Object.entries(attributes)) {
+    if (isBlobRef(value)) into.push({ attribute, type: "blobRef", refs: [value] });
+    else if (Array.isArray(value)) {
+      const refs = value.filter(isBlobRef);
+      if (refs.length > 0) into.push({ attribute, type: "list<blobRef>", refs });
     }
   }
-  if (scalar && list) return "either";
-  if (scalar) return "scalar";
-  if (list) return "list";
-  return undefined;
 }
 
-/** Each reference once, in the order the changes mention it. */
+/** Each reference once, in the order of the candidates. `defs` may come from an unchecked Command. */
+function referred(candidates: readonly Candidate[], defs: readonly Iterable<unknown>[]): BlobRef[] {
+  if (candidates.length === 0) return [];
+  const fields = new Set<string>();
+  for (const group of defs) for (const def of group) {
+    const { name, fields: declared } = (def ?? {}) as Partial<ExtensionDefRecord>;
+    if (typeof name !== "string" || !Array.isArray(declared)) continue;
+    for (const field of declared) {
+      if (field?.type === "blobRef" || field?.type === "list<blobRef>") fields.add(`${name}/${field.name} ${field.type}`);
+    }
+  }
+  const refs = new Set<BlobRef>();
+  for (const candidate of candidates) {
+    if (fields.has(`${candidate.attribute} ${candidate.type}`)) for (const ref of candidate.refs) refs.add(ref);
+  }
+  return [...refs];
+}
+
+/** What a Command newly refers to, by `defs` and the definitions the Command itself adds. */
 export function blobRefsOfChanges(changes: readonly RecordChange[], defs: Iterable<ExtensionDefRecord>): BlobRef[] {
-  const known: { name: string; fields: readonly { name?: unknown; type?: unknown }[] }[] = [];
-  for (const def of defs) {
-    const parsed = definitionOf(def);
-    if (parsed) known.push(parsed);
-  }
-  for (const change of changes) {
-    if (change.kind !== "map-field" || change.key[0] !== "extensionDefs" || change.op === "delete") continue;
-    const value = change.after?.value;
-    if (!Array.isArray(value)) continue;
-    for (const item of value) {
-      const parsed = definitionOf(item);
-      if (parsed) known.push(parsed);
-    }
-  }
-
-  const out: BlobRef[] = [];
-  const seen = new Set<string>();
-  const push = (value: unknown, mode: FieldMode): void => {
-    if ((mode === "scalar" || mode === "either") && isBlobRef(value)) {
-      if (!seen.has(value)) {
-        seen.add(value);
-        out.push(value);
-      }
-      return;
-    }
-    if ((mode === "list" || mode === "either") && Array.isArray(value)) {
-      for (const item of value) {
-        if (!isBlobRef(item) || seen.has(item)) continue;
-        seen.add(item);
-        out.push(item);
-      }
-    }
-  };
-  const take = (attributeKey: string, value: unknown): void => {
-    const mode = fieldMode(known, attributeKey);
-    if (mode) push(value, mode);
-  };
-
-  const takeAll = (attributes: unknown): void => {
-    if (attributes === null || typeof attributes !== "object" || Array.isArray(attributes)) return;
-    for (const [attributeKey, value] of Object.entries(attributes)) take(attributeKey, value);
-  };
-
-  for (const change of changes) {
-    if (change.op !== "create" && change.op !== "update") continue;
-    if (change.kind === "attribute") {
-      const attributeKey = change.key[2];
-      if (typeof attributeKey === "string") take(attributeKey, change.after?.value);
-      continue;
-    }
-    if (change.kind !== "node" && change.kind !== "graph-link") continue;
+  const candidates: Candidate[] = [];
+  const added: unknown[] = [];
+  for (const { kind, key, op, after } of changes) {
+    if (op === "delete") continue;
+    if (kind === "attribute") gather({ [String(key[2])]: after?.value }, candidates);
     // The viewer and MCP send each attribute as its own change, but a Command may carry them
     // inside the owner's body, and applying it stores them.
-    takeAll(change.after?.attributes);
-    if (change.kind === "node") takeAll(change.after?.edgeAttributes);
+    else if (kind === "node" || kind === "graph-link") {
+      gather(after?.attributes, candidates);
+      gather(after?.edgeAttributes, candidates);
+    } else if (kind === "map-field" && key[0] === "extensionDefs" && Array.isArray(after?.value)) added.push(...after.value);
   }
-  return out;
+  return referred(candidates, [defs, added]);
+}
+
+/** What these records refer to, by `defs` and the definitions among the records. */
+export function blobRefsOfRecords(records: readonly SnapshotRecord[], defs: Iterable<ExtensionDefRecord>): BlobRef[] {
+  const candidates: Candidate[] = [];
+  for (const record of records) if ("attributes" in record) gather(record.attributes, candidates);
+  return referred(candidates, [defs, records.filter((record) => record.kind === "extensionDef")]);
 }

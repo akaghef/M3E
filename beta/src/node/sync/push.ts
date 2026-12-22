@@ -1,6 +1,8 @@
 /**
  * HTTP push: each Command is committed on its own, in order, and answered on its own.
- * A rejection does not stop the next Command. The issuer argument is the account id
+ * A rejection does not stop the next Command, except BLOB_MISSING: the Commands
+ * behind it may depend on a node this one would have created, and a remembered
+ * refusal of them would survive the blob arriving. The issuer argument is the account id
  * chosen from the connection; `command.actor` is stored as the caller's label only.
  *
  * Success is the store's result, which returns after the journal fsync.
@@ -111,6 +113,7 @@ export function pushCommands(store: RecordWorkspaceStore, _storeDir: string, com
       : store.commitMapCommand(payload.mapId, payload.command, issuer);
     const item = fromStore(parsed.commandId, committed, sync);
     results.push(item);
+    if (!committed.ok && committed.code === "BLOB_MISSING") break;
   }
   return { results };
 }

@@ -2,14 +2,12 @@
 // The format is decided from the leading bytes. The sender's Content-Type is not consulted.
 import sharp from "sharp";
 import { MAX_BLOB_BYTES, type BlobRef } from "../../shared/blob_ref";
-import { THUMB_SIDE, type ImageMeta, type ImageMime } from "../../shared/image_node";
+import { imageMimeOf, THUMB_SIDE, type ImageMeta, type ImageMime } from "../../shared/image_node";
 import type { BlobStore } from "./blob_store";
 
 const PIXEL_LIMIT = 100_000_000;
 
 const SHARP_OPTIONS = { limitInputPixels: PIXEL_LIMIT, failOn: "error" as const };
-
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const REFUSED = {
   UNSUPPORTED_FORMAT: "Only PNG, JPEG, and WebP images are accepted.",
@@ -30,18 +28,6 @@ export class ImageRefused extends Error {
 
 export interface AcceptedImage extends ImageMeta {
   bytes: number;
-}
-
-/** PNG, JPEG, or WebP from the leading bytes, or null for anything else. */
-export function imageMimeOf(bytes: Buffer): ImageMime | null {
-  if (bytes.length >= PNG.length && bytes.subarray(0, PNG.length).equals(PNG)) return "image/png";
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (
-    bytes.length >= 12
-    && bytes.toString("ascii", 0, 4) === "RIFF"
-    && bytes.toString("ascii", 8, 12) === "WEBP"
-  ) return "image/webp";
-  return null;
 }
 
 function refusedFromSharp(error: unknown): ImageRefused {

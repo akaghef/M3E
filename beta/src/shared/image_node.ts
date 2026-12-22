@@ -11,6 +11,15 @@ export const IMAGE_EXTENSION_REF = `${IMAGE_EXTENSION}@1`;
 export const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageMime = typeof IMAGE_MIMES[number];
 
+/** The format that the leading bytes tell, or null when it is none of the accepted ones. */
+export function imageMimeOf(bytes: Uint8Array): ImageMime | null {
+  const head = String.fromCharCode(...bytes.subarray(0, 12));
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (head.startsWith("RIFF") && head.startsWith("WEBP", 8)) return "image/webp";
+  return null;
+}
+
 /** The longest side of a thumbnail in pixels. An image that is not larger has no thumbnail. */
 export const THUMB_SIDE = 480;
 

@@ -1,7 +1,8 @@
 // POST /api/blobs stores an image. GET /api/blobs/<hex> reads one blob back.
 import http from "http";
 import { blobRefOfHex, MAX_BLOB_BYTES, type BlobRef } from "../../shared/blob_ref";
-import { acceptImage, ImageRefused, imageMimeOf } from "./accept_image";
+import { imageMimeOf } from "../../shared/image_node";
+import { acceptImage, ImageRefused } from "./accept_image";
 import type { BlobStore } from "./blob_store";
 
 export type FetchMissingResult = "stored" | "missing" | "unreachable";
@@ -9,7 +10,7 @@ export type FetchMissing = (ref: BlobRef) => Promise<FetchMissingResult>;
 
 const inflight = new WeakMap<BlobStore, Map<string, Promise<FetchMissingResult>>>();
 
-class BodyTooLarge extends Error {
+export class BodyTooLarge extends Error {
   constructor(readonly limitBytes: number) {
     super("The image is too large.");
     this.name = "BodyTooLarge";
@@ -45,7 +46,7 @@ function discardBody(req: http.IncomingMessage): void {
  * body ends. Rejecting earlier would send the 413 while Node still owed the
  * client a read, and the upload would stall. The socket is not closed.
  */
-function readBody(req: http.IncomingMessage, limit: number): Promise<Buffer> {
+export function readBody(req: http.IncomingMessage, limit: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;

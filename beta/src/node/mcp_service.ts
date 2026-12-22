@@ -29,7 +29,14 @@ import { SigmaContext, evaluateDerived, type SigmaTypeDef } from "../shared/deri
 import { BUILTIN_SIGMA_TYPES } from "../shared/money_card";
 import { selectLaneSurface } from "../shared/lane_view";
 import { MCP_SURFACE_VIEWS, surfaceLayoutForKind } from "../shared/surface_layout";
+import { isBlobRef, type BlobRef } from "../shared/blob_ref";
+import { THUMB_SIDE, writeImage, type ImageMeta } from "../shared/image_node";
+import { imageMetaOf } from "./blob/accept_image";
+import { blobStoreFor, type BlobStore } from "./blob/blob_store";
+import { currentDataDir } from "./data_dir";
+import { inParallel } from "./in_parallel";
 import { MAX_EXPORT_BYTES, McpExports } from "./mcp_exports";
+import { imageEntries } from "./mcp_image_files";
 import type { JournalLine, RecordWorkspaceStore } from "./record_store/store";
 import { FORBIDDEN_RELATION_TYPES } from "../shared/scope_constraints";
 import type { OrreryActorFocus } from "../shared/orrery_seam_interface";
@@ -40,6 +47,7 @@ const DOCUMENTS = ["glossary", "data-model", "map-manager", "operations", "mindm
 const MAX_CONTEXTS = 256;
 const MAX_EVENTS = 256;
 const MAX_BATCH = 1000;
+const MAX_IMAGES = 100;
 const MAX_TEXT = 32_000;
 const CONTEXT_TTL = 8 * 60 * 60 * 1000;
 const JOURNAL_PAGE_SIZE = 64;
@@ -75,6 +83,8 @@ export interface M3eMcpServiceOptions {
   feedbackDir: () => string;
   onSaved?: (mapId: string, savedAt: string) => void;
   canWrite?: (mapId: string) => string | null;
+  /** Where the images of this server are. The blob store of the data directory when omitted. */
+  blobs?: () => BlobStore;
 }
 class McpError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -212,6 +222,8 @@ function revision(doc: SavedMap): string {
 function rawModel(state: AppState): RapidMvpModel {
   const model = new RapidMvpModel();
   model.state = copy(state);
+  // The model lives for one call and nothing undoes it: no copy of the map before each change.
+  model._pushHistory = () => {};
   return model;
 }
 function descendants(state: AppState, root: string): string[] {
@@ -311,6 +323,8 @@ export class M3eMcpService {
   private readonly exports = new McpExports();
   /** Set only for the synchronous `call` that follows a Neo4j prefetch. Absent means "not prefetched". */
   private prefetchedCommands: PrefetchedCommand | null = null;
+  /** The image that an entry of a call names, as this server's own store has it. */
+  private readonly images = new WeakMap<object, ImageMeta>();
   private pendingAnnouncements: (() => void)[] | null = null;
   private publishedStore: RecordWorkspaceStore | null = null;
   private readonly publishedRevisions = new Map<string, string>();
@@ -671,6 +685,7 @@ export class M3eMcpService {
         return { ...result, journal_position: position };
       } catch (error) { return this.error(error); }
     }
+    if (tool === "m3e_create") await this.readImages(input);
     const writes = WRITE_TOOLS.has(tool);
     this.prefetchedCommands = null;
     if (writes && store && input !== null && typeof input === "object") {
@@ -710,6 +725,28 @@ export class M3eMcpService {
       catch { return { ...result, warning: "The write was committed. Change notification failed. Read current state if a listener missed it." }; }
     }
     return result;
+  }
+  /** Read before the write begins, because the write itself never waits. Unusable entries stay out. */
+  private async readImages(input: unknown): Promise<void> {
+    const entries = imageEntries(input);
+    if (entries.length === 0) return;
+    const store = this.options.blobs?.() ?? blobStoreFor(currentDataDir());
+    const read = new Map<BlobRef, ReturnType<typeof imageMetaOf>>();
+    const imageAt = (ref: unknown): ReturnType<typeof imageMetaOf> => {
+      if (!isBlobRef(ref)) return Promise.resolve(null);
+      if (!read.has(ref)) read.set(ref, imageMetaOf(store, ref));
+      return read.get(ref)!;
+    };
+    await inParallel(entries, 4, async (entry) => {
+      const image = await imageAt(entry.blob);
+      if (!image || entry.thumb === undefined) { if (image) this.images.set(entry, image); return; }
+      const thumb = await imageAt(entry.thumb);
+      if (thumb && Math.max(thumb.width, thumb.height) <= THUMB_SIDE) this.images.set(entry, { ...image, thumb: thumb.blob });
+    });
+  }
+  private imageOf(entry: Args): ImageMeta {
+    return this.images.get(entry)
+      ?? fail("IMAGE_MISSING", "This M3E server does not hold the image. Create image nodes through the M3E MCP connection, which reads the file at the path and sends it first.");
   }
   private async journalPosition(store: RecordWorkspaceStore, map: string, seq: number): Promise<JournalPosition | null> {
     const line = seq ? (await store.readJournalAfter(seq - 1, seq))?.[0] : undefined;
@@ -1035,7 +1072,7 @@ export class M3eMcpService {
     return JSON.stringify([this.options.dbPath(), activeRecordStore()?.syncIdentity()]);
   }
   private mutate(tool: string, args: Args, context: Context): Args {
-    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
+    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "images", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
     fields(args, allowed);
     if (context.invalidated || !context.focus) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const mapId = context.focus.mapId;
@@ -1093,7 +1130,7 @@ export class M3eMcpService {
     } else if (tool === "m3e_create") {
       const kind = str(args.kind, "kind", 30);
       const common = ["kind", "context_id", "target", "expected_revision", "command_id"];
-      fields(args, [...common, ...(kind === "node" ? ["text", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "link" ? ["source", "label", "relation_type", "direction"] : [])]);
+      fields(args, [...common, ...(kind === "node" ? ["text", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "images" ? ["images"] : kind === "link" ? ["source", "label", "relation_type", "direction"] : [])]);
       if (kind !== "link" && model.state.nodes[target]!.nodeType === "alias") fail("INVALID_OPERATION", "Alias nodes cannot own children.");
       if (kind === "link") {
         // A GraphLink is a non-tree relation from source to target; it never changes ownership.
@@ -1177,6 +1214,11 @@ export class M3eMcpService {
           }
           // Reuse native attributes, including incoming tree-edge labels and provenance.
           if (n.attributes !== undefined) this.patchAttributes(model.state.nodes[real]!, n.attributes);
+          if (n.image !== undefined) {
+            if (sourceParent === null) fail("INVALID_STRUCTURE", "The import root becomes a scope and shows no image.");
+            if (n.node_type !== undefined) fail("INVALID_STRUCTURE", "A node takes either an image or a node_type.");
+            writeImage(node, this.imageOf(object(n.image)));
+          }
           for (const child of n.children as unknown[]) add(str(child, "child", 200), real, id);
           return real;
         };
@@ -1201,6 +1243,16 @@ export class M3eMcpService {
         }
         model.setScopeBoundary(root, true);
         model.state.nodes[root]!.attributes = { ...model.state.nodes[root]!.attributes, "m3e:flashImportKey": key, "m3e:band": "flash", "m3e:status": "unverified" };
+      } else if (kind === "images") {
+        if (!Array.isArray(args.images) || !args.images.length || args.images.length > MAX_IMAGES) fail("INVALID_ARGUMENT", `Supply 1 to ${MAX_IMAGES} images.`);
+        for (const item of args.images) {
+          const entry = object(item);
+          fields(entry, ["blob", "thumb", "text", "attributes"]);
+          const id = model.addNode(target, str(entry.text, "text")); created.push(id);
+          const node = model.state.nodes[id]!;
+          if (entry.attributes !== undefined) this.patchAttributes(node, entry.attributes);
+          writeImage(node, this.imageOf(entry));
+        }
       } else if (kind === "import_mfh") {
         const text = str(args.mfh, "mfh", 300_000);
         let depth = 0, count = 0;

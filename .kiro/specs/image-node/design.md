@@ -88,6 +88,9 @@ base は repository root。
 | `beta/src/node/blob/blob_http.ts` | `/api/blobs` |
 | `beta/src/node/sync/blob_sync_http.ts` | `/api/sync/blobs`（remote の側） |
 | `beta/src/node/sync/blob_transfer.ts` | 端末から remote への blob の要求（送る・取る） |
+| `beta/src/node/sync/remote_request.ts` | 端末から remote への要求 1 件と、失敗の名前（`local.ts` から移す） |
+| `beta/src/node/in_parallel.ts` | 同時に進める数を決めて、順に処理する（blob の送信、MCP の upload） |
+| `beta/src/node/mcp_image_files.ts` | MCP の接続が、ファイルを調べて upload し、パスをハッシュに置き換える |
 | `beta/src/rendering/image_node_paint.ts` | 画像 node の measure と draw |
 | `beta/src/browser/image_input.ts` | ドロップ・貼り付け・upload |
 
@@ -101,10 +104,12 @@ base は repository root。
 | `beta/src/node/record_store/active.ts` | remote のときだけ `setBlobCheck` を付ける |
 | `beta/src/node/map_commit.ts` | `BLOB_MISSING` をそのまま返す |
 | `beta/src/node/sync/local.ts` | push の前の blob、lazy fetch、最初の clone の前の検査で `blobs` を許す |
-| `beta/src/node/sync/http.ts` | fence と本文の読み取りを `blob_sync_http.ts` と共有する |
+| `beta/src/node/sync/http.ts` | 端末への要求の拒否と fence を `blob_sync_http.ts` と共有する |
+| `beta/src/node/sync/push.ts` | `BLOB_MISSING` で止まり、後ろの Command の結果を返さない |
+| `beta/src/browser/local_sync_toolbar.ts` | push・pull の失敗の理由を出す |
 | `beta/src/node/sync/remote_backup_cli.ts` | まだ写していない blob を export 先へ写す |
 | `beta/src/node/start_viewer.ts` | route の登録だけ |
-| `beta/src/node/mcp_server.ts` | ファイルを読んで upload し、パスをハッシュに置き換える |
+| `beta/src/node/mcp_server.ts` | `mcp_image_files.ts` を通して `m3e_create` を呼ぶ |
 | `beta/src/node/mcp_service.ts` | `kind: "images"`、`import_structure` の `image` |
 | `beta/src/shared/mm_exporter.ts` | 数値の attribute |
 | `beta/src/shared/clipboard_subtree.ts` | 貼り付けで写す値の一覧（拡張、文字列でない attribute、確度、有効期間、parent edge の値） |
@@ -199,6 +204,7 @@ export function imageMetaOf(store: BlobStore, ref: BlobRef): Promise<Omit<ImageM
 
 - fence（409 `FENCED`）と、端末への要求の拒否（409 `LOCAL_MODE`）は、push / pull / clone と同じ。
 - remote は `PUT` で、ハッシュ・大きさ・形式（先頭の byte）を確かめる。
+- 読み書きの失敗（ディスクの不足など）は 500 と一般の文で返し、拒否とは区別する。詳しい理由は remote の記録に残す。
 
 ### 6. 確定の検査（store）
 
@@ -226,12 +232,14 @@ sequenceDiagram
 ```
 
 - 参照する blob が全部「remote に有る」と分かっていれば、問い合わせもしない。blob を参照しない Command では、何も増えない。
-- 送る前に、outbox 全体の blob を push の順番待ち（`ordered`）の外で送る。大きい画像を送るあいだ、状態の表示と pull を止めない。順番待ちの中では、batch ごとに残りを確かめる。
-- remote が `BLOB_MISSING` で拒否し、その blob が手元に有るときは、「remote に有る」という記憶を捨て、送り直して、その Command を一度だけ再送する（remote を blob の無い保全から戻した場合）。
-- 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。
+- 送る前に、outbox 全体の blob を push の順番待ち（`ordered`）の外で送る。大きい画像を送るあいだ、状態の表示と pull を止めない。先に push と同じまとめ（squash）を手元で行うので、あとで差し替えた前の画像は送らない。順番待ちの中では、batch ごとに残りを確かめる。
+- blob を送れなかったとき（通信の失敗、remote の拒否、古い remote）も、その blob を要る最初の Command より前の Command は送る。その Command の所で push を止め、送れなかった理由を返す。
+- remote が `BLOB_MISSING` で拒否し、その blob を端末が「remote に有る」と思っていたときは、その記憶を捨て、送り直して、Command ごとに一度だけ再送する（remote を blob の無い保全から戻した場合）。
+- 端末にも remote にも無い blob を参照する Command は、remote が `BLOB_MISSING` で拒否する。ほかの拒否と同じく競合の一覧に残り、理由に「画像の実体が見つからない」と出す。まとめ（squash）では、この Command をほかの変更と一つにしない。ほかの変更はそのまま送られる。
 - remote は、`BLOB_MISSING` で拒否した Command の後ろにある同じ要求の Command を処理せず、その結果も返さない。後ろの Command は、拒否された Command が作るはずの node を前提にしていることがあり、処理すると `CONFLICT` か `INVALID_STATE` で拒否して、それを覚えてしまう（`REMEMBERED_REJECTIONS`）。覚えた拒否は、blob が届いたあとの再送でも変わらない。端末は、結果の無い Command を outbox に残し、同じ push の中で続きから送る。
-- remote がこの契約を知らない（`missing` が 404）ときは、blob を参照する Command を送らずに push を止め、`REMOTE_NEEDS_UPDATE` と「remote の M3E を更新してください」を返す。Command は outbox に残る。
-- 「remote に有る」という記憶は process の中だけに持ち、remote の workspace か history が変わったら捨てる。
+- remote がこの契約を知らない（`missing` が 404）ときの理由は `REMOTE_NEEDS_UPDATE` と「remote の M3E を更新してください」とする。Command は outbox に残る。
+- push の失敗の理由は、viewer の同期の表示に、次の push か pull まで出しておく。
+- 「remote に有る」という記憶は process の中だけに持つ。再起動すると、もう一度尋ねる。
 - lazy fetch では、`BLOB_MISSING` の付いた 404 だけを「無い」とし、ほかの失敗（この契約を知らない remote の 404 を含む）は「届かない」とする。前者は再試行せず、後者は再試行する。
 - blob 1 件の要求の時間の上限は 120 秒とする。
 
@@ -242,8 +250,9 @@ sequenceDiagram
 | `m3e_create` `kind:"images"`、`images:[{path, text?, attributes?}]`（1〜100 件） | target の子に、画像 node を並びの順に作る |
 | `m3e_create` `kind:"import_structure"`、`structure.nodes[].image:{path}` | その node を画像 node にする |
 
-- ファイルを読むのは MCP の接続（`mcp_server.ts`、AI agent の端末で動く process）である。絶対パスだけを受け、`POST /api/blobs` で送り、引数の `{path}` を `{blob, thumb?}` に置き換えてから server を呼ぶ。server はパスを受け取らず、ファイルを読まない。画像でないファイルは、受け付け（3 節）が拒否するので残らない。
-- 一つでも読めない・拒否されるファイルがあれば、どのファイルかと理由を返し、何も確定しない。
+- ファイルを読むのは MCP の接続（`mcp_server.ts`、AI agent の端末で動く process）である。絶対パスだけを受け、`POST /api/blobs` で送り、引数の `{path}` を `{blob, thumb?}` に置き換えてから server を呼ぶ。server はパスを受け取らず、ファイルを読まない。
+- 送る前に全部のファイルを調べる（絶対パス、通常のファイル、大きさ、先頭の byte で分かる形式）。画像でないファイルの中身は端末から出ない。
+- 一つでも読めない・拒否されるファイルがあれば、渡されたパスごとに理由を返し、何も確定しない。
 - server は `width`・`height`・`mime` を置き場の blob から読む。引数の値は使わない。置き場に無い `blob` か `thumb` を渡されたら、何も確定しない。
 - `text` の既定は、ファイル名から拡張子を除いたもの。
 - 1 回の呼び出しは 1 件の Command になる。
