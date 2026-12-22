@@ -31,7 +31,7 @@ export interface LegacyCommitSuccess {
 
 export interface LegacyCommitFailure {
   ok: false;
-  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "ENGINE_BEHIND";
+  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "ENGINE_BEHIND" | "BLOB_MISSING";
   conflicts: FieldConflict[];
   current: { savedAt: string; state: object } | null;
 }

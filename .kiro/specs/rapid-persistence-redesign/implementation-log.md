@@ -49,6 +49,15 @@
 
 ## 記録
 
+### 2026-12-22 空に近い database で作られた plan のまま、大きい確定が record 数の 2 乗の時間かかっていた
+
+- 種類: 性能
+- 書いた agent: 画像 node の作業をした session
+- 対象: `beta/src/node/neo4j_store/apply.ts` の `applyOps`（消す record と端点の逆引き）
+- 中身: Neo4j は、database がほぼ空のときに作った plan を cache し、そのまま使い続けた。逆引きの 4 つの query が、1 行ごとに index の全体を走査していた。試験用の Neo4j で、node 4,000 件の確定に 9.6 秒、20,000 件では 120 秒の制限を超えた。
+- 根拠: `EXPLAIN` の plan と、件数を変えた計測。直した後は 4,000 件で 1.5 秒、20,000 件で 4.4 秒。
+- 扱い: 実装で解消（`USING INDEX SEEK` を付けた）。`record_store_on_neo4j.test.ts` が、確定で使う全部の query を `EXPLAIN` し、走査が一つでもあれば失敗する。
+
 ### 2026-12-22 viewer の貼り付けが、拡張と、文字列でない attribute と、確度を落としていた
 
 - 種類: 問題

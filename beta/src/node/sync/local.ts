@@ -3,13 +3,19 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import neo4j from "neo4j-driver";
+import type { BlobRef } from "../../shared/blob_ref";
 import type { SnapshotRecord } from "../../shared/record_model/types";
+import type { FetchMissingResult } from "../blob/blob_http";
+import { blobStoreFor } from "../blob/blob_store";
 import { Neo4jDurability, neo4jConnectionFromEnv, type Neo4jConnection } from "../record_store/neo4j_durability";
 import { LOCAL_REBASE_INTENT, RecordWorkspaceStore, type JournalLine } from "../record_store/store";
 import { sameSyncIdentity, type SyncIdentity } from "../record_store/sync_types";
+import { RemoteBlobs } from "./blob_transfer";
 import { accountForConnection, LOCAL_HUMAN_ACCOUNT_ID } from "./issuer";
 import { deleteSyncNodes, DeviceOutbox, pushEnvelope, readConflicts, rememberConflict, settlePushResults, writeFileDurably, type OutboxEntry, type OutboxRejection } from "./outbox";
+import { squashUnsent } from "./outbox_squash";
 import type { PushResultItem } from "./push";
+import { LocalSyncError, request } from "./remote_request";
 
 interface RemoteMetadata extends SyncIdentity {
   origin: string;
@@ -47,10 +53,6 @@ interface PushBlocked {
   reason: string;
   bytes: number;
   limitBytes?: number;
-}
-
-export class LocalSyncError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly limitBytes?: number) { super(message); }
 }
 
 /**
@@ -145,43 +147,6 @@ function identityOf(body: Partial<SyncIdentity>): SyncIdentity {
   return { workspaceId, historyId, epoch };
 }
 
-const GATEWAY_DOWN = new Set([502, 503, 504]);
-
-async function request<T>(url: URL, options?: RequestInit): Promise<T> {
-  let response: Response;
-  let body: T & { code?: string };
-  try {
-    response = await fetch(url, { ...options, redirect: "manual", signal: AbortSignal.timeout(15_000) });
-  } catch {
-    throw new LocalSyncError(503, "REMOTE_UNREACHABLE", "The remote could not be reached.");
-  }
-  // A gateway in front of the remote (tailscale serve, a reverse proxy) answers 502 / 503 / 504
-  // while the remote process is down: the remote is unreachable, it has not refused anything.
-  if (GATEWAY_DOWN.has(response.status)) {
-    throw new LocalSyncError(503, "REMOTE_UNREACHABLE", "The remote could not be reached.");
-  }
-  if (response.status === 413) {
-    // Proxies may return HTML instead of the remote's JSON error.
-    const refusal = await response.json().catch(() => null) as { limitBytes?: unknown } | null;
-    const limit = refusal?.limitBytes;
-    throw new LocalSyncError(413, "PUSH_BODY_TOO_LARGE", "The remote refused the push body size.",
-      typeof limit === "number" && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined);
-  }
-  try {
-    body = await response.json() as typeof body;
-  } catch (error) {
-    if (error instanceof SyntaxError) throw new LocalSyncError(502, "REMOTE_REFUSED", "The remote did not return a sync response.");
-    throw new LocalSyncError(503, "REMOTE_UNREACHABLE", "The remote could not be reached.");
-  }
-  if (response.status === 409 && body?.code === "FENCED") {
-    throw new LocalSyncError(409, "FENCED", "The remote refused synchronization for this workspace or history.");
-  }
-  if (!response.ok || !body || typeof body !== "object") {
-    throw new LocalSyncError(502, "REMOTE_REFUSED", "The remote refused synchronization.");
-  }
-  return body;
-}
-
 /** Target request size, not a Command limit: a larger Command travels alone. */
 const PUSH_BATCH_BYTES = 4_000_000;
 
@@ -228,11 +193,17 @@ export class LocalSync {
   private committedSinceBase: Array<{ mapId: string; commandId: string; newMapId?: string }> = [];
   /** A push or a refusal changed the pending set since the base. */
   private pendingChanged = false;
+  private readonly blobs: RemoteBlobs;
 
   private constructor(private readonly dataDir: string, private readonly origin: string, private readonly connection: Neo4jConnection) {
     this.syncDir = path.join(dataDir, "sync");
     this.metadataFile = path.join(this.syncDir, "remote.json");
     fs.mkdirSync(this.syncDir, { recursive: true });
+    this.blobs = new RemoteBlobs(blobStoreFor(dataDir), {
+      identity: () => identityOf(this.metadata),
+      url: (route) => this.fencedUrl(route, {}),
+      call: (url, options, timeoutMs) => this.remote(url, options, timeoutMs),
+    });
   }
 
   static async open(dataDir: string, origin: string, connection?: Neo4jConnection | null): Promise<LocalSync> {
@@ -244,9 +215,10 @@ export class LocalSync {
     if (!resolved?.uri) throw new Error("Local mode needs Neo4j (M3E_NEO4J_BOLT).");
     const dir = path.resolve(dataDir);
     assertNotLiveM3e(dir);
-    // Never replace a record store or a SQLite workspace with a clone.
+    // Never replace a record store or a SQLite workspace with a clone. Blobs are named by their
+    // content, so the ones a device already holds agree with any clone.
     const recorded = fs.existsSync(path.join(dir, "sync", "remote.json"));
-    if (!recorded && fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name !== "sync")) {
+    if (!recorded && fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name !== "sync" && name !== "blobs")) {
       throw new Error("Local mode needs an empty data directory for the initial clone.");
     }
     const local = new LocalSync(dir, url.origin, resolved);
@@ -289,6 +261,9 @@ export class LocalSync {
   }
 
   store(): RecordWorkspaceStore { return this.working; }
+
+  /** Bring one blob of the remote to this device, for a reader. Not a part of push or pull. */
+  fetchBlob(ref: BlobRef): Promise<FetchMissingResult> { return this.blobs.fetch(ref); }
 
   /** Stable across a rebase. Changes when the working store is built again. */
   storeDir(): string {
@@ -555,10 +530,10 @@ export class LocalSync {
     return run;
   }
 
-  private async remote<T extends SyncIdentity>(url: URL, options?: RequestInit): Promise<T> {
+  private async remote<T extends SyncIdentity>(url: URL, options?: RequestInit, timeoutMs?: number): Promise<T> {
     if (this.fenced) throw this.fenced;
     try {
-      const body = await request<T>(url, options);
+      const body = await request<T>(url, options, timeoutMs);
       if (!sameSyncIdentity(this.metadata, body)) throw new LocalSyncError(409, "FENCED", "The remote response belongs to a different workspace or history.");
       this.remoteState = "ok";
       return body;
@@ -652,12 +627,40 @@ export class LocalSync {
     return { pulled, recloned: response.reclone === true, confirmedSeq: this.metadata.confirmedSeq };
   }
 
-  push(notify: (mapIds: string[]) => void) {
+  /** Commands a squash leaves as they are. One the remote will refuse must not take others along. */
+  private keptApart(nowhere: ReadonlySet<BlobRef> = new Set()): Set<string> {
+    const ids = new Set(this.conflicts.keys());
+    if (this.metadata.pushBlocked) ids.add(this.metadata.pushBlocked.commandId);
+    if (nowhere.size > 0) for (const entry of this.outbox.list()) {
+      if (this.blobRefsOf([entry]).some((ref) => nowhere.has(ref))) ids.add(entry.commandId);
+    }
+    return ids;
+  }
+
+  private blobRefsOf(entries: readonly OutboxEntry[]): BlobRef[] {
+    return this.working.blobRefsOf(entries.flatMap((entry) => entry.command.changes ?? []));
+  }
+
+  /** Send the blobs these Commands refer to. The result is why some could not be sent. */
+  private async sendBlobs(entries: readonly OutboxEntry[]): Promise<LocalSyncError | undefined> {
+    try {
+      await this.blobs.send(this.blobRefsOf(entries));
+      return undefined;
+    } catch (error) {
+      if (error instanceof LocalSyncError) return error;
+      throw error;
+    }
+  }
+
+  async push(notify: (mapIds: string[]) => void) {
+    // Blobs go first and outside the queue, so that a large image holds up neither the status nor
+    // a pull. Squashed as the push will squash: a picture that was replaced since is not sent.
+    const waiting = squashUnsent(this.outbox.list(), this.keptApart()).filter((entry) => !this.conflicts.has(entry.commandId));
+    let blobFailure = await this.sendBlobs(waiting);
+    const nowhere = new Set(this.blobRefsOf(waiting).filter((ref) => this.blobs.nowhere(ref)));
     return this.ordered(async () => {
       await this.probe();
-      const protectedIds = new Set(this.conflicts.keys());
-      if (this.metadata.pushBlocked) protectedIds.add(this.metadata.pushBlocked.commandId);
-      if (this.outbox.squash(protectedIds)) this.pendingChanged = true;
+      if (this.outbox.squash(this.keptApart(nowhere))) this.pendingChanged = true;
       const pending = this.outbox.list().filter((entry) => !this.conflicts.has(entry.commandId));
       this.outbox.markAttempted(new Set(pending.map((entry) => entry.commandId)));
       let sent = 0;
@@ -666,6 +669,7 @@ export class LocalSync {
       let conflicts = 0;
       const identity = identityOf(this.metadata);
       const done = new Set<string>();
+      const sentAgain = new Set<string>();
       // Reuse each serialized batch envelope for byte counting and sending.
       // Include the fence, JSON punctuation and UTF-8 bytes.
       const prefix = JSON.stringify(identity).slice(0, -1) + ',"commands":[';
@@ -681,6 +685,11 @@ export class LocalSync {
           let bytes = Buffer.byteLength(prefix) + 2;
           for (let i = start; i < pending.length; i += 1) {
             const entry = pending[i]!;
+            // The Commands before the first one whose blob the remote lacks still go.
+            if (blobFailure && this.blobRefsOf([entry]).some((ref) => !this.blobs.onRemote(ref))) {
+              if (batch.length === 0) throw blobFailure;
+              break;
+            }
             const envelope = JSON.stringify(pushEnvelope(entry));
             const size = Buffer.byteLength(envelope, "utf8") + (batch.length > 0 ? 1 : 0);
             if (batch.length > 0 && (JSON.stringify(pushHeaders(entry)) !== key || bytes + size > batchLimit)) break;
@@ -688,6 +697,11 @@ export class LocalSync {
             envelopes.push(envelope);
             bytes += size;
             if (bytes >= batchLimit) break;
+          }
+          if (!blobFailure) {
+            // No request when the first part, or an earlier push, already sent them.
+            blobFailure = await this.sendBlobs(batch);
+            if (blobFailure) continue;
           }
           let response: SyncIdentity & { results: PushResultItem[] };
           try {
@@ -712,17 +726,27 @@ export class LocalSync {
             };
             throw new LocalSyncError(413, "PUSH_COMMAND_TOO_LARGE", reason, error.limitBytes);
           }
-          const result = settlePushResults(batch, Array.isArray(response.results) ? response.results : []);
+          const results = Array.isArray(response.results) ? response.results.slice(0, batch.length) : [];
+          // The remote stops at a Command whose blob it lacks and leaves the ones behind it.
+          const stop = results.length - 1;
+          const lacking = results[stop]?.code === "BLOB_MISSING" && results[stop]?.commandId === batch[stop]?.commandId ? batch[stop] : undefined;
+          // This device believed the blob to be there (the remote was restored without it): send
+          // the blob and the Command once more. Otherwise the refusal stands, like any other.
+          if (lacking && !sentAgain.has(lacking.commandId) && this.blobRefsOf([lacking]).filter((ref) => this.blobs.forget(ref)).length > 0) {
+            sentAgain.add(lacking.commandId);
+            results.pop();
+          }
+          const result = settlePushResults(batch, results);
           if (this.metadata.pushBlocked && result.done.has(this.metadata.pushBlocked.commandId)) this.metadata.pushBlocked = undefined;
           this.preserve(result.rejected);
           for (const id of result.done) done.add(id);
-          sent += batch.length;
+          sent = Math.max(sent, start + batch.length);
           committed += result.committed;
           noOp += result.noOp;
           conflicts += result.rejected.length;
           // A Command without a result stays in the outbox and ends this push.
-          if (result.done.size < batch.length) break;
-          start += batch.length;
+          if (result.done.size < batch.length && !lacking) break;
+          start += result.done.size;
         }
       } finally {
         // Re-read on removal so a local commit made during an HTTP request is retained.

@@ -11,6 +11,15 @@ export const IMAGE_EXTENSION_REF = `${IMAGE_EXTENSION}@1`;
 export const IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type ImageMime = typeof IMAGE_MIMES[number];
 
+/** The format that the leading bytes tell, or null when it is none of the accepted ones. */
+export function imageMimeOf(bytes: Uint8Array): ImageMime | null {
+  const head = String.fromCharCode(...bytes.subarray(0, 12));
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (head.startsWith("RIFF") && head.startsWith("WEBP", 8)) return "image/webp";
+  return null;
+}
+
 /** The longest side of a thumbnail in pixels. An image that is not larger has no thumbnail. */
 export const THUMB_SIDE = 480;
 
@@ -47,8 +56,14 @@ export const IMAGE_EXTENSION_DEF: ExtensionDefRecord = {
   rev: 0,
 };
 
-function carriesImage(extensions: readonly string[] | undefined): boolean {
-  return extensions?.some((entry) => parseExtensionRef(entry)?.name === IMAGE_EXTENSION) ?? false;
+/** The name of an image node made from a file: without the last extension, and composed, since macOS hands out decomposed kana. */
+export function imageNameOf(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  return (dot > 0 ? fileName.slice(0, dot) : fileName).normalize("NFC");
+}
+
+export function isImageNode(node: { extensions?: readonly string[] }): boolean {
+  return node.extensions?.some((entry) => parseExtensionRef(entry)?.name === IMAGE_EXTENSION) ?? false;
 }
 
 function isImageInt(value: unknown): value is number {
@@ -61,7 +76,7 @@ function isImageMime(value: unknown): value is ImageMime {
 
 /** The image this node stores, or null when the extension or a present field does not hold. */
 export function readImage(node: { extensions?: readonly string[]; attributes?: Readonly<Record<string, unknown>> }): ImageMeta | null {
-  if (!carriesImage(node.extensions)) return null;
+  if (!isImageNode(node)) return null;
   const attributes = node.attributes ?? {};
   const blob = attributes[imageAttr("blob")];
   const width = attributes[imageAttr("width")];
@@ -88,7 +103,7 @@ export function writeImage(node: { nodeType?: string; extensions?: string[]; att
   if (meta.thumb !== undefined) attributes[imageAttr("thumb")] = meta.thumb;
   else delete attributes[imageAttr("thumb")];
   node.nodeType = "image";
-  if (!carriesImage(node.extensions)) {
+  if (!isImageNode(node)) {
     const list = node.extensions ? [...node.extensions] : [];
     const at = list.findIndex((entry) => compareStrings(entry, IMAGE_EXTENSION_REF) > 0);
     list.splice(at < 0 ? list.length : at, 0, IMAGE_EXTENSION_REF);
