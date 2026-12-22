@@ -30,6 +30,7 @@
   - [x] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
   - [x] 5.2 `dev-beta` に統合し、remote を更新して、画像の受け付けと配信を確かめる。
   - [ ] 5.3 端末を更新し、通常の Beta で確かめる。表示（6・7）が `dev-beta` に入った時に、一度で行う。
+    - 毎時の保全（`com.m3e.remote-backup`）は、`~/dev/M3E` の `beta/dist` で動く。個人の workspace に最初の画像を入れる前に、そこを統合済みの source で build し直す。古い build の保全は record だけを写し、画像を写さない。
 
 ## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
 
