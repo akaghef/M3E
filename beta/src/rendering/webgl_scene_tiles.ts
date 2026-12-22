@@ -1,8 +1,7 @@
 import { logicalSvgRoot } from './svg_viewport';
 import RBush from "rbush";
 import { PaintSlots } from "./paint_slots";
-import { isBlobUrl } from "../shared/blob_ref";
-import { pictureForTile, requestImage, type Picture } from "./image_bitmaps";
+import { pictureAt, pixelSize } from "./image_bitmaps";
 /**
  * Retained vector paint commands, rasterized only for the camera's working set.
  * Tree and Disperse build these commands directly. Other surfaces still capture
@@ -402,30 +401,11 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
   return { commands };
 }
 
-/** World units that one pixel of the picture covers. */
-function pixelSize(command: PaintCommand, picture: Picture): number {
-  return (command.fit === "cover" ? Math.max : Math.min)(command.imageW! / picture.width, command.imageH! / picture.height);
-}
-
-/** Only this asks for the image blob of a node, so nothing is loaded for a node that no tile shows. */
-function askedPicture(imageKey: string): Picture | undefined {
-  if (isBlobUrl(imageKey)) requestImage(imageKey);
-  return pictureForTile(imageKey);
-}
-
-/** The thumbnail while its pixels are enough for the tile, else the original. */
-function pictureOf(command: PaintCommand, scale: number): Picture | undefined {
-  const first = askedPicture(command.imageKey!);
-  if (!command.fullKey) return first;
-  if (first?.state === "ready" && pixelSize(command, first) * scale <= 1.01) return first;
-  const full = first?.state === "loading" ? pictureForTile(command.fullKey) : askedPicture(command.fullKey);
-  return full?.state === "ready" || first?.state === "missing" ? full : first;
-}
-
 function paintImage(context: CanvasRenderingContext2D, command: PaintCommand, scale: number): void {
-  const { x = 0, y = 0, imageW = 0, imageH = 0, sourceW, sourceH } = command;
-  if (!command.imageKey || imageW <= 0 || imageH <= 0) return;
-  const picture = pictureOf(command, scale);
+  const { imageKey, fullKey, fit, x = 0, y = 0, imageW = 0, imageH = 0, sourceW, sourceH } = command;
+  if (!imageKey || imageW <= 0 || imageH <= 0) return;
+  const source = { imageKey, fullKey, fit, imageW, imageH };
+  const { picture } = pictureAt(source, scale);
   context.save();
   context.transform(...command.matrix);
   context.globalAlpha = command.style.opacity;
@@ -443,8 +423,8 @@ function paintImage(context: CanvasRenderingContext2D, command: PaintCommand, sc
     context.clip();
   }
   const { image, width, height } = picture;
-  if (command.fit) {
-    const unit = pixelSize(command, picture);
+  if (fit) {
+    const unit = pixelSize(source, picture);
     const w = Math.min(imageW, width * unit), h = Math.min(imageH, height * unit);
     context.imageSmoothingQuality = "high";
     context.drawImage(image!, (width - w / unit) / 2, (height - h / unit) / 2, w / unit, h / unit,

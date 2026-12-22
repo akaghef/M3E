@@ -637,6 +637,7 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
   - measure は DOM を測らず、draw より前に答える。
   - 【決定】（2026-12-19、akaghef）draw の出力は、描画に依らない描画命令（`PaintCommand` の列。node の矩形の座標系で書く）である。SVG 文字列や DOM を返さない。node type は node 1 個の処理だけを持ち、全体の配置は layout、合成と表示は WebGL が持つ（[Render_Pipeline.md](Render_Pipeline.md)）。
   - 【決定】node type の measure と draw は、拡張の名前から引く登録表に一行で登録する。viewer に node type ごとの分岐を足さない。登録を外した node type はプレーンとして描かれ、値は残る。
+- 【決定】（2026-12-23、akaghef）node type の draw は、どの Surface View でも使う。Surface View は node と edge の配置の規則だけを定め、node の中身の描画を制限しない（[Decision_Pool 2026-12-23-002](../06_Operations/Decision_Pool.md#2026-12-23-002)）。
 - 宣言の無い node type と、定義の無い拡張は、プレーンとして描く。値は捨てない（10.3）。
 - 【決定】一つの node に拡張が重なるとき、矩形の内側を描く node type は一つだけである。残りは、共通の側が印として並べる。
 - 【決定】`m3e:` 以外の接頭辞の node type は、宣言だけで描画を決める（用意した部品の組み合わせ）。コードは持てない。

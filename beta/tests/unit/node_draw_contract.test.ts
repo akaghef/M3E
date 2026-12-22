@@ -56,6 +56,27 @@ describe("NodeDrawPort contract", () => {
     expect(output.svg).not.toContain("markdown");
   });
 
+  test("puts what an extension draws into the box of the node, over the frame that shows a state", () => {
+    const view = { selected: false, primarySelected: false, multiSelected: false, linkSource: false, cutPending: false,
+      reparentSource: false, dragSource: false, dropTarget: false, lockedBy: "none" as const };
+    const input: NodeDrawInput = {
+      node: { id: 'a"b', type: "image", kind: "plain", label: "主翼", text: "主翼", alias: "none", isFolder: false, isScopePortal: false, isRoot: false, isLatex: false },
+      position: { x: 100, y: 80, w: 128, h: 124, depth: 1 },
+      // The painter has drawn these already.
+      style: { fill: "#fff3c4", border: "#c60", status: "review", confidence: 0.6 },
+      view, surface: { view: "Axial", structuredMode: "timeline", displayRootId: "root" },
+      content: { kind: "paint", svg: '<path d="M 0 0 H 128" />' },
+    };
+    const plain = renderNode(input), selected = renderNode({ ...input, view: { ...view, selected: true, primarySelected: true } });
+    expect(plain.svg).toContain('<svg data-painted-node="a&quot;b" x="100" y="18" width="128" height="124" overflow="visible" pointer-events="none"><path d="M 0 0 H 128" /></svg>');
+    expect(plain.svg).toContain('class="node-hit');
+    expect(plain.svg).not.toMatch(/node-visual-box|review|#c60/);
+    expect(selected.svg.indexOf("node-visual-box")).toBeGreaterThan(-1);
+    expect(selected.svg.indexOf("node-visual-box")).toBeLessThan(selected.svg.indexOf("data-painted-node"));
+    expect(selected.svg).toContain('x="92" y="18" width="144" height="124"');
+    expect(plain.bounds).toMatchObject({ x: 100, y: 18, w: 128, h: 124 });
+  });
+
   test("normalizes style JSON, legacy attrs, and legacy surface names", () => {
     expect(normalizeNodeDrawStyle({
       styleJson: JSON.stringify({ fill: "#abcdef", text: "#111111", urgency: 2, importance: 3, status: "review" }),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import "../../src/rendering/direct_scene";
-import { emptyPaintInput, ownLabelBox, ownNodeMeasure, resolvePainter, type NodePaintInput } from "../../src/rendering/node_draw_registry";
-import { setLabelMeasurer } from "../../src/rendering/paint_factory";
+import { emptyPaintInput, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type NodePaintInput } from "../../src/rendering/node_draw_registry";
+import { DEFAULT_THEME, setLabelMeasurer } from "../../src/rendering/paint_factory";
 import type { PaintCommand } from "../../src/rendering/webgl_scene_tiles";
 import { blobUrl, type BlobRef } from "../../src/shared/blob_ref";
 import { writeImage, type ImageMeta } from "../../src/shared/image_node";
@@ -107,6 +107,16 @@ describe("an image node on Tree", () => {
     expect(name({ selected: true, primary: true }).decoration).toBe("underline");
   });
 
+  it("is light with a dark name in every colour theme, selected or not", () => {
+    const theme = { ...DEFAULT_THEME, label: "#f8fafc", accentSoft: "rgba(124,58,237,0.28)", accent: "#a78bfa" };
+    for (const selected of [false, true]) {
+      const [light, dark] = [drawn(imageNode({ selected })), drawn(imageNode({ selected, theme }))];
+      expect(dark[0]!.style.fill).toBe(light[0]!.style.fill);
+      expect(dark.find((command) => command.kind === "text")!.style.fill).toBe(light.find((command) => command.kind === "text")!.style.fill);
+    }
+    expect(drawn(imageNode({ selected: true, theme }))[0]!.style.stroke).toBe("#a78bfa");
+  });
+
   it("keeps the card and the picture on the screen while the name is edited over it", () => {
     const input = imageNode({ text: "名前" });
     const [card, image, name] = drawn(input);
@@ -133,8 +143,28 @@ describe("an image node on the other surfaces", () => {
     expect(commands.filter((command) => command.kind !== "image")).toEqual(plain);
   });
 
-  it("is measured as plain text where the scene is still SVG", () => {
-    expect(ownNodeMeasure(imageNode())).toBeNull();
+  it("is the same card at half the size where labels have 13 pixels", () => {
+    const small = imageNode({ fontSize: 13 }), large = imageNode();
+    // These surfaces still draw SVG. They measure without `direct`.
+    const [size, full] = [ownNodeMeasure(small)!, ownNodeMeasure(large)!];
+    expect(size.w).toBe(full.w / 2);
+    expect(size.h).toBeCloseTo(full.h / 2, 0);
+    const commands = ownDrawing({ ...small, width: size.w, height: size.h })!;
+    expect(picture(commands)).toMatchObject({ imageKey: THUMB, fullKey: FULL, imageW: 120, imageH: 90 });
+    expect(picture(commands).missing!.find((command) => command.kind === "text")!.fontSize).toBe(10);
+    expect(commands.find((command) => command.kind === "text")!.fontSize).toBe(13);
+    // A picture that fills its frame on Tree fills it here too.
+    expect(picture(drawn(imageNode({ fontSize: 13 }, { ...WIDE, width: 100, height: 80 })))).toMatchObject({ imageW: 50, imageH: 40 });
+  });
+
+  it("is drawn by its extension only as a box, and nothing else is", () => {
+    expect(ownDrawing(imageNode({ surface: "scatter" }))).toBeNull();
+    expect(ownDrawing(imageNode({ nodeType: "image" }, null))).toBeNull();
+    const alias = { ...imageNode(), nodeType: "alias" };
+    expect(ownDrawing(alias)).toBeNull();
+    expect(resolvePainter(alias).key).toBe("alias");
+    // The formula of a node is plain content, drawn by each surface in its own way.
+    expect(ownDrawing(emptyPaintInput({ text: "$x^2$", latex: true }))).toBeNull();
   });
 
   it("is plain text when it has the node type without the extension", () => {

@@ -1,4 +1,5 @@
 import morphdom from 'morphdom';
+import { keepPicture } from '../rendering/svg_pictures';
 import { SvgViewport, type SvgBox } from '../rendering/svg_viewport';
 
 function patchSvg(element: SVGGElement, markup: string): void {
@@ -6,9 +7,10 @@ function patchSvg(element: SVGGElement, markup: string): void {
   const next = element.cloneNode(false) as SVGGElement; next.innerHTML = markup;
   morphdom(element, next, {childrenOnly: true, getNodeKey: node => {
     if (node.nodeType !== 1) return undefined;
-    const el = node as Element, id = el.getAttribute('data-node-id');
-    return el.id || (id && el.matches('.node-hit') ? `hit:${id}` : undefined);
-  }});
+    const el = node as Element, id = el.getAttribute('data-node-id'), painted = el.getAttribute('data-painted-node');
+    // A frame that comes or goes in front of the painted content must not replace it.
+    return el.id || (id && el.matches('.node-hit') ? `hit:${id}` : painted ? `painted:${painted}` : undefined);
+  }, onBeforeElUpdated: (from, to) => { keepPicture(from, to); return true; }});
 }
 
 /** Retain SVG fragments in canonical layer/order without reparsing unchanged nodes. */
@@ -17,10 +19,14 @@ export class RetainedSvgScene<T = unknown> {
   private viewport: SvgViewport | null = null;
   private viewportSuspended = 0;
   private viewportBox?: SvgBox;
+  /** `onShown` follows each change of what the document holds, once that is only what the view needs. */
+  constructor(private onShown?: () => void) {}
   materialize(): void { this.viewport?.materialize(); }
   refreshViewport(box?: SvgBox): void {
     if (box) this.viewportBox = box;
-    if (!this.viewportSuspended) this.viewport?.refresh(this.viewportBox);
+    if (this.viewportSuspended || !this.viewport) return;
+    this.viewport.refresh(this.viewportBox);
+    this.onShown?.();
   }
   suspendViewport(): () => void {
     this.materialize(); this.viewportSuspended++;
@@ -88,6 +94,7 @@ export class RetainedSvgScene<T = unknown> {
       part.box = undefined;
     }
     this.viewport?.changed(key);
+    if (this.viewport && !this.viewportSuspended) this.onShown?.();
     return true;
   }
   /**

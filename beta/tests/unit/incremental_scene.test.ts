@@ -27,6 +27,13 @@ it("patches one retained SVG fragment without visiting or replacing siblings", (
   expect(scene.patch("missing","ignored")).toBe(false);
 });
 
+it("tells when what stands in the document changed, and not while everything is mounted to be measured", () => {
+  const shown = vi.fn();
+  const scene = new RetainedSvgScene(shown);
+  scene.refreshViewport({ x: 0, y: 0, width: 10, height: 10 });
+  expect(shown).not.toHaveBeenCalled();
+});
+
 describe("node derivations",()=>{
   it("remeasures the changed label and retains all unrelated values",()=>{
     const cache=new DerivedNodeCache<{w:number}>();

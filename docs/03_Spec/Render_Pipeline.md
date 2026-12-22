@@ -53,6 +53,7 @@ map の状態（Model）
 
 - 1 つの責務を新しい経路へ移すときは、旧い経路を同じ変更で消す。
 - 移行の途中で新しい経路に移っていない部品は、一覧にして残りの作業として記録する。
+- まだ画面を SVG で組む Surface View（Lane・Radial・Axial・System と、Tree の logic-chart）でも、拡張が登録した描画器の描画命令を SVG に写して描く（[Decision_Pool 2026-12-23-002](../06_Operations/Decision_Pool.md#2026-12-23-002)）。写す処理は `beta/src/rendering/paint_svg.ts` で、描画命令からの SVG の書き出し（§2）にも使える。その Surface View が直接描画に移ったら、画面の側の呼び出しを消す。
 - 新しい経路への移行は、scope の出入りの long task（[render-track-pause-note.md](../../.kiro/specs/node-draw-seam/render-track-pause-note.md) で計った、SVG の scene を組む約 170〜250 ms と WebGL へ写す約 135 ms）が、同じデータで消えたことを計測で確かめる。
 
 ## 7. 未決

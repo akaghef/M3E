@@ -3,10 +3,11 @@
  * browser (`getBBox` forces a synchronous layout of the whole scene).
  *
  * Only the element set the viewer itself emits is understood: rect, circle, ellipse,
- * line, path with absolute M/L/H/V/C/Q, text with tspans, foreignObject. Anything else
- * (a transform, a nested group, an unknown element or path command) answers `null`, and
- * the caller measures that fragment the old way. Text extents are an estimate from the
- * injected width function; the other shapes are exact up to curve sampling.
+ * line, path with absolute M/L/H/V/C/Q, text with tspans, and foreignObject or a nested svg,
+ * whose content counts as filling their own box. Anything else (a transform, a nested group,
+ * an unknown element or path command) answers `null`, and the caller measures that fragment
+ * the old way. Text extents are an estimate from the injected width function; the other
+ * shapes are exact up to curve sampling.
  */
 export interface MarkupBox { x: number; y: number; width: number; height: number }
 
@@ -169,13 +170,13 @@ export function markupBounds(markup: string, measure: MeasureTextWidth): MarkupB
   while ((match = tags.exec(markup))) {
     const tag = match[1]!, attrs = match[2]!;
     if (/(?:^|\s)transform=/.test(attrs)) return null;
-    if (tag === "rect" || tag === "foreignObject") {
+    if (tag === "rect" || tag === "foreignObject" || tag === "svg") {
       const x = num(attrs, "x", 0), y = num(attrs, "y", 0), w = num(attrs, "width"), h = num(attrs, "height");
       if (!extent.add(x, y) || !extent.add(x + w, y + h)) return null;
-      if (tag === "foreignObject" && !match[3]) {
-        const close = markup.indexOf("</foreignObject>", tags.lastIndex);
+      if (tag !== "rect" && !match[3]) {
+        const close = markup.indexOf(`</${tag}>`, tags.lastIndex);
         if (close < 0) return null;
-        tags.lastIndex = close + "</foreignObject>".length;
+        tags.lastIndex = close + tag.length + 3;
       }
     } else if (tag === "circle") {
       const cx = num(attrs, "cx", 0), cy = num(attrs, "cy", 0), r = num(attrs, "r");

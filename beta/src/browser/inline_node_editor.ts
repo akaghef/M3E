@@ -2,9 +2,9 @@ import { renderNode, lineHeightForFont, multilineTextStartY } from "../shared/no
 import type { NodeDrawInput } from "../shared/node_draw_port";
 
 /** Never constrain the draft to the old label's height (including IME/newlines). */
-export function autoSizeInlineEditor(input: HTMLTextAreaElement): void {
+export function autoSizeInlineEditor(input: HTMLTextAreaElement, lowest = 44): void {
   input.style.height = "auto";
-  input.style.height = `${Math.max(44, input.scrollHeight)}px`;
+  input.style.height = `${Math.max(lowest, input.scrollHeight)}px`;
 }
 
 export function measureInlineDraft(text: string, fontSize: number, measure: (line: string) => number, maxWidth?: number) {

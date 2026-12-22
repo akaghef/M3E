@@ -30,6 +30,11 @@ describe("markupBounds", () => {
       .toEqual({ x: 1, y: 2, width: 3, height: 4 });
   });
 
+  it("takes the box of a nested svg, whatever it holds", () => {
+    expect(markupBounds('<rect x="0" y="0" width="1" height="1" /><svg x="10" y="20" width="30" height="40" overflow="visible"><g transform="scale(2)"><path d="M 0 0 a 5 5 0 0 1 10 10" /></g></svg>', measure))
+      .toEqual({ x: 0, y: 0, width: 40, height: 60 });
+  });
+
   it("answers null for anything it cannot tell from the text", () => {
     expect(markupBounds('<g><rect x="0" y="0" width="1" height="1"/></g>', measure)).toBeNull();
     expect(markupBounds('<rect transform="translate(5,5)" x="0" y="0" width="1" height="1"/>', measure)).toBeNull();

@@ -1522,6 +1522,13 @@
         cursor: pointer;
       }
 
+      /* What an extension draws in an SVG scene (src/rendering/paint_svg.ts): one of the three parts of a picture shows. */
+      .painted-picture:not([data-state="ready"]) > image,
+      .painted-picture:not([data-state="loading"]) > .picture-pending,
+      .painted-picture:not([data-state="missing"]) > .picture-missing {
+        display: none;
+      }
+
       .node-hit.scatter-node {
         fill: rgba(231, 240, 252, 0.92);
         stroke: #4f8bd8;

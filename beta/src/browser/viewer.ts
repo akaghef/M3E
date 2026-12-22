@@ -110,7 +110,9 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
-import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownLabelBox, ownNodeMeasure, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownDrawing, ownLabelBox, ownNodeMeasure, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
+import { paintSvg } from "../rendering/paint_svg";
+import { SvgPictures } from "../rendering/svg_pictures";
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
@@ -721,7 +723,7 @@ let fitCycleScope = "";
 const FIT_LABELS: Record<FitMode, string> = {
   graph: "graph全体", subtree: "選択ノード＋子孫", "graph-linear": "graph＋linear panel", node: "選択ノード",
 };
-let inlineEditor: { nodeId: string; input: HTMLTextAreaElement; mode: "node-text" | "alias-label" | "target-text"; preview?: InlineNodeEditorPreview } | null = null;
+let inlineEditor: { nodeId: string; input: HTMLTextAreaElement; mode: "node-text" | "alias-label" | "target-text"; preview?: InlineNodeEditorPreview; lowest?: number } | null = null;
 const nodeDrawInputs = new Map<string, NodeDrawInput>();
 const nodeAuxMarkup = new Map<string, string>();
 const scopeLayoutCaches = new ScopeDerivedCache(() => ({
@@ -756,7 +758,8 @@ document.fonts?.addEventListener?.("loadingdone", onFontsLoaded);
 const nodeSvgCache = new DerivedNodeCache<ReturnType<typeof renderNodeSvg>>();
 const edgeSvgCache = new DerivedNodeCache<string>();
 let treeSpanCache = activeLayoutCache.spans;
-const retainedSvgScene = new RetainedSvgScene<MarkupBox>();
+const svgPictures = new SvgPictures(canvas, () => viewState.zoom * (window.devicePixelRatio || 1));
+const retainedSvgScene = new RetainedSvgScene<MarkupBox>(() => svgPictures.refresh());
 const currentSvgViewport = () => cameraViewport(viewState, _boardViewportRect.width, _boardViewportRect.height, cameraMotion?.to);
 const filterScene = new ViewerFilterScene();
 const scriptPaint = new ScriptPaint();
@@ -5759,15 +5762,17 @@ function syncInlineEditorPosition(): void {
       return;
     }
   }
-  const ownLabel = treeLabelBox(node, nodePos);
+  const ownLabel = labelBoxOf(node, nodePos);
   if (ownLabel) {
     const { cameraX, cameraY, zoom } = viewState;
+    inlineEditor.lowest = ownLabel.lineHeight;
     Object.assign(inlineEditor.input.style, {
       left: `${cameraX + (nodePos.x + ownLabel.x) * zoom}px`, top: `${cameraY + (nodePos.y - nodePos.h / 2 + ownLabel.y) * zoom}px`,
       width: `${ownLabel.w}px`, minWidth: "0", minHeight: `${ownLabel.lineHeight}px`,
       fontFamily: TEXT_MEASURE_FONT_FAMILY, fontSize: `${ownLabel.fontSize}px`, lineHeight: `${ownLabel.lineHeight}px`, fontWeight: "450",
       transform: `scale(${zoom})`, transformOrigin: "top left", textAlign: "center",
     });
+    if (!isWebGLRendererActive()) setEditedSvgLabelVisibility(nodeId, false);
     return;
   }
   const isRootLabel = nodeId === map.state.rootId;
@@ -5812,7 +5817,7 @@ function setEditedSvgNodeVisibility(nodeId: string, visible: boolean): void {
 
 function setEditedSvgLabelVisibility(nodeId: string, visible: boolean): void {
   canvas
-    .querySelectorAll<SVGTextElement>(`text.label-root[data-node-id="${CSS.escape(nodeId)}"], text.label-node[data-node-id="${CSS.escape(nodeId)}"], [data-agent-node-id="${CSS.escape(nodeId)}"] [data-field="title"]`)
+    .querySelectorAll<SVGElement>(`text.label-root[data-node-id="${CSS.escape(nodeId)}"], text.label-node[data-node-id="${CSS.escape(nodeId)}"], [data-agent-node-id="${CSS.escape(nodeId)}"] [data-field="title"], [data-painted-node="${CSS.escape(nodeId)}"] .editor-body`)
     .forEach((label) => {
       label.style.visibility = visible ? "" : "hidden";
     });
@@ -5879,10 +5884,9 @@ function setEditedEdgeLabelVisibility(nodeId: string, visible: boolean): void {
 
 let nodeResizeHandle: HTMLButtonElement | null = null;
 let nodeResize: { id: string; pointerId: number; x: number; width: number; changed: boolean } | null = null;
-/** Where the label of this node stands, when its painter puts it in a box of its own on Tree. */
-function treeLabelBox(node: TreeNode, place: { fontSize?: number }): LabelBox | null {
-  return viewState.surfaceViewMode === "tree"
-    ? ownLabelBox(directMeasureInput(node, place.fontSize ?? VIEWER_TUNING.typography.nodeFont, "tree")) : null;
+/** Where the label of this node stands, when its painter puts it in a box of its own. */
+function labelBoxOf(node: TreeNode, place: { fontSize?: number }): LabelBox | null {
+  return ownLabelBox(directMeasureInput(node, place.fontSize ?? VIEWER_TUNING.typography.nodeFont, currentSurfaceIsScatterMode() ? "scatter" : "tree"));
 }
 
 function syncNodeResizeHandle(): void {
@@ -5949,7 +5953,7 @@ function syncNodeResizeHandle(): void {
   const p = input ? (input.content.kind === "agent" ? renderNodeSvg(input).bounds : nodeSelectionFrameRect(input)) : directFrame;
   nodeResizeHandle.dataset.nodeId = id;
   nodeResizeHandle.hidden = !node || !p || !selected.selected || !selected.primarySelected || isLatexNode(node) || currentSurfaceIsScatterMode() || currentSurfaceIsFlowMode() || isReadOnlyLink() || Boolean(inlineEditor) || annotationTool !== "select"
-    || Boolean(place && treeLabelBox(node, place));
+    || Boolean(place && labelBoxOf(node, place));
   const rect = p && {
     right: viewState.cameraX + (p.x + p.w) * viewState.zoom,
     bottom: viewState.cameraY + (p.y + p.h) * viewState.zoom,
@@ -8204,9 +8208,10 @@ function buildLayout(state: AppState): LayoutResult {
       const nodeStyles = effectiveNodeStyleAttrs(node);
       const label = diagramLabel(node, nodeStyles);
       const previewLayout = buildFlowPreviewLayout(node);
-      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node), previewLayout?.totalWidth, previewLayout?.totalHeight]);
+      const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node), previewLayout?.totalWidth, previewLayout?.totalHeight,
+        node.extensions?.length ? [node.extensions, node.attributes] : null]);
       boxSizes[nodeId] = layoutMetricCache.get(nodeId, metricKey, () => {
-        const cardSize = nodeCardSize(node);
+        const cardSize = ownNodeMeasure(directMeasureInput(node, VIEWER_TUNING.typography.nodeFont, "tree")) ?? nodeCardSize(node);
         if (cardSize) return cardSize;
         const baseMetric = isLatexNode(node) ? measureLatex(node.text) : measureNodeLabel(label, VIEWER_TUNING.typography.nodeFont);
         return previewLayout ? {
@@ -8429,6 +8434,18 @@ function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | 
     isRoot: false,
     zoom: viewState.zoom,
   });
+}
+
+/** Read once for each drawing of the scene: a colour theme that changes draws the scene again. */
+let svgSceneTheme: DirectTheme | null = null;
+/** What an extension of this node draws, for a scene that is still SVG. */
+function paintedContent(node: TreeNode, place: NodePosition, view: { selected: boolean; primarySelected: boolean }): NodeDrawInput["content"] | null {
+  if (!node.extensions?.length) return null;
+  const commands = ownDrawing({
+    ...directMeasureInput(node, place.fontSize ?? VIEWER_TUNING.typography.nodeFont, "tree"),
+    width: place.w, height: place.h, selected: view.selected, primary: view.primarySelected, theme: svgSceneTheme ??= directTheme(),
+  });
+  return commands && { kind: "paint", svg: paintSvg(commands) };
 }
 
 function directAuthoredAgent(node: TreeNode): AgentPaintPayload | null {
@@ -8820,9 +8837,8 @@ function renderScene(incremental: boolean): void {
   normalizeSelectionState();
 
   const state = orreryNetwork.readView(map.state);
-  if (viewState.surfaceViewMode === "tree" || currentSurfaceIsScatterMode()) {
-    installLabelMeasurer();
-  }
+  installLabelMeasurer();
+  svgSceneTheme = null;
   if (!viewState.currentScopeRootId || !state.nodes[viewState.currentScopeRootId]) {
     viewState.currentScopeRootId = state.rootId;
   }
@@ -9230,7 +9246,8 @@ function renderScene(incremental: boolean): void {
     const agent = readAgentNode(node);
     const attrs = node.attributes || {};
     const componentKind = parseNodeComponent(node)?.kind;
-    const content: NodeDrawInput["content"] = componentKind === "money" ? moneyCardContent(attrs, evaluateDerived(state, sigmaContextFor(state), node.id)) : componentKind === "meeting-card" ? {
+    const selection = nodeSelectionView(node.id);
+    const content: NodeDrawInput["content"] = paintedContent(node, p, selection) ?? (componentKind === "money" ? moneyCardContent(attrs, evaluateDerived(state, sigmaContextFor(state), node.id)) : componentKind === "meeting-card" ? {
       kind: "meeting-card", category: attrs["m3e:meeting-kind"] || "", status: attrs["m3e:meeting-status"] || "",
       area: attrs["m3e:meeting-area"] || "", priority: attrs["m3e:meeting-priority"] || "",
       summary: attrs["m3e:meeting-summary"] || node.details || "",
@@ -9249,7 +9266,7 @@ function renderScene(incremental: boolean): void {
           labelLines: p.labelLines || splitLabelLines(treatAsRoot ? (uiLabel(node) || "(empty)") : label),
           fontSize,
           textAnchor: treatAsRoot || structuredMode === "radial" ? "middle" as const : "start" as const,
-        };
+        });
     return {
       node: {
         id: node.id,
@@ -9272,7 +9289,7 @@ function renderScene(incremental: boolean): void {
       position: p,
       style: nodeDrawStyleFromAttrs(nodeStyles),
       view: {
-        ...nodeSelectionView(node.id),
+        ...selection,
         linkSource: viewState.linkSourceNodeId === node.id,
         cutPending: viewState.clipboardState?.type === "cut" && viewState.clipboardState.sourceIds.has(node.id),
         reparentSource: viewState.reparentSourceIds.has(node.id),
@@ -9401,7 +9418,7 @@ function renderScene(incremental: boolean): void {
     let nodeMarkup = output.svg;
     extent(nodeId, output.bounds);
 
-    if (!scatterSurface && !nodeComponent && isFolderNode(node)) {
+    if (!scatterSurface && !nodeComponent && isFolderNode(node) && drawInput.content.kind !== "paint") {
       nodeMarkup += renderFolderPreview(node, nodeStyles, p);
     }
 
@@ -10398,11 +10415,13 @@ function refreshSvgNodeInteraction(id: string): void {
   // Lane names and the root heading are frame text, not node cards.
   canvas.querySelector(`[data-lane-header][data-node-id="${CSS.escape(id)}"]`)?.classList.toggle("selected", viewState.selectedNodeIds.has(id));
   if (!previous) return;
+  const selection = nodeSelectionView(id);
+  const node = map?.state.nodes[id];
   const input: NodeDrawInput = { ...previous, view: { ...previous.view,
-    ...nodeSelectionView(id),
+    ...selection,
     dragSource: viewState.dragState?.sourceNodeId === id,
     dropTarget: id === dropReceiverId(),
-  } };
+  }, content: previous.content.kind === "paint" && node && paintedContent(node, previous.position, selection) || previous.content };
   retainedSvgScene.patch(`node:${id}`, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
   const fragment = retainedSvgScene.element(`node:${id}`);
   if (fragment && (scriptPaint.active || viewerFilter.getSnapshot().result.active)) {
@@ -13666,7 +13685,7 @@ function startInlineEdit(nodeId: string, options?: { selectAll?: boolean; nudgeI
   input.dataset.nodeId = nodeId;
   syncViewerKeyboardMode();
   const source = nodeDrawInputs.get(nodeId);
-  if (source) {
+  if (source && source.content.kind !== "paint") {
     let label = canvas.querySelector<SVGTextElement>(`text.label-root[data-node-id="${CSS.escape(nodeId)}"],text.label-node[data-node-id="${CSS.escape(nodeId)}"]`);
     let probe: SVGTextElement | undefined;
     if (!label) {
@@ -13687,7 +13706,7 @@ function startInlineEdit(nodeId: string, options?: { selectAll?: boolean; nudgeI
     preview.refresh();
   }
   syncInlineEditorPosition();
-  if (!inlineEditor.preview) autoSizeInlineEditor(input);
+  if (!inlineEditor.preview) autoSizeInlineEditor(input, inlineEditor.lowest);
   if (options?.nudgeIntoView !== false) {
     nudgeNodeIntoView(nodeId);
   }
@@ -13744,7 +13763,7 @@ function startInlineEdit(nodeId: string, options?: { selectAll?: boolean; nudgeI
     if (inlineEditor?.input !== input) return;
     // Draft-local only: do not call render, layout, touchDocument or autosave.
     if (inlineEditor.preview) inlineEditor.preview.refresh();
-    else autoSizeInlineEditor(input);
+    else autoSizeInlineEditor(input, inlineEditor.lowest);
   });
   syncWebGLInteraction();
 }

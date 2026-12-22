@@ -642,7 +642,7 @@ function buildTimelineLayout(
   ctx: MeasuredTreeContext,
   bifurcated: boolean,
 ): LayoutResult {
-  const { displayRootId, metrics, depthOf, config } = ctx;
+  const { displayRootId, metrics, depthOf, config, axis } = ctx;
   const rootMetric = metrics[displayRootId] || { w: 280, h: LAYOUT.rootHeight };
   const rootX = LAYOUT.leftPad;
   const axisY = LAYOUT.topPad + 300;
@@ -653,22 +653,32 @@ function buildTimelineLayout(
   const rootChildren = graph.childrenOf(displayRootId);
   const stepX = Math.max(config.space === "tight" ? 190 : 260, config.columnGap + 120);
 
+  /**
+   * The first child stands 92 from its parent and each next one 72 further. A box that needs more room gets
+   * it, and a child starts only where the whole branch before it ends. Returns the end of this branch,
+   * as its distance from the axis.
+   */
   function placeDescendants(
     nodeId: string,
     baseX: number,
     baseY: number,
     sign: -1 | 1,
     depthDirection: -1 | 1,
-  ): void {
-    graph.childrenOf(nodeId).forEach((childId, index) => {
+  ): number {
+    const base = (baseY - axisY) * sign;
+    let end = base + axis.breadthExtent(metrics[nodeId]!) / 2;
+    let row = base + 20;
+    graph.childrenOf(nodeId).forEach((childId) => {
       const metric = metrics[childId];
       if (!metric) return;
       const x = depthDirection > 0 ? baseX + 54 : baseX - 54 - metric.w;
-      const y = baseY + sign * (92 + index * 72);
+      row = Math.max(row + 72, end + 8 + axis.breadthExtent(metric) / 2);
+      const y = axisY + sign * row;
       pos[childId] = { x, y, depth: depthOf[childId] ?? 1, w: metric.w, h: metric.h, fontSize: metric.fontSize, labelLines: metric.labelLines };
       order.push(childId);
-      placeDescendants(childId, x, y, sign, depthDirection);
+      end = placeDescendants(childId, x, y, sign, depthDirection);
     });
+    return end;
   }
 
   rootChildren.forEach((childId, index) => {

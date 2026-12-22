@@ -92,6 +92,8 @@ base は repository root。
 | `beta/src/node/in_parallel.ts` | 同時に進める数を決めて、順に処理する（blob の送信、MCP の upload） |
 | `beta/src/node/mcp_image_files.ts` | MCP の接続が、ファイルを調べて upload し、パスをハッシュに置き換える |
 | `beta/src/rendering/image_node_paint.ts` | 画像 node の measure と draw |
+| `beta/src/rendering/paint_svg.ts` | 描画命令の列を SVG の文字列に写す |
+| `beta/src/rendering/svg_pictures.ts` | SVG の画面に載っている node の画像を求めて入れる |
 | `beta/src/browser/image_input.ts` | ドロップ・貼り付け・upload |
 
 ### 変えるファイル
@@ -114,7 +116,8 @@ base は repository root。
 | `beta/src/shared/mm_exporter.ts` | 数値の attribute |
 | `beta/src/shared/clipboard_subtree.ts` | 貼り付けで写す値の一覧（拡張、文字列でない attribute、確度、有効期間、parent edge の値） |
 | `beta/src/rendering/image_bitmaps.ts`・`webgl_scene_tiles.ts`・`canvas_scene_tiles.ts`・`paint_slots.ts` | 読み込みの状態、`fit`、`thumb` と元の画像の選択、読み込み中と画像なしの表示、画像の key からタイルを引く索引 |
-| `beta/src/rendering/node_draw_registry.ts`・`builtin_node_draw.ts`・`browser/direct_surface.ts` | Tree だけで自分の寸法を使う描画器、名前の位置（`labelBox`）、共通の円と枠の再利用、`image` の試作の削除 |
+| `beta/src/rendering/node_draw_registry.ts`・`builtin_node_draw.ts`・`browser/direct_surface.ts` | 箱で並ぶ所では自分の寸法を使う描画器、名前の位置（`labelBox`）、共通の円と枠の再利用、`image` の試作の削除 |
+| `beta/src/shared/node_draw_port.ts`・`node_draw_svg.ts`・`browser/markup_bounds.ts`・`browser/incremental_scene.ts` | SVG の画面で、描画命令から写した中身を node の箱に置くこと、その外形、描き直しのときに画像を付け替えないこと |
 | `beta/src/browser/viewer.ts` | 部品の接続だけ。中身は `image_input.ts` に置く |
 | `docs/protocols/mcp-map-operations.md` | 画像の引数 |
 
@@ -260,8 +263,10 @@ sequenceDiagram
 
 ### 9. measure と draw（描画の作業枝の上）
 
-- `registerNodePainter({ key: IMAGE_EXTENSION, layout: "own-on-tree", … })`。拡張の描画器は nodeType の描画器より先に選ばれる。`"own-on-tree"` は、Tree だけで自分の寸法を使うという、この仕様で足す値である。
+- `registerNodePainter({ key: IMAGE_EXTENSION, layout: "own-in-box", … })`。拡張の描画器は nodeType の描画器より先に選ばれる。`"own-in-box"` は、node が箱で並ぶ所では自分の寸法を使い、Disperse の円の見た目では共通の円に入るという、この仕様で足す値である。
 - 枠は幅 240・高さ 180 を上限に縦横比を保って縮め、元より大きくはしない。小さい画像の枠は 40×30 を下限にし、画像は枠の中に縦横比を保って置く。名前は枠の下に 26 px で置き（Tree のほかの node は 44 px。カードの全体が見える倍率で名前も読める大きさ）、枠の幅と 9 文字分の幅の大きいほうで折り返し、4 行を超えたら省略記号で切る。空の名前は、行も余白も取らない。
+- 上の寸法は、文字が 26 px 以上の Surface View（Tree・Lane・System と、間隔が loose の Axial・Radial・logic-chart）のものである。文字がそれより小さいときは、枠・余白・名前・「画像なし」を同じ比で縮める（文字が 13 px なら半分の、幅 120・高さ 90 が上限）。周りの node と釣り合い、全体が収まる倍率でも画像と名前が読める。
+- カードは、どの配色でも白い地に濃い字で描く。CAD の画像は白い地が多く、暗い地に置くと枠だけが浮くためである。指定された色と、選択の枠の色は、ほかの node と同じに扱う。
 - カードの上下に 6 px の余白を寸法に含める。Tree は兄弟の間を 1 px しか空けず、枠線を持つ node どうしが付いて見えるためである。
 - 名前の編集欄は、描画器の `labelBox` が返す位置、つまり名前の上に重ねる。編集の間も、カードと画像は描いたままにする。名前の幅はカードが決めるので、label の幅を変えるつまみは出さない。
 - `image` の描画命令に三つを足す。draw は、倍率も読み込みの状態も知らないままでよい。
@@ -270,7 +275,13 @@ sequenceDiagram
   - `pending` / `missing`: bitmap が無い間に、代わりに描く命令。座標は親の命令と同じ node の中の座標で、描くときに親の行列を使う。
 - `thumb` と元の画像は、タイルを描くときに選ぶ。`imageKey` の bitmap の画素が、そのタイルの倍率で写る大きさに足りなければ `fullKey` を使い、届くまでは `imageKey` の bitmap を描いておく。倍率が変わるとタイルは新しい倍率で描かれるので、node を描き直す処理は要らない。`thumb` が取れず、元の画像が有れば、元の画像を使う。
 - 色と枠の表示指定（`m3e:bg`・`m3e:border`・`m3e:border-style`・`m3e:color`）は、プレーンの node と同じに効く。
-- 自分の寸法を使うのは Tree だけである。Disperse の円の見た目では、ほかの node と同じ円と名前の置き方を使い、円の中に画像を `cover` で描く。SVG の場面を描く面（Lane、Radial、Axial、System）では、プレーンの node として測り、描く。
+- Disperse の円の見た目では、ほかの node と同じ円と名前の置き方を使い、円の中に画像を `cover` で描く。
+- まだ画面を SVG で組む Surface View（Lane、Radial、Axial、System、logic-chart）でも、同じ measure と draw を使う。次のとおり、拡張が登録した描画器に共通の仕組みとし、画像 node だけの分岐は作らない。
+  - `rendering/paint_svg.ts` の `paintSvg` が、描画命令の列を SVG の文字列に写す。純粋な関数で、DOM も読み込みの状態も見ない。画像は、読み込み中・無い・有るの三つを並べた一組として出す。
+  - `NodeDrawContent` に `kind: "paint"` を足す。viewer は、拡張の描画器が返した描画命令を `paintSvg` に通して渡し、`node_draw_svg.ts` が、当たり判定の矩形・状態の枠・印といっしょに置く。選択・つかみ・落とす先・切り取りの状態は、ほかの node と同じ class（`node-visual-box` と状態の名前）の枠で、カードの外側に示す。
+  - `rendering/svg_pictures.ts` が、画面に載っている組に画像を入れる。どちらの画像を使うか、いつ求めるか、無いときと届かないときの扱いは、タイルと同じ関数（`image_bitmaps.ts` の `pictureAt`）で決める。画面の外の node は SVG から外してある（`svg_viewport.ts`）ので、その画像は求めない。一度出した画像は、代わりが届くまで出したままにし、node を描き直しても付け替えない。
+  - 名前の編集欄は、Tree と同じく `labelBox` の位置に重ね、編集中は名前だけを隠す。
+- Lane の見出し（レーンの名前と root の見出し）と System の枠の見出しは、node の箱ではなく枠の文字なので、名前だけを出す。System の中の scope の縮図も、node の名前だけを出す。
 - nodeType `image` だけを持ち拡張を持たない node は、プレーンの node として描く。`m3e:image` と `link` を読む試作は外す。
 
 ### 10. 画像の読み込み（browser）
@@ -316,7 +327,7 @@ sequenceDiagram
 | 2.1、2.2 | 9 節 | measure が bitmap 無しで同じ寸法を返す試験、draw の描画命令の試験 |
 | 2.3、2.4 | 9・10 節 | 遅い応答・404・503 での表示、届く前後で寸法が変わらないこと |
 | 2.5 | 9 節 `fullKey`、10 節 | 足りる倍率では元の画像を求めないこと、足りない倍率で求め、届くまで `thumb` を描くこと |
-| 2.6、2.7 | 9 節 | Tree・Disperse の円と箱・DAG View の画面 |
+| 2.6、2.7 | 9 節 | Surface View ごとの画面（画像の色を画素で読む）。DAG View の画面 |
 | 2.8 | 8・11 節 | 画面と通知の文字列の検査 |
 | 3.1、3.2、3.3 | 8 節 `import_structure` | 受入例の map |
 | 3.4 | 共通の側（構成の読み方） | 件数 0・1・2 の表示 |
@@ -336,7 +347,7 @@ sequenceDiagram
 | 7.2、7.3 | 8 節 | ファイルのパスから、1 件の Command で作れること |
 | 7.4 | 8・11 節 | 1 回の undo で戻ること |
 | 7.5 | 11 節 | 写して貼り付けた画像 node の欄が元と同じこと。別の画面への貼り付けも |
-| 8.1〜8.7 | 全体 | 次節 |
+| 8.1〜8.8 | 全体 | 次節 |
 
 ## 試験
 

@@ -3,10 +3,10 @@ import { isBlobUrl } from "../shared/blob_ref";
 /**
  * Decoded pictures, beside the paint commands that name them by key.
  *
- * The image blob of a node is asked for only while a tile that shows it is painted, so a picture
- * off the screen costs no request. Its answer tells a picture that is gone from one that cannot be
- * reached now, and the decoded blobs share one limit. Every other key (icon, avatar, sprite) is
- * requested when a scene is built and stays.
+ * The image blob of a node is asked for only while it is on the screen, in a tile that is painted or in
+ * the SVG scene, so a picture off the screen costs no request. Its answer tells a picture that is gone
+ * from one that cannot be reached now, and the decoded blobs share one limit. Every other key (icon,
+ * avatar, sprite) is requested when a scene is built and stays.
  */
 const BLOB_BYTES_LIMIT = 256 * 1024 * 1024;
 /** Longest side that is kept. A larger picture is scaled down. */
@@ -54,6 +54,38 @@ export function requestImage(imageKey: string): void {
   pictures.set(imageKey, picture);
   if (blob) void loadBlob(imageKey, picture);
   else loadElement(imageKey, picture);
+}
+
+/** What shows a picture: its key, the original's when that is a thumbnail, and the rectangle it stands in. */
+export interface PictureSource {
+  imageKey: string;
+  fullKey?: string;
+  fit?: "contain" | "cover";
+  imageW: number;
+  imageH: number;
+}
+
+/** Units of the rectangle that one pixel of the picture covers. */
+export function pixelSize(source: PictureSource, picture: Picture): number {
+  return (source.fit === "cover" ? Math.max : Math.min)(source.imageW / picture.width, source.imageH / picture.height);
+}
+
+function askedPicture(imageKey: string): Picture | undefined {
+  requestImage(imageKey);
+  return pictureForTile(imageKey);
+}
+
+/**
+ * The picture to show now, at so many device pixels for each unit of its rectangle: the thumbnail while its
+ * pixels are enough, else the original. This asks for what it needs, so it is called only for what is on
+ * the screen.
+ */
+export function pictureAt(source: PictureSource, scale: number): { key: string; picture?: Picture } {
+  const first = { key: source.imageKey, picture: askedPicture(source.imageKey) };
+  const state = first.picture?.state;
+  if (!source.fullKey || (state === "ready" && pixelSize(source, first.picture!) * scale <= 1.01)) return first;
+  const full = { key: source.fullKey, picture: state === "loading" ? pictureForTile(source.fullKey) : askedPicture(source.fullKey) };
+  return full.picture?.state === "ready" || state === "missing" ? full : first;
 }
 
 /** The picture for the tile that is being painted. Undefined when nothing was requested for this key. */

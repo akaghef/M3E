@@ -66,7 +66,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 4. blob が取れないとき（remote にも無い、形式が壊れている）は、画像が無いことを示す表示と名前を描く。node と欄の値は消さない。
 5. 縮小して画像が小さく写る倍率では `thumb` を使い、拡大したら元の画像を使う。どちらも同じ枠に描く。`thumb` が無ければ元の画像を使う。
 6. 選択の枠、近傍の強調、畳んだ子の数、alias・lock の印は共通の側が描き、画像 node は触れない（Database_Spec 10.6）。
-7. 同じ measure と draw を、Tree、Disperse（円と箱）、DAG View で使う。円の見た目では、円の中に画像を描く。
+7. 画像 node の画像は、どの Surface View でも描く。同じ measure と draw を、Tree（logic-chart を含む）、Axial、Radial、Disperse（円と箱、DAG View を含む）、System、Lane で使う。Surface View が決めるのは node と edge の配置だけで、画像が出るかどうかは変わらない（[Decision_Pool 2026-12-23-002](../../../docs/06_Operations/Decision_Pool.md#2026-12-23-002)）。カードの大きさは、その Surface View の文字の大きさに合わせる。Disperse の円の見た目では、円の中に画像を描く。
 8. 画面に blob のハッシュと node の ID を出さない。
 
 ### 3. 構成の持ち方
@@ -120,7 +120,8 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 4. 二つの端末と remote で、片方で作った画像 node が、もう片方で pull したあとに画像つきで描かれること。blob が remote に届く前に、その blob を参照する Command が確定しないこと。
 5. 1 件の画像 node を push したときに運ぶ byte 数と問い合わせの数が、workspace の blob の総数を変えても変わらないことを試験で確かめる。
 6. 受入には CAD の実際の画像を使う。Swingby の CAD の画像はリポジトリに入れない。自動テストは生成した画像を使う。
-7. 仮想候補の 2 件は、表し方が決まるまでふつうの画像 node として作る。図面は、Assembly とつなぐ relationType が決まるまで受入例から外す。
+7. どの Surface View に切り替えても、画像 node の画像と名前が見えることを、自動の試験と通常の Beta で確かめる。読み込み中と、画像が無いときの表示も同じとする。
+8. 仮想候補の 2 件は、表し方が決まるまでふつうの画像 node として作る。図面は、Assembly とつなぐ relationType が決まるまで受入例から外す。
 
 ## 対象外
 

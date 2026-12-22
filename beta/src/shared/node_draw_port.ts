@@ -68,6 +68,8 @@ export type NodeDrawContent =
   | { kind: "meeting-card"; category: string; status: string; area: string; priority: string; summary: string; footer: string }
   | MoneyCardContent
   | { kind: "agent"; agent: AgentCardRenderInput }
+  /** What an extension draws in its own box, as SVG with the origin at the top left of that box. */
+  | { kind: "paint"; svg: string }
   | { kind: "plainLabel"; labelLines: string[]; fontSize?: number; textAnchor?: "start" | "middle" }
   | { kind: "latexHtml"; html: string; displayMode: boolean };
 

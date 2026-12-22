@@ -38,6 +38,7 @@
   - [x] 6.1 `image_bitmaps.ts` に状態・再試行・上限を、`webgl_scene_tiles.ts` の `image` に `fit`・`fullKey`・`pending`・`missing` を足す。
   - [x] 6.2 `rendering/image_node_paint.ts` に measure と draw を作る。`image` の試作を外す。
   - [x] 6.3 タイルを描くときに画像を求め、`thumb` で足りない倍率では元の画像を使う。
+  - [ ] 6.4 画像を全部の Surface View で描く（[Decision_Pool 2026-12-23-002](../../../docs/06_Operations/Decision_Pool.md#2026-12-23-002)、設計 9）。`paint_svg.ts` と `svg_pictures.ts` を作り、画面を SVG で組む Surface View でも、拡張が登録した描画器の measure と draw を使う。
 - [x] 7. ドロップ・貼り付け・差し替え（要件 1.5・7.1・7.4、設計 11）_Depends: 6_
   - [x] 7.1 `browser/image_input.ts` を作り、`viewer.ts` に接続する。
   - [x] 7.2 画面の試験（遅い応答、404、倍率の境、ドロップ・貼り付け・差し替え・undo）。
@@ -45,6 +46,6 @@
 ## 構成の読み方（土台: 描画と DAG View が入った `dev-beta`）
 
 - [ ] 8. where-used の件数の印と、DAG View の箱で自分の draw を使うこと（要件 2.6・2.7・3.4・4.1〜4.4）_Depends: 6、`codex/dag-view-impl` の統合_
-- [ ] 9. 受入（要件 3.1〜3.3・3.5・8.1〜8.3・8.6・8.7）_Depends: 5、7、8_
+- [ ] 9. 受入（要件 3.1〜3.3・3.5・8.1〜8.3・8.6〜8.8）_Depends: 5、7、8_
   - [ ] 9.1 通常の Beta で、AI agent が受入例の map を作り、DAG View で確かめる。CAD の画像の置き場所を akaghef から受け取る。
   - [ ] 9.2 人の操作を確かめる。

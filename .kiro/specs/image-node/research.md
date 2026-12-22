@@ -57,6 +57,10 @@ Node 26.0.0 で `sharp` の読み込みと、PNG・JPEG・WebP の入力を確�
 - bug[fixed 2026-12-22]: 描画の作業枝では、編集が選択を変えたとき（取り消し、画像の投入、貼り付け）、WebGL の選択枠が前の node に残った。場面を出し直すとき（`publishActiveWebGLScene`）に、選択の状態も渡すようにした。
 - bug[fixed 2026-12-22]: 描画の作業枝は `npm run lint:deps` で 1 件落ちた（`src/rendering/tabular_paint.ts` が `src/browser/table_view.ts` を読む）。表の model は DOM に触れない純粋な関数なので、`src/shared/table_view_model.ts` に分けた。
 - bug: surface を持たない map を `surface=scatter` で開くと、Disperse で落ち着いた位置が Tree の surface に保存される。最初の編集で Disperse の surface ができると、保存した位置が使われず、取り消しで node が動く。
+- bug[fixed 2026-12-23]: Axial は、軸から離れる向きの行を、node の高さも兄弟の子孫も見ずに決めていた。孫のある map では、文字だけの node でも同じ場所に重なった。枝ごとに場所を取るようにした（`buildTimelineLayout`）。
+- bug: 画面を SVG で組む Surface View（Lane・Radial・Axial・System・logic-chart）では、node のダブルクリックで編集が始まらない。押している間の pointer capture のため、`dblclick` の target が node ではなく `#canvas` になる。Enter と F2 では始まる。その Surface View が直接描画に移れば、描画の当たり判定で node が決まる。
+- bug: Lane の見出しの node の数は、見出しの文字数に 18 px を掛けた位置に置かれ、日本語の見出しに重なる（`src/browser/lane_scene.ts`）。
+- bug: Lane の文字の node は、暗い配色で白い地に白い字になる（`laneNodeInput` の地の色が `#ffffff` に固定されている）。
 
 ## ほかの作業との関係
 

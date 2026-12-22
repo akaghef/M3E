@@ -26,6 +26,7 @@ export function renderNode(input: NodeDrawInput): NodeDrawOutput {
   if (input.content.kind === "agent") return renderAgentNode(input, input.content.agent);
   const svg = input.content.kind === "meeting-card" ? renderMeetingCard(input, input.content)
     : input.content.kind === "money" ? renderMoneyCard(input, input.content)
+    : input.content.kind === "paint" ? renderPaintedNode(input, input.content.svg)
     : input.surface.view === "Disperse" ? renderScatterNode(input) : renderStructuredNode(input);
   return {
     svg,
@@ -62,6 +63,24 @@ function renderMoneyCard(input: NodeDrawInput, card: Extract<NodeDrawInput["cont
   const footer = card.footer ? `<small class="money-footer">${escapeXml(card.footer)}</small>` : "";
   return `<foreignObject data-component-kind="money" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="money-card" data-money-kind="${escapeAttr(card.moneyKind)}" data-flow="${escapeAttr(card.flow)}"><div class="money-row">${pill(card.moneyKind, "money-kind")}${pill(card.status, "money-status")}<strong data-field="title">${escapeXml(input.node.label)}</strong><small class="money-wallet">${escapeXml(card.wallet)}</small></div><div class="money-row"><span class="money-amount" data-field="amount">${escapeXml(value)}</span>${stated}${footer}</div></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="8" />`
     + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
+}
+
+/** The hit area and the frame that shows a state lie under the content: they stand out around the box and never cover it. */
+function renderPaintedNode(input: NodeDrawInput, painted: string): string {
+  const { x, y, w, h } = input.position;
+  const id = escapeAttr(input.node.id);
+  const frame = nodeSelectionFrameRect(input);
+  const box = `data-node-id="${id}" x="${fmt(frame.x)}" y="${fmt(frame.y)}" width="${fmt(frame.w)}" height="${fmt(frame.h)}" rx="12"`;
+  // The content already shows the colours, the status and the certainty of the node.
+  const shared: NodeDrawInput = { ...input, style: {} };
+  const states = nodeStateClasses(shared, ["node-visual-box"]);
+  return [
+    `<rect class="${nodeStateClasses(shared, ["node-hit"]).join(" ")}" ${box} />`,
+    states.length > 1 ? `<rect class="${states.join(" ")}" ${box} pointer-events="none" />` : "",
+    `<svg data-painted-node="${id}" x="${fmt(x)}" y="${fmt(y - h / 2)}" width="${fmt(w)}" height="${fmt(h)}" overflow="visible" pointer-events="none">${painted}</svg>`,
+    renderBadges(shared),
+    input.view.collapsedCount ? renderCollapsedBadge(input, input.node.isRoot && !input.surface.rootless) : "",
+  ].join("");
 }
 
 function renderStructuredNode(input: NodeDrawInput): string {
@@ -161,6 +180,11 @@ function renderScatterNode(input: NodeDrawInput): string {
 export function nodeSelectionFrameRect(input: NodeDrawInput): { x: number; y: number; w: number; h: number } {
   const p = input.position;
   const root = input.node.isRoot && !input.surface.rootless;
+  // The viewer also asks for a node that has no content here, one that is painted directly.
+  if (input.content?.kind === "paint") {
+    const pad = root ? 0 : 8;
+    return { x: p.x - pad, y: p.y - p.h / 2, w: p.w + pad * 2, h: p.h };
+  }
   const padX = !root && input.surface.structuredMode === "Tree" ? 14 : 0;
   const h = root ? p.h : Math.max(NODE_HIT_HEIGHT, p.h) - (input.surface.structuredMode === "Tree" ? 12 : 0);
   return { x: p.x - padX, y: p.y - h / 2, w: p.w + padX * 2, h };

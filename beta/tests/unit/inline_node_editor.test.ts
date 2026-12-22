@@ -36,6 +36,11 @@ describe("node label editing contract (SVG and WebGL)", () => {
     autoSizeInlineEditor(input);
     expect(input.style.height).toBe("53px");
   });
+  it("is no higher than a label with small letters", () => {
+    const input = {style:{},scrollHeight:16} as HTMLTextAreaElement;
+    autoSizeInlineEditor(input, 16);
+    expect(input.style.height).toBe("16px");
+  });
   it("measures just the current draft, with the renderer's line spacing", () => {
     expect(measureInlineDraft("日本語\n長い行です",44,(line)=>line.length*44)).toMatchObject({width:240,height:110,lineHeight:55});
     expect(measureInlineDraft("",44,()=>0)).toMatchObject({width:100,height:55});

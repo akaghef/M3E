@@ -120,6 +120,26 @@ describe("LayoutPort contract", () => {
     expect(rootChildren.some((id) => vertical.pos[id]!.y > verticalRoot.y)).toBe(true);
   });
 
+  test.each(["right", "left/right", "down", "up"] as const)("Axial gives each branch its own room, %s", (direction) => {
+    const children: Record<string, string[]> = { root: ["a", "b", "c"], a: ["a1", "a2", "a3"], a1: ["a11", "a12"], a2: ["a21", "a22"], b: ["b1", "b2"], b1: ["b11"] };
+    const childrenOf = (id: string) => children[id] ?? [];
+    const place = (sizeOf: (id: string) => { w: number; h: number }) => layout(
+      { rootId: "root", nodes: {}, childrenOf } as unknown as Parameters<typeof layout>[0],
+      Object.fromEntries(["root", ...Object.values(children).flat()].map((id) => [id, sizeOf(id)])),
+      "Axial", { displayRootId: "root", structuredMode: "timeline", direction },
+    );
+    expect(measured(place(() => ({ w: 60, h: 38 }))).overlapPairs).toBe(0);
+    // A picture is higher and wider than a row.
+    expect(measured(place((id) => id.length === 2 ? { w: 130, h: 125 } : { w: 60, h: 38 })).overlapPairs).toBe(0);
+  });
+
+  test("Axial keeps the fixed rows of leaves that fit in them", () => {
+    const childrenOf = (id: string) => ({ root: ["a"], a: ["a1", "a2", "a3"] } as Record<string, string[]>)[id] ?? [];
+    const sizes = Object.fromEntries(["root", "a", "a1", "a2", "a3"].map((id) => [id, { w: 80, h: 38 }]));
+    const { pos } = layout({ rootId: "root", nodes: {}, childrenOf } as unknown as Parameters<typeof layout>[0], sizes, "Axial", { displayRootId: "root", structuredMode: "timeline" });
+    expect(["a1", "a2", "a3"].map((id) => Math.abs(pos[id]!.y - pos.a!.y))).toEqual([92, 164, 236]);
+  });
+
   test("uses space defaults in Tree when spacing is omitted", () => {
     const tight = treeLayout({ direction: "right", space: "tight" });
     const loose = treeLayout({ direction: "right", space: "loose" });

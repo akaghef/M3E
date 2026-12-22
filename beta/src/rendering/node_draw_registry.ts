@@ -71,11 +71,12 @@ export interface NodePainter {
   /** Attribute keys this painter reads, including extension field keys. */
   attributes: string[];
   /**
-   * "own" replaces the shared text measure and gives the node a box of its own. "own-on-tree" does so
-   * on Tree and leaves Disperse its shared disc. Everything else keeps the existing layout measure.
+   * "own" replaces the shared text measure and gives the node a box of its own. "own-in-box" does so
+   * wherever nodes are boxes and leaves the discs of Disperse as they are. Everything else keeps the
+   * existing layout measure.
    */
-  layout?: "default" | "own" | "own-on-tree";
-  /** Surfaces that still draw SVG do not know this painter: they measure and draw the node as plain text. */
+  layout?: "default" | "own" | "own-in-box";
+  /** Surfaces that still draw SVG measure and draw this content in their own way. */
   directOnly?: boolean;
   /** Where the centred label stands in a box of its own. The label editor is laid over it. */
   labelBox?(input: NodePaintInput): LabelBox;
@@ -121,9 +122,18 @@ export function extensionAttributeKeys(extensions: readonly string[] | undefined
 }
 
 /**
- * One painter draws the interior. The first registered extension in string order wins,
- * then the tree display root, then the built-in kind, then plain text.
+ * The painter that an extension brings: the first registered one in string order.
  * An alias is a core kind and is always drawn as an alias (Database_Spec 10.1).
+ */
+function extensionPainter(args: { extensions?: readonly string[]; nodeType?: string }): NodePainter | undefined {
+  if (!args.extensions?.length || args.nodeType === "alias") return undefined;
+  const name = [...args.extensions].sort().map(extensionName).find((entry) => painters.has(entry));
+  return name === undefined ? undefined : painters.get(name);
+}
+
+/**
+ * One painter draws the interior. That of an extension wins, then the tree display root,
+ * then the built-in kind, then plain text.
  */
 export function resolvePainter(args: {
   extensions?: readonly string[];
@@ -139,11 +149,8 @@ export function resolvePainter(args: {
   height?: number;
   agent?: AgentPaintPayload;
 }): NodePainter {
-  const extensions = args.nodeType === "alias" ? [] : [...(args.extensions || [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  for (const entry of extensions) {
-    const painter = painters.get(extensionName(entry));
-    if (painter) return painter;
-  }
+  const byExtension = extensionPainter(args);
+  if (byExtension) return byExtension;
   if (contentPainters.length) {
     const probe = emptyPaintInput({
       id: args.id,
@@ -175,7 +182,7 @@ export function resolvePainter(args: {
 }
 
 export function ownsBox(painter: NodePainter, surface: DirectSurface): boolean {
-  return painter.layout === "own" || (painter.layout === "own-on-tree" && surface === "tree");
+  return painter.layout === "own" || (painter.layout === "own-in-box" && surface === "tree");
 }
 
 /**
@@ -192,6 +199,15 @@ export function ownNodeMeasure(input: NodePaintInput, options?: { direct?: boole
 export function ownLabelBox(input: NodePaintInput): LabelBox | null {
   const painter = resolvePainter(input);
   return ownsBox(painter, input.surface) ? painter.labelBox?.(input) ?? null : null;
+}
+
+/**
+ * What an extension draws in the box it owns, for the surfaces whose scene is still SVG.
+ * Null when no extension does: those surfaces draw the node themselves.
+ */
+export function ownDrawing(input: NodePaintInput): PaintCommand[] | null {
+  const painter = extensionPainter(input);
+  return painter && ownsBox(painter, input.surface) ? painter.draw(input) : null;
 }
 
 /** Connection circle declared by the painter, or null when the shared disc rule applies. */

@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-23-002
+
+- Date: 2026-12-23
+- Topic: Surface View は node と edge の配置の規則だけを定め、node の中身の描画を制限しない
+- Status: accepted
+- Decision:
+  - **Surface View（Tree・Axial・Radial・Disperse・System・Lane）が定めるのは、node と edge の配置の規則だけである。** node の中身は node type の draw が描き、どの Surface View を選んだかで、描かれる・描かれないは変わらない。
+  - **画像 node の画像は、どの Surface View でも描く。** 画像を描く範囲を Tree と Disperse に限っていた画像 node の設計を改める。
+  - Disperse の円の見た目で円の中に画像を描くのは、今のままでよい。円に入れる使い方としては、キャラクターのアイコンなどを想定していた。
+- Why: 新しい描画の経路（描画命令とタイル）がまだ Tree と Disperse にしか無いことを、そのまま画像 node の仕様の制限として書いていた。実装の途中の状態は、仕様の制限の理由にならない。
+- 実現（agent の判断）: Lane・Radial・Axial・System と、Tree の logic-chart は、直接描画に移るまで（2026-12-23-001）画面を SVG で組む。その間は、拡張が登録した描画器の描画命令を SVG に写して描く。viewer に node type ごとの分岐は足さない。写す処理は、描画命令からの SVG の書き出し（2026-12-19-001）にも使える。
+- Source: 2026-12-23 akaghef「一枚目はキャラクターのアイコンなどを入れる想定だったので、やや想定外の使い方ではあるが、まあいいでしょう」「TreeとかDisperseというのはノートエッジの配置規則を規定するというだけであって、別にそれで画像が出てくるものに対して制限がかかるというのはおかしいと思うんだが」。
+- Promoted: [map_layout_modes.md](../03_Spec/map_layout_modes.md)、[Database_Spec](../03_Spec/Database_Spec.md) 10.6、[Render_Pipeline.md](../03_Spec/Render_Pipeline.md) §6、[画像 node の要件](../../.kiro/specs/image-node/requirements.md) 2.7
+
 ## 2026-12-23-001
 
 - Date: 2026-12-23

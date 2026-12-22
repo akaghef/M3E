@@ -12,6 +12,8 @@
 
 Surface View の切替と collapse は永続 Topology を保ったまま表示・配置入力を変える。force 配置で relation edge を張力に使うことと、relation edge を`parent edge` として扱うことは区別する。以下の6種類と既存 option を用いる。
 
+node の中身（文字、画像、カード）は node type の draw が描く（[Database_Spec](./Database_Spec.md) 10.6）。Surface View が定めるのは node と edge の配置の規則であり、どれを選んでも、node の中身が描かれなくなることはない（[Decision_Pool 2026-12-23-002](../06_Operations/Decision_Pool.md#2026-12-23-002)）。
+
 ## 編集時の差分再配置（2026-10-21）
 
 通常描画・ローカル編集・外部更新で、レイアウトキャッシュを一律破棄しない。
@@ -111,7 +113,7 @@ Radial と Disperse は同一の力学配置契約を共有し（対話的処理
 各 View は、tree 構造をどう **投影** するかで区別される:
 
 - **Tree**: 親子階層を **depth 軸上の位置** として投影する。主眼は分解・包含・分類。
-- **Axial**: 親子階層を **1本の軸に沿った進行** として投影する。主眼は時間・順序・進行・段階。
+- **Axial**: 親子階層を **1本の軸に沿った進行** として投影する。主眼は時間・順序・進行・段階。軸から離れる向きには、枝ごとに場所を取る。次の兄弟は、前の兄弟の子孫が終わった所から始まるので、node の箱どうしは重ならない。
 - **Radial**: scope の root を中心に、親から子へ枝が放射状に広がる。兄弟順から枝の初期方向を決め、root を固定し、parent edge・relation edge の張力、斥力、ノード矩形の重なり回避で位置を決める。親と子を parent edge で結び、relation edge も表示する。
 - **Disperse**: 親子階層を **力学配置 + 入れ子（包含）** として投影する。親子表現の正本は tree の group（枠）とし、relation edge は線で読む。選択中のparent edge に限り、その両端 node を結ぶガイドを一本描き、parent edge 未選択時はガイドを描かない（DC51）。
 - **System**: レーンに整列できないフローチャート様の構造を、箱・境界・モジュール・リンクとして投影する。subtype は containment / module / architecture とし、主眼は構造、責務、接続。
