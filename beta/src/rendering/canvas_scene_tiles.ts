@@ -54,9 +54,9 @@ export class CanvasSceneTiles {
     this.present();
   }
 
-  invalidateImage(_imageKey: string): void {
-    this.tiles.clear();
-    this.present();
+  invalidateImage(imageKey: string): void {
+    const dirty = this.slots.boundsOfImage(imageKey);
+    if (dirty.length) this.dropTiles(dirty);
   }
 
   scene(): PaintScene {
@@ -134,7 +134,7 @@ export class CanvasSceneTiles {
       const command: PaintCommand | undefined = this.slots.commands[slot];
       if (!command) continue;
       if (command.nodeId === this.editingNodeId && command.editorBody !== false) continue;
-      paintCommand(scratch, command, this.paths[slot]);
+      paintCommand(scratch, command, this.paths[slot], this.scale);
     }
     const tile = document.createElement("canvas");
     const span = TILE_PIXELS + GUTTER * 2;

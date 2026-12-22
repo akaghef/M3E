@@ -77,6 +77,29 @@ export function labelWidth(text: string, fontSize: number, weight = 450): number
   return measureLabel(text || "", fontSize, weight);
 }
 
+/** Lines of at most this width, broken between any two characters. The last one ends in an ellipsis when text is left. */
+export function wrapText(text: string, maxWidth: number, fontSize: number, maxLines: number): string[] {
+  const lines: string[] = [];
+  for (const source of (text || "").split(/\n/)) {
+    let line = "";
+    let width = 0;
+    for (const char of source) {
+      const charWidth = Math.max(1, labelWidth(char, fontSize));
+      if (line && width + charWidth > maxWidth) {
+        lines.push(line);
+        line = "";
+        width = 0;
+      }
+      line += char;
+      width += charWidth;
+    }
+    lines.push(line);
+  }
+  const visible = lines.filter((line, index) => line.length > 0 || index === 0).slice(0, maxLines);
+  if (lines.length > visible.length && visible.length) visible[visible.length - 1] = `${[...visible[visible.length - 1]!].slice(0, -1).join("")}…`;
+  return visible.length ? visible : [""];
+}
+
 export function pathCommand(path: string, style: PaintStyle, bounds: PaintBounds, extra: Partial<PaintCommand> = {}): PaintCommand {
   return { kind: "path", path, style, bounds, matrix: IDENTITY, ...extra };
 }

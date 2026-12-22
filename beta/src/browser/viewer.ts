@@ -108,13 +108,13 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
-import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownLabelBox, ownNodeMeasure, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
 import { DEFAULT_THEME, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
-import { onImageReady } from "../rendering/image_bitmaps";
+import { onImageChange } from "../rendering/image_bitmaps";
 import type { CollapseHit } from "../rendering/common_scene_paint";
 import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
 
@@ -5756,6 +5756,17 @@ function syncInlineEditorPosition(): void {
       return;
     }
   }
+  const ownLabel = treeLabelBox(node, nodePos);
+  if (ownLabel) {
+    const { cameraX, cameraY, zoom } = viewState;
+    Object.assign(inlineEditor.input.style, {
+      left: `${cameraX + (nodePos.x + ownLabel.x) * zoom}px`, top: `${cameraY + (nodePos.y - nodePos.h / 2 + ownLabel.y) * zoom}px`,
+      width: `${ownLabel.w}px`, minWidth: "0", minHeight: `${ownLabel.lineHeight}px`,
+      fontFamily: TEXT_MEASURE_FONT_FAMILY, fontSize: `${ownLabel.fontSize}px`, lineHeight: `${ownLabel.lineHeight}px`, fontWeight: "450",
+      transform: `scale(${zoom})`, transformOrigin: "top left", textAlign: "center",
+    });
+    return;
+  }
   const isRootLabel = nodeId === map.state.rootId;
   const nodeStyles = readNodeStyleAttrs(node.attributes || {}, node.certainty);
   const label = isRootLabel ? uiLabel(node) : diagramLabel(node, nodeStyles);
@@ -5865,6 +5876,12 @@ function setEditedEdgeLabelVisibility(nodeId: string, visible: boolean): void {
 
 let nodeResizeHandle: HTMLButtonElement | null = null;
 let nodeResize: { id: string; pointerId: number; x: number; width: number; changed: boolean } | null = null;
+/** Where the label of this node stands, when its painter puts it in a box of its own on Tree. */
+function treeLabelBox(node: TreeNode, place: { fontSize?: number }): LabelBox | null {
+  return viewState.surfaceViewMode === "tree"
+    ? ownLabelBox(directMeasureInput(node, place.fontSize ?? VIEWER_TUNING.typography.nodeFont, "tree")) : null;
+}
+
 function syncNodeResizeHandle(): void {
   if (!nodeResizeHandle) {
     nodeResizeHandle = document.createElement("button");
@@ -5928,7 +5945,8 @@ function syncNodeResizeHandle(): void {
     : null;
   const p = input ? (input.content.kind === "agent" ? renderNodeSvg(input).bounds : nodeSelectionFrameRect(input)) : directFrame;
   nodeResizeHandle.dataset.nodeId = id;
-  nodeResizeHandle.hidden = !node || !p || !selected.selected || !selected.primarySelected || isLatexNode(node) || currentSurfaceIsScatterMode() || currentSurfaceIsFlowMode() || isReadOnlyLink() || Boolean(inlineEditor) || annotationTool !== "select";
+  nodeResizeHandle.hidden = !node || !p || !selected.selected || !selected.primarySelected || isLatexNode(node) || currentSurfaceIsScatterMode() || currentSurfaceIsFlowMode() || isReadOnlyLink() || Boolean(inlineEditor) || annotationTool !== "select"
+    || Boolean(place && treeLabelBox(node, place));
   const rect = p && {
     right: viewState.cameraX + (p.x + p.w) * viewState.zoom,
     bottom: viewState.cameraY + (p.y + p.h) * viewState.zoom,
@@ -7956,8 +7974,8 @@ function measureLayoutNode(state: AppState, nodeId: string, displayRootId: strin
   const measureFont = config.mode === "tree"
     ? (nodeId === displayRootId ? VIEWER_TUNING.typography.rootFont : VIEWER_TUNING.typography.nodeFont)
     : (nodeId === displayRootId ? config.rootFontSize : config.fontSize);
-  const latexMeasure = viewState.surfaceViewMode === "tree" || viewState.surfaceViewMode === "scatter";
-  const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"), { latex: latexMeasure });
+  const direct = viewState.surfaceViewMode === "tree" || viewState.surfaceViewMode === "scatter";
+  const own = ownNodeMeasure(directMeasureInput(node, measureFont, "tree"), { direct });
   if (own) return { w: own.w, h: own.h, fontSize: measureFont };
   const agent = readAgentNode(node);
   const cardSize = nodeCardSize(node);
@@ -8125,7 +8143,7 @@ function buildLayout(state: AppState): LayoutResult {
       const agent = readAgentNode(state.nodes[id]);
       const label = scatterDisplayLabel(state.nodes[id]);
       const measureInput = directMeasureInput(state.nodes[id]!, fontSize, "scatter");
-      const own = ownNodeMeasure(measureInput, { latex: true });
+      const own = ownNodeMeasure(measureInput, { direct: true });
       const localConnection = connectionOf(measureInput);
       const cardSize = own ?? nodeCardSize(state.nodes[id]) ?? (agent && agentNodeMetric(agent));
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
@@ -8377,8 +8395,6 @@ function directStyleAttributes(node: TreeNode): Record<string, string | undefine
   if (style.edgeWidth != null) attributes["m3e:edge-width"] = String(style.edgeWidth);
   if (style.confidence != null) attributes["m3e:certainty"] = String(Math.round(style.confidence * 100));
   else if (typeof node.certainty === "number" && node.certainty >= 0) attributes["m3e:certainty"] = String(node.certainty);
-  const image = (node.attributes?.["m3e:image"] || "").trim();
-  if (image) attributes["m3e:image"] = image;
   const link = (node.link || "").trim();
   if (link) attributes["link"] = link;
   const styleJson = node.attributes?.["m3e:style"];
@@ -8388,7 +8404,7 @@ function directStyleAttributes(node: TreeNode): Record<string, string | undefine
 
 function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | "scatter"): NodePaintInput {
   const formula = isLatexNode(node);
-  const text = formula ? (node.text || "") : uiLabel(node);
+  const text = formula ? (node.text || "") : directNodeLabel(node, surface === "scatter");
   const attributes = directStyleAttributes(node);
   const component = node.attributes?.[NODE_COMPONENT_ATTR];
   if (component) attributes["m3e:component"] = component;
@@ -18870,7 +18886,7 @@ function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSce
     sceneElementCount: canvas.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline, text, image, foreignObject, use").length,
   };
 }
-onImageReady((imageKey) => {
+onImageChange((imageKey) => {
   if (canvas.dataset.directPaint !== "1") return;
   if (!webglProjection && !canvasTiles) {
     scheduleRender();

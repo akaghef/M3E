@@ -1,6 +1,6 @@
 import type { GraphLink, TreeNode } from "../shared/types";
 import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
-import { resolvePainter, type NodeDerivedValue } from "../rendering/node_draw_registry";
+import { ownsBox, resolvePainter, type NodeDerivedValue } from "../rendering/node_draw_registry";
 import type { DirectTheme } from "../rendering/paint_factory";
 import type { DirectAnnotation, DirectEdge, DirectNode, DirectSceneRequest } from "../rendering/direct_types";
 import { componentKind, tabularProps } from "../rendering/component_kind";
@@ -63,10 +63,11 @@ function treeVisual(pos: LayoutNodePosition, nodeHitHeight: number): { x: number
   return { x: pos.x, y: pos.y - h / 2, w: pos.w, h };
 }
 
-function treeHit(pos: LayoutNodePosition, isRoot: boolean, nodeHitHeight: number): DirectNode["hit"] {
+/** The selection frame is drawn around this. Plain text has no edge of its own, so it gets room on the right. */
+function treeHit(pos: LayoutNodePosition, isRoot: boolean, own: boolean, nodeHitHeight: number): DirectNode["hit"] {
   const visual = treeVisual(pos, nodeHitHeight);
   if (isRoot) return { ...visual, shape: "rect" };
-  return { shape: "rect", x: pos.x - 8, y: visual.y, w: pos.w + 36, h: visual.h };
+  return { shape: "rect", x: pos.x - 8, y: visual.y, w: pos.w + (own ? 16 : 36), h: visual.h };
 }
 
 function scatterCircle(pos: LayoutNodePosition): { x: number; y: number; w: number; h: number } {
@@ -114,13 +115,13 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       id, text, body: node.details || "", attributes, agent,
       fontSize: place.fontSize, width: place.w, height: place.h,
     });
-    const own = painter.layout === "own";
+    const own = ownsBox(painter, surface);
     const visual = hooks.scatter
       ? (own ? { x: place.x, y: place.y - place.h / 2, w: place.w, h: place.h } : scatterCircle(place))
       : treeVisual(place, hooks.nodeHitHeight);
     const hit = hooks.scatter
       ? { ...visual, shape: own ? "rect" as const : "circle" as const }
-      : treeHit(place, isRoot, hooks.nodeHitHeight);
+      : treeHit(place, isRoot, own, hooks.nodeHitHeight);
     const kind = componentKind(attributes, node.nodeType || "text");
     const spec = kind === "tabular" ? tabularProps(attributes) : null;
     const table = spec && !hooks.scatter

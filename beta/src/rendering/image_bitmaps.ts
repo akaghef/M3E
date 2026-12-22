@@ -1,34 +1,132 @@
-const cache = new Map<string, { status: "loading" | "ready" | "error"; image?: CanvasImageSource }>();
-const listeners = new Set<(imageKey: string) => void>();
+import { isBlobUrl } from "../shared/blob_ref";
 
-export function onImageReady(listener: (imageKey: string) => void): () => void {
+/**
+ * Decoded pictures, beside the paint commands that name them by key.
+ *
+ * The image blob of a node is asked for only while a tile that shows it is painted, so a picture
+ * off the screen costs no request. Its answer tells a picture that is gone from one that cannot be
+ * reached now, and the decoded blobs share one limit. Every other key (icon, avatar, sprite) is
+ * requested when a scene is built and stays.
+ */
+const BLOB_BYTES_LIMIT = 256 * 1024 * 1024;
+/** Longest side that is kept. A larger picture is scaled down. */
+const MAX_SIDE = 4096;
+/** A picture painted this recently belongs to the screen and is not dropped, whatever the limit. */
+const IN_USE_MS = 10_000;
+const FIRST_RETRY_MS = 30_000;
+const LAST_RETRY_MS = 5 * 60_000;
+
+export interface Picture {
+  state: "loading" | "ready" | "missing";
+  image?: CanvasImageSource;
+  width: number;
+  height: number;
+  /** Decoded size of a blob. Zero for any other key. */
+  bytes: number;
+  paintedAt: number;
+  /** Set when a blob could not be reached and its wait is over. The next painting asks again. */
+  due: boolean;
+  wait: number;
+}
+
+const pictures = new Map<string, Picture>();
+const listeners = new Set<(imageKey: string) => void>();
+let blobBytes = 0;
+
+/** Called with a key whose tiles have to be painted again: it arrived, it is missing, or its retry is due. */
+export function onImageChange(listener: (imageKey: string) => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
-export function imageBitmap(imageKey: string | undefined): CanvasImageSource | undefined {
-  if (!imageKey) return undefined;
-  const entry = cache.get(imageKey);
-  return entry?.status === "ready" ? entry.image : undefined;
+function changed(imageKey: string): void {
+  for (const listener of listeners) listener(imageKey);
 }
 
-/** Start a decode. The command itself stays stable; arrival notifies listeners so tiles can repaint. */
-export function requestImage(imageKey: string | undefined): void {
-  if (!imageKey || cache.has(imageKey)) return;
-  if (typeof Image === "undefined") return;
-  const image = new Image();
-  image.crossOrigin = "anonymous";
-  cache.set(imageKey, { status: "loading" });
-  image.onload = () => {
-    cache.set(imageKey, { status: "ready", image });
-    for (const listener of listeners) listener(imageKey);
-  };
-  image.onerror = () => {
-    cache.set(imageKey, { status: "error" });
-  };
-  image.src = imageKey;
+/** Start loading. A key that is already known is left alone, unless its retry is due. */
+export function requestImage(imageKey: string): void {
+  const known = pictures.get(imageKey);
+  if (known && !known.due) return;
+  const blob = isBlobUrl(imageKey);
+  if (!blob && typeof Image === "undefined") return;
+  const picture = known ?? { state: "loading", width: 0, height: 0, bytes: 0, paintedAt: 0, due: false, wait: 0 };
+  picture.due = false;
+  pictures.set(imageKey, picture);
+  if (blob) void loadBlob(imageKey, picture);
+  else loadElement(imageKey, picture);
+}
+
+/** The picture for the tile that is being painted. Undefined when nothing was requested for this key. */
+export function pictureForTile(imageKey: string): Picture | undefined {
+  const picture = pictures.get(imageKey);
+  if (picture) picture.paintedAt = Date.now();
+  return picture;
 }
 
 export function resetImageCache(): void {
-  cache.clear();
+  pictures.clear();
+  blobBytes = 0;
+}
+
+function loadElement(imageKey: string, picture: Picture): void {
+  const image = new Image();
+  image.crossOrigin = "anonymous";
+  image.onload = () => {
+    Object.assign(picture, { state: "ready", image, width: image.naturalWidth, height: image.naturalHeight });
+    changed(imageKey);
+  };
+  image.onerror = () => { picture.state = "missing"; };
+  image.src = imageKey;
+}
+
+async function loadBlob(imageKey: string, picture: Picture): Promise<void> {
+  let body: Blob | undefined;
+  try {
+    const response = await fetch(imageKey);
+    if (response.ok) body = await response.blob();
+    else if (response.status !== 404) throw new Error(`HTTP ${response.status}`);
+  } catch {
+    picture.wait = Math.min(LAST_RETRY_MS, picture.wait * 2 || FIRST_RETRY_MS);
+    setTimeout(() => {
+      picture.due = true;
+      changed(imageKey);
+    }, picture.wait);
+    if (picture.state === "missing") return; // The tiles say so already.
+    picture.state = "missing";
+    changed(imageKey);
+    return;
+  }
+  const image = body && await decode(body).catch(() => undefined);
+  if (image) {
+    const { width, height } = image;
+    Object.assign(picture, { state: "ready", image, width, height, bytes: width * height * 4, paintedAt: Date.now() });
+    blobBytes += picture.bytes;
+    dropUnused();
+  } else picture.state = "missing";
+  changed(imageKey);
+}
+
+async function decode(body: Blob): Promise<ImageBitmap> {
+  const full = await createImageBitmap(body, { imageOrientation: "from-image" });
+  const scale = MAX_SIDE / Math.max(full.width, full.height);
+  if (scale >= 1) return full;
+  const small = await createImageBitmap(full, {
+    resizeWidth: Math.round(full.width * scale), resizeHeight: Math.round(full.height * scale), resizeQuality: "medium",
+  });
+  full.close();
+  return small;
+}
+
+/** Above the limit, the blobs that have not been painted for longest go first. */
+function dropUnused(): void {
+  if (blobBytes <= BLOB_BYTES_LIMIT) return;
+  const usedAfter = Date.now() - IN_USE_MS;
+  const unused = [...pictures].filter(([, picture]) => picture.bytes > 0 && picture.paintedAt < usedAfter)
+    .sort(([, left], [, right]) => left.paintedAt - right.paintedAt);
+  for (const [imageKey, picture] of unused) {
+    if (blobBytes <= BLOB_BYTES_LIMIT) return;
+    (picture.image as ImageBitmap).close();
+    blobBytes -= picture.bytes;
+    pictures.delete(imageKey);
+  }
 }

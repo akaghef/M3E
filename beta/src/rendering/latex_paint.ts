@@ -205,6 +205,7 @@ const latexPainter: NodePainter = {
   key: "latex",
   attributes: ["m3e:color"],
   layout: "own",
+  directOnly: true,
   select: (input) => input.surface !== "scatter" && Boolean(latexOf(input.text || input.body)),
   measure: (input) => latexBox(input.text || input.body, input.fontSize),
   draw: drawLatex,

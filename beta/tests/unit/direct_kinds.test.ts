@@ -137,7 +137,7 @@ describe("direct kind painters", () => {
     const input = emptyPaintInput({ text: "$E=mc^2$", nodeType: "text" });
     expect(resolvePainter(input).key).toBe("latex");
     expect(ownNodeMeasure(input)).toBeNull();
-    expect(ownNodeMeasure(input, { latex: true })?.w).toBeGreaterThan(0);
+    expect(ownNodeMeasure(input, { direct: true })?.w).toBeGreaterThan(0);
   });
 
   it("samples a point along a paint path", () => {

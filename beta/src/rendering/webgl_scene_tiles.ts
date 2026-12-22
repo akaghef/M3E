@@ -1,7 +1,8 @@
 import { logicalSvgRoot } from './svg_viewport';
 import RBush from "rbush";
 import { PaintSlots } from "./paint_slots";
-import { imageBitmap } from "./image_bitmaps";
+import { isBlobUrl } from "../shared/blob_ref";
+import { pictureForTile, requestImage, type Picture } from "./image_bitmaps";
 /**
  * Retained vector paint commands, rasterized only for the camera's working set.
  * Tree and Disperse build these commands directly. Other surfaces still capture
@@ -38,6 +39,13 @@ export interface PaintCommand {
   font?: string; fontSize?: number; decoration?: string; letterSpacing?: string;
   /** Cache key (sanitized URL). The bitmap is not part of the command. */
   imageKey?: string;
+  /** The original, when `imageKey` is its thumbnail. A tile picks one of the two while it is painted. */
+  fullKey?: string;
+  /** Keep the proportions: the whole picture inside the rectangle, or the rectangle filled. Absent stretches. */
+  fit?: "contain" | "cover";
+  /** What stands there, in the coordinates of this command, until the picture arrives or when it is not to be had. */
+  pending?: PaintCommand[];
+  missing?: PaintCommand[];
   clip?: "rect" | "circle";
   imageW?: number;
   imageH?: number;
@@ -394,31 +402,65 @@ export function captureSvgPaintScene(root: SVGSVGElement, onlyNodeIds?: Set<stri
   return { commands };
 }
 
-export function paintCommand(context: CanvasRenderingContext2D, command: PaintCommand, path?: Path2D): void {
-  if (command.kind === "image") {
-    const bitmap = imageBitmap(command.imageKey);
-    const imageW = command.imageW || 0;
-    const imageH = command.imageH || 0;
-    if (!bitmap || imageW <= 0 || imageH <= 0) return;
-    context.save();
-    context.transform(...command.matrix);
-    context.globalAlpha = command.style.opacity;
-    if (command.clip === "circle") {
-      const cx = (command.x || 0) + imageW / 2;
-      const cy = (command.y || 0) + imageH / 2;
-      context.beginPath();
-      context.arc(cx, cy, Math.min(imageW, imageH) / 2, 0, Math.PI * 2);
-      context.clip();
-    }
-    if (command.sourceW && command.sourceH) {
-      context.drawImage(
-        bitmap, command.sourceX || 0, command.sourceY || 0, command.sourceW, command.sourceH,
-        command.x || 0, command.y || 0, imageW, imageH,
-      );
-    } else {
-      context.drawImage(bitmap, command.x || 0, command.y || 0, imageW, imageH);
+/** World units that one pixel of the picture covers. */
+function pixelSize(command: PaintCommand, picture: Picture): number {
+  return (command.fit === "cover" ? Math.max : Math.min)(command.imageW! / picture.width, command.imageH! / picture.height);
+}
+
+/** Only this asks for the image blob of a node, so nothing is loaded for a node that no tile shows. */
+function askedPicture(imageKey: string): Picture | undefined {
+  if (isBlobUrl(imageKey)) requestImage(imageKey);
+  return pictureForTile(imageKey);
+}
+
+/** The thumbnail while its pixels are enough for the tile, else the original. */
+function pictureOf(command: PaintCommand, scale: number): Picture | undefined {
+  const first = askedPicture(command.imageKey!);
+  if (!command.fullKey) return first;
+  if (first?.state === "ready" && pixelSize(command, first) * scale <= 1.01) return first;
+  const full = first?.state === "loading" ? pictureForTile(command.fullKey) : askedPicture(command.fullKey);
+  return full?.state === "ready" || first?.state === "missing" ? full : first;
+}
+
+function paintImage(context: CanvasRenderingContext2D, command: PaintCommand, scale: number): void {
+  const { x = 0, y = 0, imageW = 0, imageH = 0, sourceW, sourceH } = command;
+  if (!command.imageKey || imageW <= 0 || imageH <= 0) return;
+  const picture = pictureOf(command, scale);
+  context.save();
+  context.transform(...command.matrix);
+  context.globalAlpha = command.style.opacity;
+  if (picture?.state !== "ready") {
+    for (const part of (picture?.state === "missing" ? command.missing : command.pending) ?? []) {
+      paintCommand(context, { ...part, style: { ...part.style, opacity: part.style.opacity * command.style.opacity } },
+        part.path ? new Path2D(part.path) : undefined, scale);
     }
     context.restore();
+    return;
+  }
+  if (command.clip === "circle") {
+    context.beginPath();
+    context.arc(x + imageW / 2, y + imageH / 2, Math.min(imageW, imageH) / 2, 0, Math.PI * 2);
+    context.clip();
+  }
+  const { image, width, height } = picture;
+  if (command.fit) {
+    const unit = pixelSize(command, picture);
+    const w = Math.min(imageW, width * unit), h = Math.min(imageH, height * unit);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image!, (width - w / unit) / 2, (height - h / unit) / 2, w / unit, h / unit,
+      x + (imageW - w) / 2, y + (imageH - h) / 2, w, h);
+  } else if (sourceW && sourceH) {
+    context.drawImage(image!, command.sourceX || 0, command.sourceY || 0, sourceW, sourceH, x, y, imageW, imageH);
+  } else {
+    context.drawImage(image!, x, y, imageW, imageH);
+  }
+  context.restore();
+}
+
+/** `scale` is the device pixels that the tile has per world unit. */
+export function paintCommand(context: CanvasRenderingContext2D, command: PaintCommand, path: Path2D | undefined, scale: number): void {
+  if (command.kind === "image") {
+    paintImage(context, command, scale);
     return;
   }
   const s = command.style;
@@ -555,12 +597,9 @@ export class WebGLSceneTiles {
     this.invalidateBounds(dirty);
     return this.scene;
   }
-  /** Drop tiles that show an image whose bitmap just arrived. The command JSON is unchanged. */
+  /** Drop the tiles that show an image whose bitmap changed. The command JSON is unchanged. */
   invalidateImage(imageKey: string): void {
-    const dirty = this.slots.commands
-      .filter((command) => command.kind === "image" && command.imageKey === imageKey)
-      .map((command) => command.bounds);
-    if (dirty.length) this.invalidateBounds(dirty);
+    this.invalidateBounds(this.slots.boundsOfImage(imageKey));
   }
   private invalidateBounds(dirty: PaintBounds[]): void {
     this.tiles.forEach((tile,key) => {
@@ -658,7 +697,7 @@ export class WebGLSceneTiles {
     indices.forEach((index) => {
       const command = this.slots.commands[index]!;
       if (command.nodeId === this.editingNodeId && command.editorBody !== false) return;
-      paintCommand(context, command, this.paths[index]);
+      paintCommand(context, command, this.paths[index], this.scale);
     });
     const texture = this.gl.createTexture();
     if (!texture) throw new Error("Unable to allocate a visible map tile");

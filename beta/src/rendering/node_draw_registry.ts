@@ -58,12 +58,27 @@ export interface ConnectionCircle {
   r: number;
 }
 
+export interface LabelBox {
+  x: number;
+  y: number;
+  w: number;
+  fontSize: number;
+  lineHeight: number;
+}
+
 export interface NodePainter {
   key: string;
   /** Attribute keys this painter reads, including extension field keys. */
   attributes: string[];
-  /** "own" replaces the shared text measure. Everything else keeps the existing layout measure. */
-  layout?: "default" | "own";
+  /**
+   * "own" replaces the shared text measure and gives the node a box of its own. "own-on-tree" does so
+   * on Tree and leaves Disperse its shared disc. Everything else keeps the existing layout measure.
+   */
+  layout?: "default" | "own" | "own-on-tree";
+  /** Surfaces that still draw SVG do not know this painter: they measure and draw the node as plain text. */
+  directOnly?: boolean;
+  /** Where the centred label stands in a box of its own. The label editor is laid over it. */
+  labelBox?(input: NodePaintInput): LabelBox;
   /** Where edges meet this node. Absent means the shared scatter disc. */
   connection?(input: NodePaintInput): ConnectionCircle | null;
   /** When true, this painter replaces the node body. Checked after extension painters. */
@@ -159,15 +174,24 @@ export function resolvePainter(args: {
   return text;
 }
 
+export function ownsBox(painter: NodePainter, surface: DirectSurface): boolean {
+  return painter.layout === "own" || (painter.layout === "own-on-tree" && surface === "tree");
+}
+
 /**
  * Size from a painter that owns its measure. Null when layout should keep the shared text measure.
- * LaTeX owns its measure only when the caller is on Tree or Disperse. Lane still uses its own measure.
+ * `direct` is true on the surfaces that paint commands, Tree and Disperse.
  */
-export function ownNodeMeasure(input: NodePaintInput, options?: { latex?: boolean }): { w: number; h: number } | null {
+export function ownNodeMeasure(input: NodePaintInput, options?: { direct?: boolean }): { w: number; h: number } | null {
   const painter = resolvePainter(input);
-  if (painter.layout !== "own") return null;
-  if (painter.key === "latex" && !options?.latex) return null;
+  if (!ownsBox(painter, input.surface) || (painter.directOnly && !options?.direct)) return null;
   return painter.measure(input);
+}
+
+/** Where the label stands in the node's own box, or null when it is laid out like plain text. */
+export function ownLabelBox(input: NodePaintInput): LabelBox | null {
+  const painter = resolvePainter(input);
+  return ownsBox(painter, input.surface) ? painter.labelBox?.(input) ?? null : null;
 }
 
 /** Connection circle declared by the painter, or null when the shared disc rule applies. */

@@ -1,11 +1,10 @@
 import { nodeDrawConfidenceColor, normalizeNodeDrawStyle } from "../shared/node_draw_port";
-import type { PaintCommand } from "./webgl_scene_tiles";
+import type { PaintBounds, PaintCommand } from "./webgl_scene_tiles";
 import {
-  circlePath, diamondPath, fontCss, imageCommand, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand,
+  circlePath, diamondPath, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand,
 } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
 import { folderPreviewCommands } from "./folder_preview_paint";
-import { sanitizeAgentIconAvatar } from "./agent_icon";
 import { paintLatexAt } from "./latex_paint";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -48,7 +47,7 @@ function styleOf(input: NodePaintInput) {
   });
 }
 
-function statusCommands(input: NodePaintInput): PaintCommand[] {
+export function statusCommands(input: NodePaintInput): PaintCommand[] {
   const status = styleOf(input).status;
   if (!status) return [];
   const color = STATUS_COLORS[status] || input.theme.accent;
@@ -63,7 +62,7 @@ function statusCommands(input: NodePaintInput): PaintCommand[] {
   ];
 }
 
-function confidenceCommand(input: NodePaintInput): PaintCommand[] {
+export function confidenceCommand(input: NodePaintInput): PaintCommand[] {
   const raw = input.attributes["m3e:certainty"];
   const certainty = raw === undefined ? undefined : Number(raw);
   if (certainty === undefined || !Number.isFinite(certainty) || certainty < 0) return [];
@@ -85,7 +84,7 @@ function shapePath(input: NodePaintInput, rx: number): string {
   return roundRectPath(0, 0, input.width, input.height, rx);
 }
 
-function boxCommand(input: NodePaintInput, fill: string, stroke: string, width: number, rx: number): PaintCommand {
+export function boxCommand(input: NodePaintInput, fill: string, stroke: string, width: number, rx: number): PaintCommand {
   const path = shapePath(input, rx);
   const selected = input.selected && !input.attributes["m3e:bg"];
   return pathCommand(path, paintStyle({
@@ -106,7 +105,8 @@ function folderFrame(input: NodePaintInput): { x: number; y: number; w: number; 
   return { x: -14, y: 6, w: input.width + 28, h };
 }
 
-function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
+/** `face` fills the circle inside the ring; the rectangle it gets is the square around that circle. */
+export function scatterDisc(input: NodePaintInput, face?: (box: PaintBounds) => PaintCommand[]): PaintCommand[] {
   const r = Math.max(8, Math.min(input.width, input.height) / 2);
   const selected = input.selected;
   const active = input.theme.scatterFill === "#60a5fa";
@@ -119,10 +119,7 @@ function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
   const commands: PaintCommand[] = [
     pathCommand(circlePath(r, r, r), paintStyle({ fill, stroke, width, dash: group ? [5, 5] : [] }), { x: 0, y: 0, width: r * 2, height: r * 2 }, { editorBody: true }),
   ];
-  if (imageKey) {
-    const inset = r * 2 - 6;
-    commands.push(imageCommand(imageKey, 3, 3, inset, inset, "circle"));
-  }
+  if (face) commands.push(...face({ x: 3, y: 3, width: r * 2 - 6, height: r * 2 - 6 }));
   const fontSize = input.fontSize;
   const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? "#6f39ff" : input.theme.label);
   const text = linesOf(input).join(" ");
@@ -143,10 +140,6 @@ function scatterDisc(input: NodePaintInput, imageKey?: string): PaintCommand[] {
   }
   commands.push(...statusCommands(input));
   return commands;
-}
-
-function imageKeyOf(input: NodePaintInput): string | undefined {
-  return sanitizeAgentIconAvatar(input.attributes["m3e:image"] || input.attributes["link"]);
 }
 
 const textPainter: NodePainter = {
@@ -254,32 +247,7 @@ const aliasPainter: NodePainter = {
   },
 };
 
-const imagePainter: NodePainter = {
-  key: "image",
-  attributes: ["m3e:image", "link", "m3e:bg", "m3e:border", "m3e:color"],
-  measure: textPainter.measure,
-  draw(input) {
-    const key = imageKeyOf(input);
-    if (input.surface === "scatter") return scatterDisc(input, key);
-    if (!key && !input.attributes["m3e:bg"] && !input.attributes["m3e:border"]) {
-      return [...labelCommands(input, 0, false), ...statusCommands(input)];
-    }
-    const commands: PaintCommand[] = [
-      boxCommand(input, "#f7f7f8", "#666666", 2, 8),
-    ];
-    if (key) {
-      const side = Math.max(8, Math.min(input.width, input.height) - 8);
-      commands.push(imageCommand(key, 4, 4, side, side, "rect"));
-      commands.push(...labelCommands(input, side + 10, false));
-    } else {
-      commands.push(...labelCommands(input, 12, false));
-    }
-    return commands;
-  },
-};
-
 registerNodePainter(textPainter);
 registerNodePainter(rootPainter);
 registerNodePainter(folderPainter);
 registerNodePainter(aliasPainter);
-registerNodePainter(imagePainter);

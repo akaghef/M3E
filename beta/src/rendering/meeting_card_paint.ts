@@ -1,5 +1,5 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
-import { fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand } from "./paint_factory";
+import { fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand, wrapText } from "./paint_factory";
 import { registerContentPainter, registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
 import { componentKind } from "./component_kind";
 
@@ -16,28 +16,6 @@ const PILL_COLORS: Record<string, { fill: string; color: string }> = {
 
 function field(input: NodePaintInput, key: string): string {
   return (input.attributes[key] || "").trim();
-}
-
-function wrap(text: string, maxWidth: number, fontSize: number, maxLines: number): string[] {
-  const lines: string[] = [];
-  for (const source of (text || "").split(/\n/)) {
-    let line = "";
-    let width = 0;
-    for (const char of source) {
-      const charWidth = Math.max(1, labelWidth(char, fontSize));
-      if (line && width + charWidth > maxWidth) {
-        lines.push(line);
-        line = "";
-        width = 0;
-      }
-      line += char;
-      width += charWidth;
-    }
-    lines.push(line);
-  }
-  const visible = lines.filter((line, index) => line.length > 0 || index === 0).slice(0, maxLines);
-  if (lines.length > visible.length && visible.length) visible[visible.length - 1] = `${visible[visible.length - 1]!.slice(0, -1)}…`;
-  return visible.length ? visible : [""];
 }
 
 function pill(text: string, x: number, y: number, family: string): { commands: PaintCommand[]; width: number } {
@@ -87,14 +65,14 @@ function drawMeeting(input: NodePaintInput): PaintCommand[] {
       font: fontCss(12, 450, false, family),
     }));
   }
-  const title = wrap(input.text || "(empty)", width - 32, 16, 2);
+  const title = wrapText(input.text || "(empty)", width - 32, 16, 2);
   title.forEach((line, index) => {
     commands.push(textCommand(line, 16, 51 + index * 22, 16, paintStyle({ fill: "#172340" }), {
       font: fontCss(16, 650, false, family),
     }));
   });
   const summary = field(input, "m3e:meeting-summary") || input.body;
-  wrap(summary, width - 32, 13, 3).forEach((line, index) => {
+  wrapText(summary, width - 32, 13, 3).forEach((line, index) => {
     commands.push(textCommand(line, 16, 51 + title.length * 22 + 8 + index * 19, 13, paintStyle({ fill: "#52627a" }), {
       font: fontCss(13, 450, false, family),
     }));

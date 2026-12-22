@@ -23,6 +23,12 @@ export function blobRefOfHex(hex: string): BlobRef | null {
   return isBlobRef(ref) ? ref : null;
 }
 
+const BLOB_URL = "/api/blobs/";
+
 export function blobUrl(ref: BlobRef): string {
-  return `/api/blobs/${blobHex(ref)}`;
+  return BLOB_URL + blobHex(ref);
+}
+
+export function isBlobUrl(url: string): boolean {
+  return url.startsWith(BLOB_URL);
 }

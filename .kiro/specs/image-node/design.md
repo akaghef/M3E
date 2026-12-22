@@ -108,7 +108,8 @@ base は repository root。
 | `beta/src/node/mcp_service.ts` | `kind: "images"`、`import_structure` の `image` |
 | `beta/src/shared/mm_exporter.ts` | 数値の attribute |
 | `beta/src/shared/clipboard_subtree.ts` | 貼り付けで写す値の一覧（拡張、文字列でない attribute、確度、有効期間、parent edge の値） |
-| `beta/src/rendering/image_bitmaps.ts`・`webgl_scene_tiles.ts`・`paint_factory.ts`・`builtin_node_draw.ts` | 読み込みの状態、`fit`、読み込み中と画像なしの表示 |
+| `beta/src/rendering/image_bitmaps.ts`・`webgl_scene_tiles.ts`・`canvas_scene_tiles.ts`・`paint_slots.ts` | 読み込みの状態、`fit`、`thumb` と元の画像の選択、読み込み中と画像なしの表示、画像の key からタイルを引く索引 |
+| `beta/src/rendering/node_draw_registry.ts`・`builtin_node_draw.ts`・`browser/direct_surface.ts` | Tree だけで自分の寸法を使う描画器、名前の位置（`labelBox`）、共通の円と枠の再利用、`image` の試作の削除 |
 | `beta/src/browser/viewer.ts` | 部品の接続だけ。中身は `image_input.ts` に置く |
 | `docs/protocols/mcp-map-operations.md` | 画像の引数 |
 
@@ -250,8 +251,10 @@ sequenceDiagram
 
 ### 9. measure と draw（描画の作業枝の上）
 
-- `registerNodePainter({ key: IMAGE_EXTENSION, layout: "own", … })`。拡張の描画器は nodeType の描画器より先に選ばれる。
-- 枠は幅 240・高さ 180 を上限に縦横比を保って縮め、元より大きくはしない。小さい画像の枠は 40×30 を下限にし、画像は枠の中に縦横比を保って置く。名前は枠の下に置き、枠の幅と 120 px の大きいほうで折り返し、4 行を超えたら省略記号で切る。
+- `registerNodePainter({ key: IMAGE_EXTENSION, layout: "own-on-tree", … })`。拡張の描画器は nodeType の描画器より先に選ばれる。`"own-on-tree"` は、Tree だけで自分の寸法を使うという、この仕様で足す値である。
+- 枠は幅 240・高さ 180 を上限に縦横比を保って縮め、元より大きくはしない。小さい画像の枠は 40×30 を下限にし、画像は枠の中に縦横比を保って置く。名前は枠の下に 26 px で置き（Tree のほかの node は 44 px。カードの全体が見える倍率で名前も読める大きさ）、枠の幅と 9 文字分の幅の大きいほうで折り返し、4 行を超えたら省略記号で切る。空の名前は、行も余白も取らない。
+- カードの上下に 6 px の余白を寸法に含める。Tree は兄弟の間を 1 px しか空けず、枠線を持つ node どうしが付いて見えるためである。
+- 名前の編集欄は、描画器の `labelBox` が返す位置、つまり名前の上に重ねる。編集の間も、カードと画像は描いたままにする。名前の幅はカードが決めるので、label の幅を変えるつまみは出さない。
 - `image` の描画命令に三つを足す。draw は、倍率も読み込みの状態も知らないままでよい。
   - `fit: "contain" | "cover"`: 描くときの bitmap の寸法から計算する。`thumb` と元の画像で、置き方は変わらない。
   - `fullKey`: 元の画像の key。`thumb` があるときだけ持ち、`imageKey` は `thumb` を指す。

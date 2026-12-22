@@ -3,11 +3,13 @@ import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_ti
 import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
 import { painterFor, registerContentPainter, resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
+import { isBlobUrl } from "../shared/blob_ref";
 import { requestImage } from "./image_bitmaps";
 import type { RowHit } from "./scene_hit";
 import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
 import "./builtin_node_draw";
 import "./agent_icon";
+import "./image_node_paint";
 import "./meeting_card_paint";
 import "./money_card_paint";
 import "./agent_card_paint";
@@ -145,9 +147,10 @@ function scatterMarker(points: { x: number; y: number }[], end: "start" | "end",
   };
 }
 
+/** Icons and sprites are loaded with the scene. The image blob of a node waits until a tile shows it. */
 function collectImageKeys(commands: PaintCommand[]): void {
   for (const command of commands) {
-    if (command.kind === "image" && command.imageKey) requestImage(command.imageKey);
+    if (command.kind === "image" && command.imageKey && !isBlobUrl(command.imageKey)) requestImage(command.imageKey);
   }
 }
 
