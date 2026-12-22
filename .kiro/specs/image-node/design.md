@@ -157,7 +157,7 @@ export function blobStoreFor(dataDir: string): BlobStore;
 
 - 場所は `<data directory>/blobs/sha256/<先頭 2 桁>/<残り 62 桁>`。data directory は workspace ごとにあるので、置き場も workspace ごとになる。
 - 書き込みは、同じ directory の一時ファイルに書いて fsync し、rename し、directory を fsync してから返す。有る blob は書かない。
-- 読んだ内容のハッシュが違えば、無いものとして扱い、log に残す。端末は remote から取り直して置き換える。
+- 読んだ内容のハッシュが違えば、そのファイルを同じ directory の `<名前>.broken` に改名して退け、無いものとして扱い、log に残す。次の書き込みと、remote からの取り直しが、正しい内容を置ける。
 - directory は最初の書き込みで作る。最初の clone の前の検査（`local.ts` の「空の data directory」）は `blobs` を許す。内容で識別するので、clone と食い違うことが無い。
 
 ### 3. 受け付け
