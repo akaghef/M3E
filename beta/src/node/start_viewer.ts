@@ -23,6 +23,8 @@ import { accountForConnection, withVerifiedLogin } from "./sync/issuer";
 import { enforceMinSeq } from "./sync/min_seq";
 import { allowedLogin, movedToRemote, listenViewer } from "./remote_access";
 import { currentDataDir } from "./data_dir";
+import { blobStoreFor } from "./blob/blob_store";
+import { handleBlobHttp } from "./blob/blob_http";
 import type { MapCommand } from "../shared/map_changes";
 import { extractScopeView, ScopeViewError, SCOPE_VIEW_HEADER, type ScopeViewInfo } from "../shared/scope_view";
 import { M3eMcpService, mcpRequestAllowed } from "./mcp_service";
@@ -4473,6 +4475,7 @@ export function createAppServer(): http.Server {
         return;
       }
     }
+    if (await handleBlobHttp(req, res, { store: blobStoreFor(currentDataDir()) })) return;
     if (await handleMcpApi(req, res, tailscaleGateEnabled, focusBindings)) return;
     if (await handleLocalSyncHttp(req, res, (mapIds) => {
       for (const mapId of mapIds) broadcastMapUpdate(mapId, "", null, true);
