@@ -88,6 +88,16 @@ const has = (value: object, key: string): boolean => Object.prototype.hasOwnProp
 /** Complete write set for an edit. Omission means unknown, never "nothing changed". */
 export type SaveTouches = Partial<Record<"nodes" | "links" | "scopes" | "surfaces" | "annotations" | "linearNotesByScope" | "$map" | "edges", readonly string[]>>;
 
+/** The write set of several edits together: unknown as soon as one of them is. */
+export function unionTouches(edits: ReadonlyArray<SaveTouches | undefined>): SaveTouches | undefined {
+  const union: Record<string, string[]> = {};
+  for (const touches of edits) {
+    if (!touches) return undefined;
+    for (const [field, ids] of Object.entries(touches)) union[field] = [...new Set([...union[field] ?? [], ...ids])];
+  }
+  return union;
+}
+
 /** Owns a JSON baseline. Reads of the live state are ordinary object reads. */
 export class SaveStateTracker<T extends object> {
   private full = false;

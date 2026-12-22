@@ -1,13 +1,14 @@
 const {test,expect}=require("@playwright/test");
 const { nodeClass, rememberNode, rememberedNode, nodeWidth, edgePathByTarget, nodeWorld, nodeText, graphLinkPath } = require("../paint_scene");
+const {keysBetween}=require("../../dist/shared/record_model/order_key.js");
 const base=require("../fixtures/shortcut_test.json");
 test.use({launchOptions:{args:["--use-angle=swiftshader","--enable-unsafe-swiftshader"]}});
 
 for(const renderer of ["svg","webgl"]) {
   test.describe(`${renderer} incremental editing`,()=>{
-    let errors;
+    let errors,saved;
     test.beforeEach(async({page})=>{
-      errors=[]; page.on("pageerror",error=>errors.push(error.message));
+      errors=[]; saved=[]; page.on("pageerror",error=>errors.push(error.message));
       const fixture=structuredClone(base);
       for(let i=0;i<300;i++) {
         const id=`extra-${i}`;
@@ -18,10 +19,15 @@ for(const renderer of ["svg","webgl"]) {
         Object.assign(fixture.state.nodes["extra-299"],{nodeType:"alias",targetNodeId:"child-b",aliasLabel:"",access:"read"});
         fixture.state.links={related:{id:"related",sourceNodeId:"child-b",targetNodeId:"child-c",label:"関連",style:"default",direction:"forward",color:"#7c3aed"}};
       }
+      if(test.info().title.includes("as itself")) for(const {children} of Object.values(fixture.state.nodes)) {
+        const keys=keysBetween(undefined,undefined,children.length); // As the store keeps them.
+        children.forEach((id,i)=>{fixture.state.nodes[id].edgeOrder=keys[i];});
+      }
       await page.addInitScript(()=>Object.defineProperty(navigator,"platform",{get:()=>"MacIntel"}));
       await page.route("**/api/**",route=>{
         const url=new URL(route.request().url());
         if(url.pathname==="/api/maps/incremental-fixture" && route.request().method()==="GET") return route.fulfill({json:fixture});
+        if(url.pathname==="/api/maps/incremental-fixture/commands") saved.push(...route.request().postDataJSON().changes);
         return route.fulfill({json:{ok:true,enabled:false,available:false}});
       });
       await page.goto(`/viewer.html?renderer=${renderer}&map=incremental-fixture&testRun=incremental-${renderer}-${Date.now()}`);
@@ -112,6 +118,24 @@ for(const renderer of ["svg","webgl"]) {
       const framed=()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().selectedNodeIds);
       await page.keyboard.press("Delete"); await selected("root"); await expect.poll(framed).toEqual(["root"]);
       await page.keyboard.press("Meta+z"); await selected("child-b"); await expect.poll(framed).toEqual(["child-b"]);
+    });
+
+    test("a node added with Enter or Tab is saved and sent to the other tabs as itself",async({page})=>{
+      await page.evaluate(()=>{window.sent=[];new BroadcastChannel("m3e-map-incremental-fixture").onmessage=event=>window.sent.push(event.data);});
+      const editor=page.locator("textarea.inline-node-editor"),added=[];
+      await page.keyboard.press("F2");
+      for(const key of ["Enter","Tab"]) {
+        await page.keyboard.press(key); await expect(editor).toHaveValue("");
+        added.push(await page.locator("#meta").getAttribute("data-selected-node-id"));
+        await editor.fill(`${key} で足した`);
+      }
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#meta")).toContainText("nodes: 309");
+      const about=changes=>[...new Set(changes.filter(one=>["node","edge","attribute"].includes(one.kind)).map(one=>one.key[0]))];
+      await expect.poll(()=>about(saved)).toEqual(added);
+      const sent=await page.evaluate(()=>window.sent.filter(one=>one.type!=="STATE_REQUEST"));
+      expect([...new Set(sent.map(one=>one.type))]).toEqual(["STATE_DELTA"]);
+      expect([...new Set(sent.flatMap(one=>one.patch.records.filter(record=>record.collection==="nodes").map(record=>record.id)))]).toEqual(added);
     });
 
     test("alias followers and GraphLink geometry update with the resized target",async({page})=>{

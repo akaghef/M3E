@@ -24,7 +24,7 @@ it.each([50,20000])('append history, inverse and peer replay never read unrelate
   let reads=0;
   Object.defineProperty(children,0,{get(){reads++;return 'n0';},configurable:true});
   Object.defineProperty(state.nodes,'unrelated',{get(){throw new Error('unrelated node read');},enumerable:true});
-  const before=captureNodeInsertion(state,'root','new',count);
+  const before=captureNodeInsertion(state,'root',['new'],count);
   state.nodes.new={id:'new',parentId:'root',children:[],text:'',edgeOrder:'a9',edgeOutsideScope:true};
   children.push('new');state.nodes.root.collapsed=false;
   const after=inverseStatePatch(state,before);
@@ -47,7 +47,7 @@ it.each([50,20000])('append history, inverse and peer replay never read unrelate
 
 it('inverts insertion in the middle without overwriting the following sibling',()=>{
   const state:any={nodes:{root:{children:['a','b']}}};
-  const before=captureNodeInsertion(state,'root','new',1);
+  const before=captureNodeInsertion(state,'root',['new'],1);
   state.nodes.new={id:'new',children:[]};state.nodes.root.children.splice(1,0,'new');
   const after=inverseStatePatch(state,before);
   applyStatePatch(state,before);expect(state.nodes.root.children).toEqual(['a','b']);
@@ -58,9 +58,9 @@ it.each([false,true])('saves insertion undo/redo with a valid edge key (creation
   const state:any={rootId:'root',nodes:{root:{id:'root',parentId:null,children:['a'],text:'root'},a:{id:'a',parentId:'root',children:[],text:'a',edgeOrder:'a0'}}};
   let remote=structuredClone(state);
   const tracker=new SaveStateTracker(structuredClone(state),state,{indexedEdges:true});
-  const before=captureNodeInsertion(state,'root','new',1);
+  const before=captureNodeInsertion(state,'root',['new'],1);
   state.nodes.new={id:'new',parentId:'root',children:[],text:'new'};state.nodes.root.children.push('new');
-  assignInsertionOrder(state,before,'new',1,()=>tracker.markParentEdge('new',1));
+  assignInsertionOrder(state,before,['new'],1,()=>tracker.markParentEdge('new',1));
   const save=()=>{
     const capture=tracker.capture(),result=applyChanges(remote,capture.changes);
     expect(result.ok).toBe(true);if(result.ok)remote=result.state;
@@ -75,13 +75,38 @@ it.each([false,true])('saves insertion undo/redo with a valid edge key (creation
   expect(remote.nodes.new.edgeOrder).toBe(state.nodes.new.edgeOrder);
 });
 
+it.each([0,1,2])('inserts leaves side by side at slot %i as one edit for the save, undo, redo and a peer',index=>{
+  const leaf=(id:string,edgeOrder?:string)=>({id,parentId:'root',children:[],text:id,...(edgeOrder?{edgeOrder}:{})});
+  const state:any={rootId:'root',nodes:{root:{id:'root',parentId:null,children:['a','b'],text:'root'},a:leaf('a','a0'),b:leaf('b','a1')}};
+  const peer=structuredClone(state),ids=['x','y','z'];
+  let remote=structuredClone(state);
+  const tracker=new SaveStateTracker(structuredClone(state),state,{indexedEdges:true});
+  const before=captureNodeInsertion(state,'root',ids,index);
+  for(const id of ids)state.nodes[id]=leaf(id);
+  state.nodes.root.children.splice(index,0,...ids);
+  assignInsertionOrder(state,before,ids,index,()=>tracker.markParentEdge('x',index));
+  const after=inverseStatePatch(state,before),order=['a','b'];order.splice(index,0,...ids);
+  expect(after.records.map(record=>record.id)).toEqual(ids);
+  const saved=(expected:string[])=>{
+    const capture=tracker.capture(),result=applyChanges(remote,capture.changes);
+    expect([...new Set(capture.changes.map(change=>change.key[0]))].sort()).toEqual(ids);
+    expect(result.ok).toBe(true);if(result.ok)remote=result.state;
+    capture.accept();
+    expect(state.nodes.root.children).toEqual(expected);expect(remote.nodes.root.children).toEqual(expected);
+  };
+  saved(order);
+  applyStatePatch(peer,after);expect(peer).toEqual(state);
+  applyStatePatch(state,before);tracker.mark(before.touches);saved(['a','b']);
+  applyStatePatch(state,after);tracker.mark(after.touches);saved(order);
+});
+
 it('restores the absence of keys on new neighbours in the same insertion transaction',()=>{
   const state:any={nodes:{root:{children:[]}}};
   const tracker=new SaveStateTracker(structuredClone(state),state,{indexedEdges:true});
   state.nodes.a={parentId:'root',children:[]};state.nodes.root.children.push('a');
-  const before=captureNodeInsertion(state,'root','new',1);
+  const before=captureNodeInsertion(state,'root',['new'],1);
   state.nodes.new={parentId:'root',children:[]};state.nodes.root.children.push('new');
-  assignInsertionOrder(state,before,'new',1,()=>tracker.markParentEdge('new',1));
+  assignInsertionOrder(state,before,['new'],1,()=>tracker.markParentEdge('new',1));
   expect(before.fields?.map(field=>field.id)).toEqual(['root','a']);
   const after=inverseStatePatch(state,before);
   applyStatePatch(state,before);expect(state.nodes.a.edgeOrder).toBeUndefined();

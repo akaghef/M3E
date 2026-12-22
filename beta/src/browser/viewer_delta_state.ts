@@ -95,23 +95,23 @@ export function captureNodeFields(state: object, ids: readonly string[], keys: r
   return {touches:{nodes,edges:[]},records:[],fields:nodes.flatMap(id=>keys.map(key=>captureField(state,'nodes',id,key)))};
 }
 
-/** Before image for insertion of one fresh leaf. The parent's children are not
- * copied: undo removes the inserted slot; redo captures that slot and leaf. */
-export function captureNodeInsertion(state: object, parent: string, id: string, index: number): StatePatch {
-  const patch = captureStatePatch(state, {nodes:[id],edges:[id]});
+/** Before image for insertion of fresh leaves side by side. The parent's children are not
+ * copied: undo removes the inserted slots; redo captures those slots and leaves. */
+export function captureNodeInsertion(state: object, parent: string, ids: readonly string[], index: number): StatePatch {
+  const patch = captureStatePatch(state, {nodes:ids,edges:ids});
   patch.fields = captureNodeFields(state, [parent], ['collapsed']).fields;
-  patch.children = [{id:parent,index,values:[],deleteCount:1}];
-  patch.touches.nodes = [id,parent];
+  patch.children = [{id:parent,index,values:[],deleteCount:ids.length}];
+  patch.touches.nodes = [...ids,parent];
   return patch;
 }
 
 /** Keep the key-assignment write set in the same insertion history, including
- * any not-yet-keyed neighbouring leaves. The fresh leaf is already a record. */
-export function assignInsertionOrder(state: object, patch: StatePatch, id: string, index: number, assign: () => void): void {
-  const history = new ChildOrderHistory(); history.recordEdgeOrders(state, id, index);
-  const fields = history.patch().fields!.filter(field=>field.id!==id);
+ * any not-yet-keyed neighbouring leaves. The fresh leaves are already records. */
+export function assignInsertionOrder(state: object, patch: StatePatch, ids: readonly string[], index: number, assign: () => void): void {
+  const history = new ChildOrderHistory(); history.recordEdgeOrders(state, ids[0]!, index);
+  const fresh = new Set(ids), fields = history.patch().fields!.filter(field=>!fresh.has(field.id));
   patch.fields!.push(...fields);
   patch.touches.nodes = [...new Set([...patch.touches.nodes!,...fields.map(field=>field.id)])];
-  patch.touches.edges = [id,...fields.map(field=>field.id)];
+  patch.touches.edges = [...ids,...fields.map(field=>field.id)];
   assign();
 }

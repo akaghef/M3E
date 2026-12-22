@@ -93,7 +93,7 @@ import { resolveMarkdownFilePreviewTarget, type MarkdownFilePreviewTarget } from
 import { parseMmText, treeToMm } from "../shared/mm_exporter";
 import { nearestEdgePortSideForGraphLinkEdit } from "./edge_adapters/graphlink_endpoint_edit";
 import { buildTableViewModel, directTableViewChildren, renderTableViewHtml } from "./table_view";
-import { postSaveCommand, SaveStateTracker, type SaveTouches } from "./save_command";
+import { postSaveCommand, SaveStateTracker, unionTouches, type SaveTouches } from "./save_command";
 import { sameValue } from "../shared/map_changes";
 import { childrenOnScope, edgeScopeRootOf, isWithinScope, parentScopeRootOf } from "../shared/scope_plane";
 import { scopeView } from "./scope_view_client";
@@ -815,7 +815,7 @@ let retainedTree: TreeReorder | null = null;
 const retainedSceneBounds = new SceneBounds();
 let incrementalProjection = false;
 let localEditBatchDepth = 0;
-let localEditBatchPending = false;
+const localEditBatch: Array<SaveTouches | undefined> = [];
 let renderRevision = 0;
 let snapshotNodeCache = new WeakMap<SVGGraphicsElement, { key: string; value: RenderNode }>();
 let snapshotEdgeCache = new WeakMap<SVGGeometryElement, { key: string; value: RenderEdge }>();
@@ -12873,16 +12873,21 @@ function addSibling(): void {
 }
 
 function insertChild(parent: TreeNode, index: number, anchorId: string, expand: boolean): void {
-  const before = nodeViewportAnchor(anchorId), id = newId();
-  const beforeInsert = !concretenessView && viewState.concretenessLevel === 0 && saveStateTracker?.state === map!.state && saveStateTracker.hasIndexedEdges ? captureNodeInsertion(map!.state, parent.id, id, index) : undefined;
+  insertLeaves(parent, index, [createNodeRecord(newId(), parent.id, "")], anchorId, expand);
+}
+
+/** Fresh leaves side by side as one edit. Undo, the save and the other tabs get the leaves and the keys beside them, not the map. */
+function insertLeaves(parent: TreeNode, index: number, leaves: TreeNode[], anchorId: string, expand: boolean): void {
+  const before = nodeViewportAnchor(anchorId), ids = leaves.map(leaf => leaf.id);
+  const beforeInsert = !concretenessView && viewState.concretenessLevel === 0 && saveStateTracker?.state === map!.state && saveStateTracker.hasIndexedEdges ? captureNodeInsertion(map!.state, parent.id, ids, index) : undefined;
   pushUndoSnapshot(beforeInsert?.touches, undefined, beforeInsert);
-  map!.state.nodes[id] = createNodeRecord(id, parent.id, "");
-  placeEdgeOnOpenScope(map!.state.nodes[id]!);
-  parent.children.splice(index, 0, id);
-  if (beforeInsert) assignInsertionOrder(map!.state, beforeInsert, id, index, () => saveStateTracker!.markParentEdge(id, index));
+  for (const leaf of leaves) { map!.state.nodes[leaf.id] = leaf; placeEdgeOnOpenScope(leaf); }
+  parent.children.splice(index, 0, ...ids);
+  if (beforeInsert) assignInsertionOrder(map!.state, beforeInsert, ids, index, () => saveStateTracker!.markParentEdge(ids[0]!, index));
   if (expand) { viewState.collapsedIds.delete(parent.id); parent.collapsed = false; }
-  setSingleSelection(id, false);
-  touchDocument(true);
+  setSingleSelection(ids[0]!, false);
+  const inserted = beforeInsert && inverseStatePatch(map!.state, beforeInsert);
+  touchDocument(true, inserted?.touches, false, inserted);
   preserveNodeViewportAnchor(anchorId, before);
   nudgeActiveNodeIntoView({ animate: false });
   focusBoard(board);
@@ -13586,10 +13591,7 @@ function createNodeByDirectionAndEdit(direction: "breadth" | "depth", commitEdit
     else addSibling();
   } finally {
     localEditBatchDepth--;
-    if (!localEditBatchDepth && localEditBatchPending) {
-      localEditBatchPending = false;
-      touchDocument(true);
-    }
+    if (!localEditBatchDepth && localEditBatch.length) settleDocument(true, unionTouches(localEditBatch.splice(0)));
   }
   nudgeActiveNodeIntoView({ animate: false });
   startInlineEdit(viewState.selectedNodeId, { nudgeIntoView: false });
@@ -14634,10 +14636,13 @@ function touchDocument(incremental = false, touches?: SaveTouches, alreadyDrawn 
   }
   markSaveChanges(touches);
   if (patch) deltaBroadcast?.childOrder(patch.children||[],patch.fields);
-  if (incremental && localEditBatchDepth) {
-    localEditBatchPending = true;
-    return;
-  }
+  if (incremental && localEditBatchDepth) localEditBatch.push(touches);
+  else settleDocument(incremental, touches, alreadyDrawn, patch);
+}
+
+/** The rest of an edit, after its write set has been marked: normalize, draw, save and tell the other tabs. */
+function settleDocument(incremental: boolean, touches?: SaveTouches, alreadyDrawn = false, patch?: StatePatch): void {
+  if (!map) return;
   if (!touches) syncLinearNotesToDocState();
   if (!alreadyDrawn) syncMapModelStateFromRuntime(touches);
   map.savedAt = nowIso();
