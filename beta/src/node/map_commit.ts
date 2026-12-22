@@ -27,7 +27,7 @@ export interface CommitSuccess {
 export interface CommitFailure {
   ok: false;
   /** ENGINE_BEHIND: a read asked for a commit the store does not hold yet (minSeq). */
-  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "ENGINE_BEHIND";
+  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "ENGINE_BEHIND" | "BLOB_MISSING";
   conflicts: FieldConflict[];
   current: { savedAt: string; state: object } | null;
   message?: string;
@@ -157,6 +157,7 @@ function commitWithIssuer(store: RecordWorkspaceStore, mapId: string, command: M
     : result.code === "NOT_FOUND" ? "NOT_FOUND"
     : result.code === "CONFLICT" ? "CONFLICT"
     : result.code === "INVALID_STATE" ? "INVALID_STATE"
+    : result.code === "BLOB_MISSING" ? "BLOB_MISSING"
     : "INVALID_COMMAND";
   return { ok: false, code, conflicts: result.conflicts, current: result.current, message: result.message };
 }

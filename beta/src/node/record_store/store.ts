@@ -13,7 +13,9 @@ import { createHash, randomUUID } from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import type { BlobRef } from "../../shared/blob_ref";
 import { applyChanges, diffState, nonEmptyChanges, type FieldConflict, type MapCommand, type RecordChange } from "../../shared/map_changes";
+import { blobRefsOfChanges } from "../../shared/record_model/blob_refs";
 import { advanceDecay, readDecay } from "../../shared/record_model/decay";
 import { builtinExtensionDef, BUILTIN_EXTENSION_DEFS } from "../../shared/record_model/builtin_defs";
 import { extensionDefShapeError, fillRequiredDefaults } from "../../shared/record_model/extensions";
@@ -78,7 +80,7 @@ export interface CommitSuccess {
 
 export interface CommitFailure {
   ok: false;
-  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "SAME_ID_DIFFERENT_CONTENT" | "ENGINE_BEHIND";
+  code: "NOT_FOUND" | "CONFLICT" | "INVALID_STATE" | "INVALID_COMMAND" | "SAME_ID_DIFFERENT_CONTENT" | "ENGINE_BEHIND" | "BLOB_MISSING";
   conflicts: FieldConflict[];
   current: { savedAt: string; state: object } | null;
   /** Why, for the codes that are not field conflicts. */
@@ -183,6 +185,7 @@ type CommandResultLine = { afterSeq: number } & (
   { commandId: string; entry: StoredCommandEntry } | { forget: string[] }
 );
 
+// BLOB_MISSING is not here: the bytes may arrive later, and the same commandId is then committed.
 const REMEMBERED_REJECTIONS = new Set(["CONFLICT", "INVALID_STATE", "INVALID_COMMAND"]);
 
 type Dict = Record<string, unknown>;
@@ -369,6 +372,8 @@ export class RecordWorkspaceStore {
   private readonly bases = new Map<string, SnapshotRecord[]>();
 
   private capture: ((command: SyncCommand, issuer: string, at: string, mapName: string) => void) | undefined;
+  /** Set only on a remote. A device may refer to a blob that only the remote holds. */
+  private blobHas: ((ref: BlobRef) => boolean) | undefined;
   readonly mapChanges = new MapRecordChanges();
   private committed: ((line: JournalLine) => void) | undefined;
   private readonly now: () => string;
@@ -744,6 +749,16 @@ export class RecordWorkspaceStore {
   /** Install the durable outbox writer once a local working store is ready. */
   setCapture(capture: NonNullable<RecordWorkspaceStore["capture"]>): void {
     this.capture = capture;
+  }
+
+  /** From now on a Command that refers to a blob `has` does not know is refused. For a remote. */
+  setBlobCheck(has: (ref: BlobRef) => boolean): void {
+    this.blobHas = has;
+  }
+
+  /** The blobs these changes refer to. Without one, the definitions are not read. */
+  blobRefsOf(changes: readonly RecordChange[]): BlobRef[] {
+    return blobRefsOfChanges(changes, this.knownDefs());
   }
 
   /** Import exact committed lines into a confirmed store. Reopen it before reading map caches. */
@@ -1759,6 +1774,10 @@ export class RecordWorkspaceStore {
   ): CommitResult {
     const warm = entry ? this.warm(entry) : undefined;
     const current = (): CommitFailure["current"] => (entry ? this.currentOf(entry) : null);
+    const { blobHas } = this;
+    if (blobHas && this.blobRefsOf(changes).some((ref) => !blobHas(ref))) {
+      return this.failure("BLOB_MISSING", current(), "画像の実体が見つかりません。");
+    }
     const clientConflicts = (conflicts: FieldConflict[]): FieldConflict[] => {
       const known = entry ? this.aliasesOf(entry) : undefined;
       const added = translated?.aliases ?? [];
@@ -2039,6 +2058,11 @@ export class RecordWorkspaceStore {
     };
     this.noteNamedSnapshots(result.replaced, line.ops);
     return { ok: true, savedAt: committedAt, seq, replayed: false };
+  }
+
+  private *knownDefs(): Iterable<ExtensionDefRecord> {
+    for (const record of this.extensionDefs.values()) if (record.kind === "extensionDef") yield record;
+    yield* BUILTIN_EXTENSION_DEFS;
   }
 
   /** Definitions in force for this commit: the workspace set, then this Command's puts and deletes. */

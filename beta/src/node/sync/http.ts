@@ -15,6 +15,7 @@
  */
 import type http from "http";
 import { activeRecordStore, localModeStore, recordStoreDir } from "../record_store/active";
+import type { RecordWorkspaceStore } from "../record_store/store";
 import { sameSyncIdentity, type SyncIdentity } from "../record_store/sync_types";
 import type { ConnectionIdentity } from "./issuer";
 import { awaitDurableCommit } from "../map_commit";
@@ -91,27 +92,50 @@ function noStore(res: http.ServerResponse): void {
   sendSyncJson(res, 503, { ok: false, code: "NOT_FOUND", error: "Sync runs on the record store." });
 }
 
+export interface SyncSession {
+  store: RecordWorkspaceStore;
+  identity: SyncIdentity;
+  /** Whether the request names a history. Undefined: another one, and the refusal is sent. */
+  fence(provided: Partial<SyncIdentity>): boolean | undefined;
+}
+
+/** What every route between a device and its remote starts with. Null: the refusal is sent. */
+export function openSyncSession(res: http.ServerResponse): SyncSession | null {
+  if (localModeStore()) {
+    sendSyncJson(res, 409, { ok: false, code: "LOCAL_MODE", error: "Only the remote confirms Commands." });
+    return null;
+  }
+  const store = activeRecordStore();
+  if (!store) {
+    noStore(res);
+    return null;
+  }
+  const identity = store.syncIdentity();
+  const fence = (provided: Partial<SyncIdentity>): boolean | undefined => {
+    const scoped = Object.keys(identity).some((key) => Object.prototype.hasOwnProperty.call(provided, key));
+    if (!scoped || sameSyncIdentity(identity, provided)) return scoped;
+    sendSyncJson(res, 409, { ...identity, ok: false, code: "FENCED", error: "Workspace or history does not match." });
+    return undefined;
+  };
+  return { store, identity, fence };
+}
+
+export function identityFromQuery(params: URLSearchParams): Partial<SyncIdentity> {
+  const provided: Partial<SyncIdentity> = {};
+  if (params.has("workspaceId")) provided.workspaceId = params.get("workspaceId")!;
+  if (params.has("historyId")) provided.historyId = params.get("historyId")!;
+  if (params.has("epoch")) provided.epoch = Number(params.get("epoch"));
+  return provided;
+}
+
 export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname !== "/api/sync/push" && url.pathname !== "/api/sync/pull" && url.pathname !== "/api/sync/clone") return false;
   try {
-    if (localModeStore()) {
-      sendSyncJson(res, 409, { ok: false, code: "LOCAL_MODE", error: "Only the remote confirms Commands." });
-      return true;
-    }
-    const store = activeRecordStore();
-    if (!store) {
-      noStore(res);
-      return true;
-    }
+    const session = openSyncSession(res);
+    if (!session) return true;
+    const { store, identity, fence } = session;
     const storeDir = recordStoreDir() ?? "";
-    const identity = store.syncIdentity();
-    const fence = (provided: Partial<SyncIdentity>): boolean | undefined => {
-      const scoped = Object.keys(identity).some((key) => Object.prototype.hasOwnProperty.call(provided, key));
-      if (!scoped || sameSyncIdentity(identity, provided)) return scoped;
-      sendSyncJson(res, 409, { ...identity, ok: false, code: "FENCED", error: "Workspace or history does not match." });
-      return undefined;
-    };
     if (url.pathname === "/api/sync/push") {
       if (req.method !== "POST") {
         sendSyncJson(res, 405, { ok: false, error: "Method not allowed." });
@@ -142,11 +166,7 @@ export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.
       return true;
     }
     const params = url.searchParams;
-    const provided: Partial<SyncIdentity> = {};
-    if (params.has("workspaceId")) provided.workspaceId = params.get("workspaceId")!;
-    if (params.has("historyId")) provided.historyId = params.get("historyId")!;
-    if (params.has("epoch")) provided.epoch = Number(params.get("epoch"));
-    if (fence(provided) === undefined) return true;
+    if (fence(identityFromQuery(params)) === undefined) return true;
     if (url.pathname === "/api/sync/clone") {
       if (req.method !== "GET") {
         sendSyncJson(res, 405, { ok: false, error: "Method not allowed." });

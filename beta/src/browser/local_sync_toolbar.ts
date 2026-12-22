@@ -42,10 +42,12 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
   let busy = false;
   let refreshing = false;
   let latest = initial;
-  const render = (message = "") => {
+  // Why the last push or pull failed. It stays until the next one, so that it can be read.
+  let failure = "";
+  const render = (message = failure) => {
     state.textContent = `${connectionText[latest.remote.state]} · ${latest.unsent} unsent · ${latest.conflicts} conflicts${message}`;
   };
-  const refresh = async (message = "") => {
+  const refresh = async (message?: string) => {
     if (refreshing) return;
     refreshing = true;
     try {
@@ -60,16 +62,20 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
   const run = async (action: "push" | "pull") => {
     if (busy) return;
     busy = push.disabled = pull.disabled = true;
-    let message = "";
+    failure = "";
+    let message: string | undefined;
     try {
       if (!await prepare()) {
         message = " · Save pending edits first";
         return;
       }
       const res = await fetch(`/api/sync/local/${action}`, { method: "POST" });
-      if (!res.ok) message = " · Sync failed";
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null) as { error?: string } | null;
+        failure = ` · ${refusal?.error || "Sync failed"}`;
+      }
     } catch {
-      message = " · Sync failed";
+      failure = " · Sync failed";
     } finally {
       busy = push.disabled = pull.disabled = false;
       await refresh(message);
