@@ -76,6 +76,11 @@ export function blobRefsOfChanges(changes: readonly RecordChange[], defs: Iterab
     if (mode) push(value, mode);
   };
 
+  const takeAll = (attributes: unknown): void => {
+    if (attributes === null || typeof attributes !== "object" || Array.isArray(attributes)) return;
+    for (const [attributeKey, value] of Object.entries(attributes)) take(attributeKey, value);
+  };
+
   for (const change of changes) {
     if (change.op !== "create" && change.op !== "update") continue;
     if (change.kind === "attribute") {
@@ -83,10 +88,11 @@ export function blobRefsOfChanges(changes: readonly RecordChange[], defs: Iterab
       if (typeof attributeKey === "string") take(attributeKey, change.after?.value);
       continue;
     }
-    if (change.kind !== "node") continue;
-    const edgeAttributes = change.after?.edgeAttributes;
-    if (edgeAttributes === null || typeof edgeAttributes !== "object" || Array.isArray(edgeAttributes)) continue;
-    for (const [attributeKey, value] of Object.entries(edgeAttributes)) take(attributeKey, value);
+    if (change.kind !== "node" && change.kind !== "graph-link") continue;
+    // The viewer and MCP send each attribute as its own change, but a Command may carry them
+    // inside the owner's body, and applying it stores them.
+    takeAll(change.after?.attributes);
+    if (change.kind === "node") takeAll(change.after?.edgeAttributes);
   }
   return out;
 }

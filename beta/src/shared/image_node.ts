@@ -111,9 +111,3 @@ export function imageFrame(width: number, height: number): { w: number; h: numbe
   const scale = Math.min(1, FRAME_MAX_W / width, FRAME_MAX_H / height);
   return { w: Math.max(FRAME_MIN_W, width * scale), h: Math.max(FRAME_MIN_H, height * scale) };
 }
-
-/** `original` when the frame's longest side times zoom times 2 is above the thumbnail's longest side. */
-export function imageDetail(frame: { w: number; h: number }, zoom: number): "thumb" | "original" {
-  const longest = Math.max(frame.w, frame.h);
-  return longest * zoom * 2 > THUMB_SIDE ? "original" : "thumb";
-}

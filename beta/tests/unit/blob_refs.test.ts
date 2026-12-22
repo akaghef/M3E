@@ -93,11 +93,14 @@ describe("blobRefsOfChanges", () => {
     ], [])).toEqual([]);
   });
 
-  it("does not read attributes that travel only inside a node body", () => {
+  it("reads attributes that a Command carries inside the body of a node or a relation edge", () => {
     const changes: RecordChange[] = [
-      { kind: "node", key: ["n"], op: "create", after: { attributes: { "m3e:nodeType:image/blob": A } } },
+      { kind: "node", key: ["n"], op: "create", after: { attributes: { "m3e:nodeType:image/blob": A, plain: C } } },
+      { kind: "node", key: ["n"], op: "update", after: { attributes: { "m3e:nodeType:image/files": [D] } } },
       { kind: "graph-link", key: ["l"], op: "create", after: { attributes: { "m3e:relationEdge:shot/blob": B } } },
+      { kind: "node", key: ["gone"], op: "delete", before: { attributes: { "m3e:nodeType:image/blob": E } } },
+      { kind: "node", key: ["empty"], op: "create", after: { attributes: {} } },
     ];
-    expect(blobRefsOfChanges(changes, [image, link])).toEqual([]);
+    expect(blobRefsOfChanges(changes, [image, link])).toEqual([A, D, B]);
   });
 });

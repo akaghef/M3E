@@ -3,8 +3,6 @@ import {
   IMAGE_EXTENSION,
   IMAGE_EXTENSION_DEF,
   IMAGE_EXTENSION_REF,
-  THUMB_SIDE,
-  imageDetail,
   imageFrame,
   readImage,
   writeImage,
@@ -102,7 +100,7 @@ describe("readImage and writeImage", () => {
   });
 });
 
-describe("imageFrame and imageDetail", () => {
+describe("imageFrame", () => {
   it("fits inside 240 by 180, never enlarges, then raises each side to 40 by 30", () => {
     expect(imageFrame(240, 180)).toEqual({ w: 240, h: 180 });
     expect(imageFrame(1000, 500)).toEqual({ w: 240, h: 120 });
@@ -119,20 +117,5 @@ describe("imageFrame and imageDetail", () => {
       expect(imageFrame(width, height)).toEqual({ w: 40, h: 30 });
     }
     expect(imageFrame("10" as unknown as number, 10)).toEqual({ w: 40, h: 30 });
-  });
-
-  it("picks original only when the longest side times zoom times 2 is above the thumbnail side", () => {
-    expect(THUMB_SIDE).toBe(480);
-    expect(imageDetail({ w: 240, h: 180 }, 1)).toBe("thumb");
-    expect(imageDetail({ w: 240, h: 180 }, 1.001)).toBe("original");
-    expect(imageDetail({ w: 240, h: 180 }, 0.999)).toBe("thumb");
-    expect(imageDetail({ w: 40, h: 30 }, 6)).toBe("thumb");
-    expect(imageDetail({ w: 40, h: 30 }, 6.001)).toBe("original");
-    expect(imageDetail({ w: 40, h: 180 }, 4 / 3)).toBe("thumb");
-    expect(imageDetail({ w: 40, h: 180 }, 4 / 3 + 0.001)).toBe("original");
-    expect(imageDetail({ w: 240, h: 180 }, 0)).toBe("thumb");
-    expect(imageDetail({ w: 240, h: 180 }, -1)).toBe("thumb");
-    expect(imageDetail({ w: 240, h: 180 }, Number.POSITIVE_INFINITY)).toBe("original");
-    expect(imageDetail({ w: 240, h: 180 }, Number.NaN)).toBe("thumb");
   });
 });
