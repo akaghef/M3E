@@ -155,7 +155,7 @@ workspace を remote へ移したら、移す前の端末の workspace データ
 )
 ```
 
-バックアップは `/api/sync/clone` が返す `snapshotSeq` 時点の portable snapshot 全体を保存する。journal、commit index、archive は取得対象外。MacBook のスリープや tailnet 未接続が続けば、取得間隔は 1 時間を超える。復旧確認は実データのない試験用 Neo4j（127.0.0.1:7688）で行う。`M3E_NEO4J_BOLT=bolt://127.0.0.1:7688` を付けて `record_store_cli.js --create <name> --from-export <jsonl>` で取り込み、`record_store_cli.js --inspect <name>` で検査し、終わったら `record_store_cli.js --drop <name>` で消す。
+バックアップは `/api/sync/clone` が返す `snapshotSeq` 時点の portable snapshot 全体を保存する。record が参照する画像も、`backup_dir` の `blobs/` に写す。画像は内容のハッシュで名前が決まるので、まだ無いものだけを取得し、世代の整理では消さない。写せない画像があれば、record を保存したあとに理由を出し、exit code 1 で終わる。画像ごと戻すときは、`blobs/` を戻す先の data directory に写す。journal、commit index、archive は取得対象外。MacBook のスリープや tailnet 未接続が続けば、取得間隔は 1 時間を超える。復旧確認は実データのない試験用 Neo4j（127.0.0.1:7688）で行う。`M3E_NEO4J_BOLT=bolt://127.0.0.1:7688` を付けて `record_store_cli.js --create <name> --from-export <jsonl>` で取り込み、`record_store_cli.js --inspect <name>` で検査し、終わったら `record_store_cli.js --drop <name>` で消す。
 
 ## アクセス境界
 

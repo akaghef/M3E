@@ -6,6 +6,7 @@ import { validateM3eApiUrl } from './remote_access';
 import { encodeToon, formatMindmap, MINDMAP_PROPERTIES, type MindmapPage } from './mindmap_output';
 import { MCP_SURFACE_VIEWS } from '../shared/surface_layout';
 import { MCP_AUXILIARY_HEADER, MCP_FOCUS_BEARER, MCP_FOCUS_TOKEN } from './mcp_focus';
+import { ImageFilesRefused, sendImages, type UploadImage } from './mcp_image_files';
 
 export { validateM3eApiUrl } from './remote_access';
 
@@ -87,6 +88,7 @@ const contentPatch = {
     fill: styleText, border: styleText, text: styleText, status: styleText, urgency: styleLevel, importance: styleLevel,
   }).strict().optional().describe('Merge selected keys into the current Style. Null removes a key.'),
 };
+const imageFileSchema = z.object({ path: z.string().min(1).max(4096).describe('Absolute path of a PNG, JPEG or WebP file, at most 15 MB.') }).strict();
 const outputFormat = z.enum(['MF-T', 'MF-L', 'MF-MM', 'MF-ME', 'MF-MS']);
 const stateOptions = {
   depth: z.number().int().nonnegative().optional().describe('Maximum parent edges from the target. Omit for unlimited depth.'),
@@ -123,8 +125,9 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     authenticated.set('Authorization', MCP_FOCUS_BEARER + focusToken);
     return authenticated;
   }
-  async function request(path: string, init: RequestInit = {}, timeoutMs = timeout): Promise<RecordValue> {
+  async function request(path: string, init: RequestInit = {}, timeoutMs = timeout, whenAbsent?: string): Promise<RecordValue> {
     const response = await fetcher(`${apiUrl}${path}`, { ...init, headers: headersForBeta(init.headers), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    if (whenAbsent && response.status === 404) throw new Error(whenAbsent);
     if (!response.ok && response.status !== 503 && (response.status < 400 || response.status >= 500)) throw new Error(`The local M3E app returned HTTP ${response.status}. Check that Beta is running with MCP support.`);
     const result = record(await response.json());
     if (typeof result.ok !== 'boolean') throw new Error('The local M3E app returned an invalid response. Check that Beta includes MCP support.');
@@ -135,6 +138,10 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   const call = (name: string, args: RecordValue, auxiliary = false) => request('/api/mcp/call', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(auxiliary && focusToken ? { [MCP_AUXILIARY_HEADER]: '1' } : {}) }, body: JSON.stringify({ name, arguments: args }),
   }, name === 'm3e_cypher' ? options.requestTimeoutMs ?? 25_000 : timeout);
+
+  // The server tells the format from the bytes, not from this Content-Type.
+  const uploadImage: UploadImage = bytes => request('/api/blobs', { method: 'POST', headers: { 'Content-Type': 'image/*' }, body: new Uint8Array(bytes) },
+    120_000, 'The local M3E app does not accept images yet. Update M3E, then retry.');
 
   async function doc(key: string): Promise<string> {
     const result = await request(`/api/mcp/docs?name=${encodeURIComponent(key)}`);
@@ -234,7 +241,7 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
     }
     try {
       const tree = name === 'm3e_get' && args.kind === 'state';
-      const result = await call(name, tree ? { ...args, format: args.format ?? 'MF-T' } : args);
+      const result = await call(name, tree ? { ...args, format: args.format ?? 'MF-T' } : name === 'm3e_create' ? await sendImages(args, uploadImage) : args);
       if (name === 'm3e_context' && args.action === 'leave' && typeof args.context_id === 'string' && result.ok !== false) {
         watches.get(args.context_id)?.controller.abort(); watches.delete(args.context_id); contexts.delete(args.context_id);
       } else retain(result);
@@ -256,8 +263,9 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
       }
       return { content: [{ type: 'text', text: resultSummary(name, result) }], structuredContent: result, isError: result.ok === false };
     } catch (error) {
-      const message = error instanceof Error && error.message.startsWith('The local M3E app') ? error.message : 'M3E could not be reached. Check that the local Beta app is running, then retry.';
-      return { isError: true, content: [{ type: 'text', text: message }], structuredContent: { ok: false, error: { code: 'backend_unavailable', message } } };
+      const refused = error instanceof ImageFilesRefused;
+      const message = refused || error instanceof Error && error.message.startsWith('The local M3E app') ? error.message : 'M3E could not be reached. Check that the local Beta app is running, then retry.';
+      return { isError: true, content: [{ type: 'text', text: message }], structuredContent: { ok: false, error: { code: refused ? 'IMAGE_REFUSED' : 'backend_unavailable', message } } };
     }
   }
 
@@ -286,8 +294,8 @@ export function createM3eMcpServer(options: M3eMcpOptions = {}): { server: McpSe
   }, args => invoke('m3e_cypher', args));
   server.registerTool('m3e_create', {
     title: 'Create M3E content',
-    description: 'Create beneath target (destination parent; defaults to retained focus). kind node uses text; kind copy uses source and copies the complete source subtree while preserving content, structure and metadata; kind import_mfh uses mfh to create an entire hierarchy atomically. kind import_structure takes structure {roots,nodes:[{id,title,parent,children,attributes?}], links?:[{source,target,label?,relation_type?,direction?}]} and import_key, atomically appends one explicitly requested scope and deduplicates retries. MF-H is Markdown heading tree text: # Root, ## Child, ### Grandchild; start with #, never skip levels, and use details: lines for heading details and attributes: lines containing a JSON object. Every heading creates an ordinary node, never a scope. Example mfh: "# Animals\n## Mammals\n### Whale". kind link creates a relation edge (non-tree relation) from source node to target node in the focused map, with optional label, relation_type and direction; it never changes tree ownership and returns the relation edge URI. IDs, placement and persistence are handled by existing Core. Preserve user Content/Topology/Layout/Style constraints; do not invent scope boundaries or recolor. Canon: m3e://docs/data-model and m3e://docs/map-manager.',
-    inputSchema: z.object({ kind: z.enum(['node', 'copy', 'import_mfh', 'import_structure', 'link']), context_id: contextSchema, target: targetSchema.optional(), text: z.string().min(1).max(32_000).optional(), attributes: attributesSchema, certainty: z.number().int().min(-1).max(100).optional().describe('Certainty of a non-alias node: 0 to 100 as a percentage, -1 unset. Omitted on create means -1.'), source: targetSchema.optional(), mfh: z.string().min(1).max(300_000).optional(), structure: z.object({ roots: z.array(z.string()), nodes: z.array(z.object({ id: z.string(), title: z.string(), parent: z.string().nullable(), children: z.array(z.string()), node_type: z.enum(["text", "meeting-card"]).optional(), extensions: z.array(z.string().min(1).max(200)).max(32).optional().describe("Extensions to attach, as name@version in string order, for example m3e:nodeType:money@1 (Database_Spec 10.4). Field values go in attributes <name>/<field>."), collapsed: z.boolean().optional(), attributes: attributesSchema }).passthrough()), links: z.array(z.object({ source: z.string().min(1).max(200), target: z.string().min(1).max(200), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional(), direction: z.enum(['none', 'forward', 'backward', 'both']).optional() }).strict()).max(1000).optional() }).passthrough().optional(), import_key: z.string().min(1).max(200).optional(), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional().describe('Relation type name with a prefix, such as rdfs:subClassOf or m3e:consist-of; use misc: for a name made up on the spot.'), direction: z.enum(['none', 'forward', 'backward', 'both']).optional(), deep: z.union([z.literal('new'), z.object({ target: z.string().min(1).max(4096) }).strict()]).optional().describe('On a deep scope, kind node must say new (a new Deep entity) or {target} (an existing Deep entity). Omitted on a rapid scope.'), expected_revision: revisionSchema, command_id: commandIdSchema }).strict(),
+    description: 'Create beneath target (destination parent; defaults to retained focus). kind node uses text; kind copy uses source and copies the complete source subtree while preserving content, structure and metadata; kind import_mfh uses mfh to create an entire hierarchy atomically. kind import_structure takes structure {roots,nodes:[{id,title,parent,children,attributes?}], links?:[{source,target,label?,relation_type?,direction?}]} and import_key, atomically appends one explicitly requested scope and deduplicates retries. kind images takes images [{path, text?, attributes?}] and adds one image node per PNG, JPEG or WebP file beneath target, in this order, in one commit; a node of import_structure becomes an image node with image {path}. Paths are absolute and are read on the device where this MCP connection runs; text defaults to the file name. If one file is refused, nothing is created. A part used by several parents is one image node with one relation edge per parent: for an Assembly, relation_type m3e:consist-of with the parent Assembly as source. MF-H is Markdown heading tree text: # Root, ## Child, ### Grandchild; start with #, never skip levels, and use details: lines for heading details and attributes: lines containing a JSON object. Every heading creates an ordinary node, never a scope. Example mfh: "# Animals\n## Mammals\n### Whale". kind link creates a relation edge (non-tree relation) from source node to target node in the focused map, with optional label, relation_type and direction; it never changes tree ownership and returns the relation edge URI. IDs, placement and persistence are handled by existing Core. Preserve user Content/Topology/Layout/Style constraints; do not invent scope boundaries or recolor. Canon: m3e://docs/data-model and m3e://docs/map-manager.',
+    inputSchema: z.object({ kind: z.enum(['node', 'copy', 'import_mfh', 'import_structure', 'link', 'images']), context_id: contextSchema, target: targetSchema.optional(), text: z.string().min(1).max(32_000).optional(), attributes: attributesSchema, certainty: z.number().int().min(-1).max(100).optional().describe('Certainty of a non-alias node: 0 to 100 as a percentage, -1 unset. Omitted on create means -1.'), source: targetSchema.optional(), mfh: z.string().min(1).max(300_000).optional(), structure: z.object({ roots: z.array(z.string()), nodes: z.array(z.object({ id: z.string(), title: z.string(), parent: z.string().nullable(), children: z.array(z.string()), node_type: z.enum(["text", "meeting-card"]).optional(), extensions: z.array(z.string().min(1).max(200)).max(32).optional().describe("Extensions to attach, as name@version in string order, for example m3e:nodeType:money@1 (Database_Spec 10.4). Field values go in attributes <name>/<field>."), collapsed: z.boolean().optional(), attributes: attributesSchema, image: imageFileSchema.optional() }).passthrough()), links: z.array(z.object({ source: z.string().min(1).max(200), target: z.string().min(1).max(200), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional(), direction: z.enum(['none', 'forward', 'backward', 'both']).optional() }).strict()).max(1000).optional() }).passthrough().optional(), import_key: z.string().min(1).max(200).optional(), images: z.array(imageFileSchema.extend({ text: z.string().min(1).max(32_000).optional(), attributes: attributesSchema }).strict()).min(1).max(100).optional(), label: z.string().min(1).max(4000).optional(), relation_type: z.string().min(1).max(200).optional().describe('Relation type name with a prefix, such as rdfs:subClassOf or m3e:consist-of; use misc: for a name made up on the spot.'), direction: z.enum(['none', 'forward', 'backward', 'both']).optional(), deep: z.union([z.literal('new'), z.object({ target: z.string().min(1).max(4096) }).strict()]).optional().describe('On a deep scope, kind node must say new (a new Deep entity) or {target} (an existing Deep entity). Omitted on a rapid scope.'), expected_revision: revisionSchema, command_id: commandIdSchema }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, args => invoke('m3e_create', args));
   server.registerTool('m3e_update', {

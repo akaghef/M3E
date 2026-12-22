@@ -9,6 +9,8 @@
 
 import fs from "fs";
 import path from "path";
+import { blobStoreFor } from "../blob/blob_store";
+import { currentDataDir } from "../data_dir";
 import { LocalSync } from "../sync/local";
 import { RecordWorkspaceStore } from "./store";
 import { SNAPSHOT_FORMAT, type SnapshotRecord } from "../../shared/record_model/types";
@@ -81,6 +83,13 @@ function emptyStoreRecords(workspaceId: string): SnapshotRecord[] {
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The remote refuses a commit that names a blob it does not hold. A device never does. */
+function withBlobCheck(store: RecordWorkspaceStore): RecordWorkspaceStore {
+  const blobs = blobStoreFor(currentDataDir());
+  store.setBlobCheck((ref) => blobs.has(ref));
+  return store;
+}
+
 /**
  * Opens the store before the server listens: the local mode stores, or the one Neo4j store of
  * `recordStoreName()`, made empty when it does not exist yet. While Neo4j does not answer it waits
@@ -100,13 +109,13 @@ export async function openActiveRecordStore(log: (message: string) => void = (me
         await startLocalMode();
       } else {
         try {
-          active = await RecordWorkspaceStore.openNeo4j(connection, name as string);
+          active = withBlobCheck(await RecordWorkspaceStore.openNeo4j(connection, name as string));
         } catch (error) {
           if (!/^No record store named /.test((error as Error).message)) throw error;
           const workspaceId = process.env.M3E_WORKSPACE_ID?.trim() || (name as string);
           await RecordWorkspaceStore.createInNeo4j(connection, name as string, emptyStoreRecords(workspaceId));
           log(`created the empty store ${name} in Neo4j`);
-          active = await RecordWorkspaceStore.openNeo4j(connection, name as string);
+          active = withBlobCheck(await RecordWorkspaceStore.openNeo4j(connection, name as string));
         }
       }
       if (attempt > 0) log("Neo4j answers; the store is open.");

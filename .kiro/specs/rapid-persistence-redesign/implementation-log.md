@@ -49,6 +49,33 @@
 
 ## 記録
 
+### 2026-12-22 空に近い database で作られた plan のまま、大きい確定が record 数の 2 乗の時間かかっていた
+
+- 種類: 性能
+- 書いた agent: 画像 node の作業をした session
+- 対象: `beta/src/node/neo4j_store/apply.ts` の `applyOps`（消す record と端点の逆引き）
+- 中身: Neo4j は、database がほぼ空のときに作った plan を cache し、そのまま使い続けた。逆引きの 4 つの query が、1 行ごとに index の全体を走査していた。試験用の Neo4j で、node 4,000 件の確定に 9.6 秒、20,000 件では 120 秒の制限を超えた。
+- 根拠: `EXPLAIN` の plan と、件数を変えた計測。直した後は 4,000 件で 1.5 秒、20,000 件で 4.4 秒。
+- 扱い: 実装で解消（`USING INDEX SEEK` を付けた）。`record_store_on_neo4j.test.ts` が、確定で使う全部の query を `EXPLAIN` し、走査が一つでもあれば失敗する。
+
+### 2026-12-22 viewer の貼り付けが、拡張と、文字列でない attribute と、確度を落としていた
+
+- 種類: 問題
+- 書いた agent: 画像 node の作業をした session
+- 対象: DB 仕様書 12.8（attribute は常に写す）、`beta/src/shared/clipboard_subtree.ts`、`beta/src/browser/viewer.ts` の写しと貼り付け
+- 中身: 写す値の一覧が決め打ちで、文字列の attribute と一部の欄だけを写していた。お金の node を写して貼ると、型（拡張）の付かないプレーンの node になり、数値の attribute、確度、有効期間、parent edge の attribute と拡張、relation edge の拡張が消える。MCP の写し（`copySubtree`）は record をそのまま写すので、この問題は無い。relation edge の拡張は、viewer が map を読み込む `ensureDocShape` でも落ちていた。このため、拡張の付いた relation edge を viewer で消すと、`before` に拡張が無いので CONFLICT で拒否される。
+- 根拠: 二つの写しと読み込みのコードを読んだ。拒否は `diffState` と `applyChanges` で再現した。直した後の試験は、直す前のコードで失敗する。
+- 扱い: 実装で解消（画像 node の作業枝。写す値の一覧を `clipboard_subtree.ts` の 1 か所に置いた）。これまでに貼り付けた node に落ちた値は戻らない。
+
+### 2026-12-22 お金とタスクの拡張の値は、確定のときに検査されていない
+
+- 種類: 問題
+- 書いた agent: 画像 node の作業をした session
+- 対象: DB 仕様書 10.2・10.5・10.9、`beta/src/shared/money_card.ts`、`beta/src/shared/record_model/invariants.ts` の検査 10
+- 中身: 検査は、定義のある拡張だけを見る。お金の定義は code の定数で、record として登録する口が無いので、不変条件 10 が働かない。仮に定義を読ませると、browser が `min`・`max`・`stated`（型 `int`）を文字列で書いているので、今できている保存が拒否される。画像の定義は組み込みの定義として検査するようにしたが、お金とタスクは加えていない。
+- 根拠: `defsFor` と `invariants.ts` の検査 10 を読んだ。値の書き方は `money_card.ts` と viewer の読み書きを読んだ。
+- 扱い: 未対応。直すには、保存済みの値を整数に書き換える Command、browser の書き方の変更、組み込みの定義への追加を、この順に行う。保存済みの値を変えるので akaghef の判断が要る。
+
 ### 2026-12-14 移行の独立判定器が format 3 に追いついておらず、SQLite から Neo4j への移行の関門に使えない
 
 - 種類: 問題

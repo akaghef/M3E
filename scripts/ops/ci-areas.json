@@ -31,6 +31,14 @@
       "tests": "all"
     },
     {
+      "name": "画像",
+      "paths": [
+        "beta/src/node/blob/**", "beta/src/node/data_dir.ts", "beta/src/shared/blob_ref.ts", "beta/src/shared/image_node.ts"
+      ],
+      "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
+      "tests": ["tests/unit/blob_*", "tests/unit/image_*", "tests/unit/accept_image*", "tests/unit/data_dir*"]
+    },
+    {
       "name": "表示と操作",
       "paths": [
         "beta/src/browser/**", "beta/src/rendering/**", "beta/src/labs/**", "beta/src/assets/**", "beta/src/workers/**",
@@ -52,7 +60,7 @@
         "tests/unit/tree_grab*", "tests/unit/reorder_insertion*", "tests/unit/view_filter*", "tests/unit/pinch_zoom*",
         "tests/unit/inline_node_editor*", "tests/unit/clipboard_subtree*", "tests/unit/concreteness_axis*",
         "tests/unit/graph_link_attributes*", "tests/unit/save_*", "tests/unit/autosave_status*", "tests/unit/markdown_renderer*",
-        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*"
+        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*", "tests/unit/image_*"
       ]
     },
     {

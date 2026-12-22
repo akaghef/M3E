@@ -6,11 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { blobStoreFor } from "../../src/node/blob/blob_store";
 import { activeRecordStore, closeActiveRecordStore, openActiveRecordStore } from "../../src/node/record_store/active";
 import { RecordWorkspaceStore } from "../../src/node/record_store/store";
 import { main as recordStoreCli } from "../../src/node/record_store_cli";
+import { handleBlobSyncHttp } from "../../src/node/sync/blob_sync_http";
 import { handleRecordSyncHttp } from "../../src/node/sync/http";
 import { backupRemoteClone } from "../../src/node/sync/remote_backup_cli";
+import type { BlobRef } from "../../src/shared/blob_ref";
+import { writeImage } from "../../src/shared/image_node";
 import { serializeSnapshot } from "../../src/shared/record_model/jsonl";
 import { richState, snapshotOf } from "./record_store_helpers";
 import { dropTestStores, testStoreName, TEST_NEO4J } from "./neo4j_test_store";
@@ -20,6 +24,7 @@ let backupDir: string;
 let server: Server;
 let url: string;
 let override: { body: unknown; status?: number } | undefined;
+let requested: string[];
 
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "m3e-remote-backup-"));
@@ -36,11 +41,13 @@ beforeEach(async () => {
   await RecordWorkspaceStore.createInNeo4j(TEST_NEO4J, name, snapshotOf([{ id: "map_a", state: richState() }]));
   await openActiveRecordStore();
   override = undefined;
+  requested = [];
   server = createServer(async (req, res) => {
+    requested.push(req.url!);
     if (override && req.url === "/api/sync/clone") {
       res.writeHead(override.status ?? 200, { "Content-Type": "application/json" });
       res.end(JSON.stringify(override.body));
-    } else if (!await handleRecordSyncHttp(req, res)) {
+    } else if (!await handleRecordSyncHttp(req, res) && !await handleBlobSyncHttp(req, res)) {
       res.writeHead(404).end();
     }
   });
@@ -115,4 +122,43 @@ it("rejects failed or invalid clone responses without writing or pruning", async
     await expect(backupRemoteClone(url, backupDir, 1)).rejects.toThrow(error);
   }
   expect(fs.readdirSync(backupDir)).toEqual([path.basename(existing)]);
+});
+
+it("copies the images of the records beside them, each once, and keeps them when it prunes", async () => {
+  const remote = blobStoreFor(root);
+  const copied = blobStoreFor(backupDir);
+  const image = (seed: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(seed.repeat(500))]);
+  const show = (id: string, blob: BlobRef, thumb?: BlobRef) => {
+    const store = activeRecordStore()!;
+    const next = structuredClone(store.getMapRow("map_a").state);
+    next.nodes[id]!.attributes ??= {};
+    writeImage(next.nodes[id] as Parameters<typeof writeImage>[0], { blob, width: 9, height: 9, mime: "image/jpeg", ...(thumb ? { thumb } : {}) });
+    expect(store.saveWholeMap("map_a", next, "human")).toMatchObject({ ok: true });
+  };
+  const blobRequests = () => requested.splice(0).filter((url) => url.startsWith("/api/sync/blobs/")).length;
+
+  await remote.write(image("unused"));
+  const first = await remote.write(image("a"));
+  const thumb = await remote.write(image("t"));
+  show("leaf", first, thumb);
+  await backupRemoteClone(url, backupDir, 1);
+  expect([first, thumb].every((ref) => copied.has(ref))).toBe(true);
+  expect(blobRequests()).toBe(2);
+
+  const second = await remote.write(image("b"));
+  show("inner", second);
+  await backupRemoteClone(url, backupDir, 1);
+  expect(blobRequests()).toBe(1);
+  expect(await copied.read(second)).toEqual(image("b"));
+  expect(await copied.read(first)).toEqual(image("a"));
+  expect(fs.readdirSync(backupDir)).toHaveLength(2); // One generation and the images.
+
+  // An image that is gone from the remote is reported; the records are saved all the same.
+  const lost = await remote.write(image("c"));
+  show("inner", lost);
+  fs.rmSync(path.join(root, "blobs"), { recursive: true });
+  const cli = path.resolve(__dirname, "../../dist/node/sync/remote_backup_cli.js");
+  const failure = await promisify(execFile)(process.execPath, [cli, url, backupDir, "5"]).catch((error) => error);
+  expect(failure).toMatchObject({ code: 1, stderr: expect.stringContaining("the remote does not hold 1 of the images") });
+  expect(fs.readdirSync(backupDir)).toHaveLength(3);
 });

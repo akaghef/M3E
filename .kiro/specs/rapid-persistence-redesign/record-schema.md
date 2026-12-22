@@ -147,7 +147,7 @@ on-disk format に効くものを確定し、format 2 とした。仕様の本�
 - journal の保持対象外の確定記録は、Neo4j の現在状態、再送結果、名前付き snapshot、定期 export の保全を検証して削減する。snapshot は Neo4j の状態であり、別の snapshot ファイルと journal の archive は置かない。減衰する量の累積 `{v[k], t}` と来歴は Neo4j の record に持つ。
 - 兄弟順は fractional indexing で、同じ親の下で `ord` は一意。同時の move は `seq` の順の LWW、cycle を作る move は拒否、interleaving を防ぐ。
 - 拡張: `extensionDef` のレコード（`name` と `version` が key）、node と edge の `extensions`（`name@version` の集合）、重ねられる、外しても値を残す、agent も定義できる、意味上の分類も拡張にする。parent edge に `relationType`・`attributes`・`extensions` の欄を足す。描画の宣言を定義に持たせる。
-- 拡張の欄の型の語彙は `string`・`int`・`float`・`bool`・`enum`・`time`・`timeExp`・`nodeRef`・`accountRef`・`list<T>`。canonical な時刻は ISO 8601 の UTC 文字列（ミリ秒、末尾 `Z`）で、cache と Neo4j は epoch ミリ秒の整数も持つ。
+- 拡張の欄の型の語彙は `string`・`int`・`float`・`bool`・`enum`・`time`・`timeExp`・`nodeRef`・`accountRef`・`blobRef`・`list<T>`。canonical な時刻は ISO 8601 の UTC 文字列（ミリ秒、末尾 `Z`）で、cache と Neo4j は epoch ミリ秒の整数も持つ。
 
 ## 3. 確定の仕組み（担当の判断。レビューを受けて初版を直した）
 

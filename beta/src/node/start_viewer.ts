@@ -17,11 +17,15 @@ import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand } from "./map_commit";
 import { nodeAttribution } from "./attribution";
 import { activeRecordStore, closeActiveRecordStoreOnSignal, localModeStore, openActiveRecordStore } from "./record_store/active";
+import { handleBlobSyncHttp } from "./sync/blob_sync_http";
 import { connectionFromRequest, handleRecordSyncHttp } from "./sync/http";
 import { handleLocalSyncHttp } from "./sync/local_http";
 import { accountForConnection, withVerifiedLogin } from "./sync/issuer";
 import { enforceMinSeq } from "./sync/min_seq";
 import { allowedLogin, movedToRemote, listenViewer } from "./remote_access";
+import { currentDataDir } from "./data_dir";
+import { blobStoreFor } from "./blob/blob_store";
+import { handleBlobHttp } from "./blob/blob_http";
 import type { MapCommand } from "../shared/map_changes";
 import { extractScopeView, ScopeViewError, SCOPE_VIEW_HEADER, type ScopeViewInfo } from "../shared/scope_view";
 import { M3eMcpService, mcpRequestAllowed } from "./mcp_service";
@@ -179,10 +183,6 @@ let cloudSyncConfig = loadCloudSyncConfig();
 const SYNC_STATUS_TIMEOUT_MS = Number(process.env.M3E_SYNC_STATUS_TIMEOUT_MS || "1500");
 let cloudTransport: CloudSyncTransport | null = cloudSyncConfig.transport;
 let autoSyncHandle: AutoSyncHandle | null = null;
-
-function currentDataDir(): string {
-  return process.env.M3E_DATA_DIR ?? DATA_DIR;
-}
 
 function currentSqliteDbPath(): string {
   const dbFile = process.env.M3E_DB_FILE || DEFAULT_DB_FILE;
@@ -2704,6 +2704,10 @@ async function handleMapCommandApi(req: http.IncomingMessage, res: http.ServerRe
         sendJson(res, 503, { ok: false, code: "ENGINE_BEHIND", error: "The storage engine is behind. Retry later." });
         return;
       }
+      if (result.code === "BLOB_MISSING") {
+        sendJson(res, 400, { ok: false, code: "BLOB_MISSING", error: result.message });
+        return;
+      }
       if (result.code === "CONFLICT") {
         sendJson(res, 409, {
           ok: false,
@@ -4476,11 +4480,15 @@ export function createAppServer(): http.Server {
         return;
       }
     }
+    // A device brings the blobs it lacks from its remote when they are read.
+    const device = localModeStore();
+    if (await handleBlobHttp(req, res, { store: blobStoreFor(currentDataDir()), fetchMissing: device ? (ref) => device.fetchBlob(ref) : undefined })) return;
     if (await handleMcpApi(req, res, tailscaleGateEnabled, focusBindings)) return;
     if (await handleLocalSyncHttp(req, res, (mapIds) => {
       for (const mapId of mapIds) broadcastMapUpdate(mapId, "", null, true);
     })) return;
     if (await handleRecordSyncHttp(req, res)) return;
+    if (await handleBlobSyncHttp(req, res)) return;
     if (handleMapRecordsHttp(req, res, bindMapRecordWatchStore())) return;
     if (orreryApi.handle(req, res)) return;
     if (await handleOpenLocalPathApi(req, res)) {

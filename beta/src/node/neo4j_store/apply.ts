@@ -194,26 +194,31 @@ export async function applyOps(tx: Runner, ops: RecordOp[], store: string): Prom
     );
   }
 
-  // Relationships other records want to a record that did not exist before.
+  // Relationships other records want to a record that did not exist before. The seek is demanded:
+  // Neo4j keeps the plan it made while the database was nearly empty, and that one may read the
+  // whole index for every row, so that a large commit costs the square of its size.
   const created = puts.filter((put) => !existing.has(put.rk));
-  const reverse = async (kind: RecordKind, query: string): Promise<void> => {
+  const reverse = async (kind: RecordKind, label: string, property: string, rest: string): Promise<void> => {
     const rows = created
       .filter((put) => put.kind === kind && idOf(put.record) !== undefined)
       .map((put) => ({ rk: put.rk, id: idOf(put.record) }));
     if (rows.length === 0) return;
-    await tx.run(`UNWIND $rows AS row MATCH (n:${COMMON_LABEL} {store: $store, rk: row.rk}) ${query}`, { rows, store });
+    await tx.run(
+      `UNWIND $rows AS row MATCH (n:${COMMON_LABEL} {store: $store, rk: row.rk}) `
+        + `MATCH (o:${COMMON_LABEL}${label} {store: $store, ${property}: row.id}) USING INDEX SEEK o:${COMMON_LABEL}(store, ${property}) ${rest}`,
+      { rows, store },
+    );
   };
-  const all = COMMON_LABEL;
-  await reverse("node", `MATCH (c:${all}:Connection {store: $store, f_source: row.id}) MERGE (n)-[:SOURCE]->(c)`);
-  await reverse("node", `MATCH (c:${all}:Connection {store: $store, f_target: row.id}) MERGE (c)-[:TARGET]->(n)`);
-  await reverse("node", `MATCH (s:${all}:Scope {store: $store, f_rootNodeId: row.id}) MERGE (s)-[:ROOT]->(n)`);
-  await reverse("node", `MATCH (d:${all}:Details {store: $store, f_nodeId: row.id}) MERGE (d)-[:OF]->(n)`);
-  await reverse("node", `MATCH (v:${all}:NodeView {store: $store, f_nodeId: row.id}) MERGE (v)-[:PLACES]->(n)`);
-  await reverse("connection", `MATCH (c:${all}:Connection {store: $store, f_source: row.id, f_type: 'graphlink'}) WHERE c <> n MERGE (n)-[:SOURCE]->(c)`);
-  await reverse("connection", `MATCH (c:${all}:Connection {store: $store, f_target: row.id, f_type: 'graphlink'}) WHERE c <> n MERGE (c)-[:TARGET]->(n)`);
-  await reverse("scope", `MATCH (s:${all}:Surface {store: $store, f_scopeId: row.id}) MERGE (s)-[:IN]->(n)`);
-  await reverse("surface", `MATCH (v:${all}:NodeView {store: $store, f_surfaceId: row.id}) MERGE (v)-[:ON]->(n)`);
-  await reverse("map", `MATCH (r:${all} {store: $store, f_mapId: row.id}) WHERE NOT r:Map MERGE (r)-[:IN_MAP]->(n)`);
+  await reverse("node", ":Connection", "f_source", "MERGE (n)-[:SOURCE]->(o)");
+  await reverse("node", ":Connection", "f_target", "MERGE (o)-[:TARGET]->(n)");
+  await reverse("node", ":Scope", "f_rootNodeId", "MERGE (o)-[:ROOT]->(n)");
+  await reverse("node", ":Details", "f_nodeId", "MERGE (o)-[:OF]->(n)");
+  await reverse("node", ":NodeView", "f_nodeId", "MERGE (o)-[:PLACES]->(n)");
+  await reverse("connection", ":Connection", "f_source", "WHERE o.f_type = 'graphlink' AND o <> n MERGE (n)-[:SOURCE]->(o)");
+  await reverse("connection", ":Connection", "f_target", "WHERE o.f_type = 'graphlink' AND o <> n MERGE (o)-[:TARGET]->(n)");
+  await reverse("scope", ":Surface", "f_scopeId", "MERGE (o)-[:IN]->(n)");
+  await reverse("surface", ":NodeView", "f_surfaceId", "MERGE (o)-[:ON]->(n)");
+  await reverse("map", "", "f_mapId", "WHERE NOT o:Map MERGE (o)-[:IN_MAP]->(n)");
 }
 
 /** Applies one commit and moves the marker to its sequence number, in one transaction. */

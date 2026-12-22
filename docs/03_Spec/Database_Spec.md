@@ -235,6 +235,16 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 - 移行で運んだ接頭辞の無い名前（attribute の key、relation edge の relationType の値）は、そのまま残す。新しく作ることだけを禁じる。整理は後で Command で行う。
 - 【実装済み】MCP では、接頭辞の無い relationType と、node にまだ無い接頭辞の無い attribute の key を拒否する。既にある key の更新と削除は受け付ける。viewer での入力には、まだ掛けていない。
 
+### 3.9 blob【決定】（akaghef、2026-12-21）
+
+[Decision_Pool 2026-12-21-003](../06_Operations/Decision_Pool.md#2026-12-21-003)。最初の利用は画像 node（10.10）。
+
+- 画像のような大きいバイト列は、レコードにも journal にも入れない。内容の SHA-256 で識別する blob として、各端末の server が workspace ごとに管理する置き場に、Neo4j とは別に保存する。
+- レコードは blob をハッシュで指す。形は `sha256:` に続く 64 桁の小文字の 16 進で、値は attribute に置く（例: 10.10 の `m3e:nodeType:image/blob`）。拡張の欄では、型 `blobRef`（10.7）で指す。
+- 同じ内容は一度だけ保存し、blob を書き換えない。内容が変われば別の blob になる。
+- clone の payload は blob を含めない。運び方は [同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」に従う。
+- 未決: remote の置き場と保全、参照されなくなった blob の削除、scope の権限との関係（[画像 node の要件](../../.kiro/specs/image-node/requirements.md)の「未決」）。
+
 ## 4. 不変条件【実装済み】
 
 確定のときに検査する。一つでも破る書き込みは、全体を拒否する。
@@ -575,6 +585,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 
 - key は `name` と `version` の組である。同じ名前の複数の版が並んで存在できる。
 - 【実装済み】同じ `name`・`version` で中身が違う定義は CONFLICT にする。`misc:` も例外にしない。
+- 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、いまは `m3e:nodeType:image@1` だけ）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
 - 【決定】`fields[].default`: 拡張を付ける Command の中で、required の欄の値が無ければ、server が `default` の値で埋めてから検査する。埋めた値は、その Command の ops に入る。
 - 【決定】`fields[].ref`（型が `nodeRef` の欄）: 参照先の node が、`ref` に書いた拡張を `extensions` に持つことを求める。参照先が無いときは broken として扱い、保存は許す。
 - 拡張は、agent を含む誰でも定義できる。権限の検査は後で足す。
@@ -645,10 +656,12 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 | `timeExp` | number | 整数 k。間隔 2^k 秒を表す |
 | `nodeRef` | string | node の ID。参照先が無くても保存を許し、broken として扱う |
 | `accountRef` | string | アカウントの ID |
+| `blobRef` | string | blob（3.9）のハッシュ。`sha256:` に続く 64 桁の小文字の 16 進。端末は、手元の置き場に無い blob を指す値も確定できる（blob は要るときに取る）。remote は、自分の置き場に無い blob を指す Command を確定しない |
 | `list<T>` | array | 要素ごとに T の検査 |
 
 - 時刻の canonical な形は `time` である。cache と Neo4j は、計算のために epoch ミリ秒の整数も持つ。
 - `seq` と `rev` は int で、上限は 2^53−1 である。
+- 【決定】（akaghef、2026-12-22）`blobRef` を語彙に入れる。Command がどの blob を参照するかは、欄の名前ではなく型から求める（[Decision_Pool 2026-12-21-003](../06_Operations/Decision_Pool.md#2026-12-21-003)）。
 
 ### 10.8 Σ 定義の置き場【提案】
 
@@ -678,6 +691,22 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 - 描画の宣言は、上の欄すべてと、Σ 値 `m3e:derived:moneyMin`・`m3e:derived:moneyMax` を読む。大きさは `kind` で決まる（`size: "attribute"`）。
 - 集計の描画は、自分の `freq` の組の Σ 値と `stated` を比べ、範囲の外なら差を出す。どちらも自分の入力なので、draw の範囲を出ない。
 - 明細の下に内訳の明細を足しても、`nested: "stop"` により、内訳は上の Σ に足されない。内訳で置き換えるときは、上の明細を集計に変え、元の金額を `stated` に移す。
+
+### 10.10 `m3e:nodeType:image`【決定】（akaghef、2026-12-21）
+
+画像 1 枚を持つ node。要件は [画像 node の要件](../../.kiro/specs/image-node/requirements.md)。
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `blob` | blobRef、required | 画像の blob（3.9） |
+| `width`、`height` | int、required | 元の画像の画素数。measure が画像を読まずに寸法を決めるために持つ |
+| `mime` | enum: `image/png`・`image/jpeg`・`image/webp`、required | 画像の形式 |
+| `thumb` | blobRef | 縮小版の blob（WebP、長辺 480 画素）。元の長辺が 480 画素を超えるときだけ、受け付けた server が作る |
+
+- `text` は画像の名前で、画像の下に描く。
+- `mime`・`width`・`height` は、blob を受け付けた server が内容から読んで入れる。
+- 描画の宣言は上の欄すべてを読む。大きさは `width`・`height` と `text` から決まる（`size: "attribute"`）。
+- format 2 の間は、描画器の選択子として nodeType の値 `image`（3.2）も持つ。
 
 ## 11. 保存しないもの
 
