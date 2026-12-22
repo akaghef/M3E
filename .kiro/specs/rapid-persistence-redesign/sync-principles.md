@@ -44,7 +44,7 @@ Git の cloud と local の関係に倣う。
 
 ## 大きいバイナリ（blob）
 
-2026-12-21、akaghef が決めた（[Decision_Pool 2026-12-21-001](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-001)）。最初の利用は画像 node（[画像 node の要件](../image-node/requirements.md)）。
+2026-12-21、akaghef が決めた（[Decision_Pool 2026-12-21-003](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-003)）。最初の利用は画像 node（[画像 node の要件](../image-node/requirements.md)）。
 
 - 画像のような大きいバイト列は、内容の SHA-256 で識別する blob として保存する。record と journal の Command には、ハッシュだけを入れる（[Database_Spec](../../../docs/03_Spec/Database_Spec.md) 3.9）。
 - blob は push / pull と同じ経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない（「運ぶ経路は push / pull の一本だけにする」）。

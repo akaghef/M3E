@@ -237,7 +237,7 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 
 ### 3.9 blob【決定】（akaghef、2026-12-21）
 
-[Decision_Pool 2026-12-21-001](../06_Operations/Decision_Pool.md#2026-12-21-001)。最初の利用は画像 node（10.10）。
+[Decision_Pool 2026-12-21-003](../06_Operations/Decision_Pool.md#2026-12-21-003)。最初の利用は画像 node（10.10）。
 
 - 画像のような大きいバイト列は、レコードにも journal にも入れない。内容の SHA-256 で識別する blob として、各端末の server が workspace ごとに管理する置き場に、Neo4j とは別に保存する。
 - レコードは blob をハッシュで指す。形は `sha256:` に続く 64 桁の小文字の 16 進で、値は attribute に置く（例: 10.10 の `m3e:nodeType:image/blob`）。

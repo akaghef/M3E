@@ -13,7 +13,7 @@ CAD の Assembly の構成（親の Assembly → 子。relationType `m3e:consist
 
 ## 決定（2026-12-21、akaghef）
 
-このブレストの後に決まったこと。記録は [Decision_Pool 2026-12-21-001](../../../06_Operations/Decision_Pool.md#2026-12-21-001)、要件は [画像 node の要件](../../../../.kiro/specs/image-node/requirements.md)。
+このブレストの後に決まったこと。記録は [Decision_Pool 2026-12-21-003](../../../06_Operations/Decision_Pool.md#2026-12-21-003)、要件は [画像 node の要件](../../../../.kiro/specs/image-node/requirements.md)。
 
 - 画像は内容のハッシュで識別する blob として保存し、既存の push / pull で運ぶ（06 の K1）
 - 構成はすべて `m3e:consist-of` の relation edge（親 → 子）で持ち、parent edge は区分の木に使う（06 の K2・K3）

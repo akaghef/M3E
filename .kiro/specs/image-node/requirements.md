@@ -19,7 +19,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
 ## 決定
 
-[Decision_Pool 2026-12-21-001](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-001)（akaghef、2026-12-21「推奨で決定。仕様をまとめる」）。
+[Decision_Pool 2026-12-21-003](../../../docs/06_Operations/Decision_Pool.md#2026-12-21-003)（akaghef、2026-12-21「推奨で決定。仕様をまとめる」）。
 
 - 画像のバイト列は、内容の SHA-256 で識別する blob として保存する。node は attribute に blob のハッシュだけを持つ。Neo4j の record と journal の Command には、バイト列を入れない。
 - blob は既存の push / pull の経路で運ぶ。ファイルの同期など、別の運搬の経路は作らない。
@@ -103,7 +103,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
 ### 7. 作る操作
 
-1. 人: 画像のファイルを map に落とすか貼り付けると、選んでいる node の子として画像 node ができる。名前はファイル名から拡張子を除いたものとする。画像 node に落とすと、その node の画像を差し替える。node の ID、relation edge、ほかの attribute は保つ。
+1. 人: 画像のファイルを node の上に落とすと、その node の子として画像 node ができる。何もない所に落とすか貼り付けると、選んでいる node の子になる。名前はファイル名から拡張子を除いたものとする。画像 node の上に落とすと、子を作らず、その node の画像を差し替える。差し替えでは、名前、node の ID、relation edge、ほかの attribute を保つ。
 2. AI agent: MCP で、M3E の server が動く端末のファイルのパスを渡して画像 node を作れる。画像のバイト列を MCP の引数に入れない（Akaghef-System の Large IO の規則）。複数の画像は、ファイルの一覧で一度に渡せる。
 3. AI agent は、`import_structure` で区分の node、画像 node、`m3e:consist-of` の relation edge を一度に作れる。画像は 7.2 と同じくファイルのパスで渡す。
 4. 1 回の作る操作は 1 件の Command で確定し、undo で戻せる。undo は blob を消さない。
@@ -112,10 +112,11 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
 1. 受入例は手本の図の内容とする。Assembly 20（うち仮想候補 2）、図面 1、where-used が 2 件の Assembly 5。
 2. 通常の Beta で、AI agent が MCP で受入例を作る。DAG View の Rank-flow（箱）で開き、親が左・子が右に並ぶこと、where-used が 2 件の 5 つの node それぞれに矢印が 2 本入ること、画像と名前が見えること、区分を畳むと relation edge が区分の node に集約されることを確かめる。
-3. 二つの端末と remote で、片方で作った画像 node が、もう片方で pull したあとに画像つきで描かれること。blob が remote に届く前に、その blob を参照する Command が確定しないこと。
-4. 1 件の画像 node を push したときに運ぶ byte 数と問い合わせの数が、workspace の blob の総数を変えても変わらないことを試験で確かめる。
-5. 受入には CAD の実際の画像を使う。Swingby の CAD の画像はリポジトリに入れない。自動テストは生成した画像を使う。
-6. 仮想候補の 2 件は、表し方が決まるまでふつうの画像 node として作る。図面は、Assembly とつなぐ relationType が決まるまで受入例から外す。
+3. 通常の Beta で、人の操作を確かめる。画像のファイルを node の上に落とすと、その node の子に画像 node ができること。貼り付けると、選んでいる node の子にできること。画像 node の上に落とすと画像だけが替わり、名前と `m3e:consist-of` の relation edge が残ること。どれも 1 回の undo で戻ること。
+4. 二つの端末と remote で、片方で作った画像 node が、もう片方で pull したあとに画像つきで描かれること。blob が remote に届く前に、その blob を参照する Command が確定しないこと。
+5. 1 件の画像 node を push したときに運ぶ byte 数と問い合わせの数が、workspace の blob の総数を変えても変わらないことを試験で確かめる。
+6. 受入には CAD の実際の画像を使う。Swingby の CAD の画像はリポジトリに入れない。自動テストは生成した画像を使う。
+7. 仮想候補の 2 件は、表し方が決まるまでふつうの画像 node として作る。図面は、Assembly とつなぐ relationType が決まるまで受入例から外す。
 
 ## 対象外
 
@@ -128,6 +129,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 - todo: 作業枝 `render-direct-paint` の画像の試作（`m3e:image`・`link` の URL を読む）を、本書の欄（`m3e:nodeType:image/blob` ほか）と blob に合わせる。
 - todo: DAG View の箱の見た目で、描画の宣言を持つ node type は自分の draw で描くことを、DAG View 要件 4.4 に足す。
 - todo: Render_Pipeline の共通の側の受け持ちに、where-used の件数の印（3.4）を足す。
+- todo: node の欄を木の形で編集する表示（Node_Field_Editing、作業枝 `codex/task-node`、未統合）は、型の定義にある欄をすべて出す案である。画像 node の欄は server が内容から入れる値なので、編集の項目に出さないことを合わせる（2.8、5.4）。
 
 ## 未決
 
@@ -141,4 +143,4 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 - question: MCP が読めるファイルのパスの範囲。推奨: server の設定で許したディレクトリの下だけを読む。
 - question: 受入例の画像の出どころ（手本の図を作った CAD の画像の置き場所）。
 - question: 構成の個数（同じ子を何個使うか）を持つか。推奨: 要るデータが来たときに、relation edge の欄として足す。
-- question: nodeType の値 `image` だけを持ち、拡張を持たない node の扱い。推奨: 移行で `m3e:nodeType:image@1` を付ける。blob の無いものは、画像が無い表示にする。
+- question: nodeType の値 `image` だけを持ち、拡張を持たない node の扱い。推奨: 移行はしない。`blob` は required なので、画像の無い node に拡張は付けられない（Database_Spec 10.4）。拡張が付くまではプレーンの node として描き、画像を入れたときに `m3e:nodeType:image@1` を付ける。

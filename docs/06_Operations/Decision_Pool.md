@@ -5,7 +5,7 @@
 
 ---
 
-## 2026-12-21-001
+## 2026-12-21-003
 
 - Date: 2026-12-21
 - Topic: 画像 node と、Assembly の構成を描く map：画像は blob で持って push / pull で運び、構成は `m3e:consist-of` の relation edge で持つ
