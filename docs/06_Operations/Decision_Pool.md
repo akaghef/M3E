@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-23-001
+
+- Date: 2026-12-23
+- Topic: 直接描画の未決を決め、円形配置を配置の規則とし、dev-beta に取り込む
+- Status: accepted
+- Decision:
+  - **WebGL が使えない環境では、同じタイル（2D canvas で描いたもの）を 2D canvas で並べて表示する。** SVG には戻らない。描画の実装は一つのまま（2026-12-19-001 の Open を確定）。
+  - **HTML を画像にした canvas を WebGL に渡せるかの確認は、高機能な HTML の node を作るときまで保留する。** 今の部品は描画命令だけで描き、HTML を画像にしていない。
+  - **円形配置（Circular）は、Disperse の配置の規則であり、subtype ではない。** subtype（座標を人が置くか、計算するか）とは別の軸の option として、Force・Rank-flow と並べる。Rank-flow の「force の内側の option」という説明は Rank-flow に限る。
+  - **近傍の強調（選んだ node につながる edge と node の強調）の on/off は、Surface View の option として map に保存する。**
+  - **次に作るのは円形配置と近傍の強調。** Lane・Radial・Axial・System の直接描画と、高機能な HTML の node はその後。
+  - **直接描画の branch（render-direct-paint）を dev-beta に取り込む。Final へのリリースはまだしない。**
+- Why: 直接描画の検証では、変更前に通っていた visual・e2e・単体のテストに新しい失敗が無く、scope を出る操作の long task は約 200 ms から約 60 ms になった（[render-direct-paint-handoff.md](../../.kiro/specs/node-draw-seam/render-direct-paint-handoff.md)）。
+- Source: 2026-12-23 akaghef「DI3 これはただの配置に関する規則なので、サブタイプとはまた別だと思う」「リリースはまだしない」「それ以外は推奨で」。
+- Promoted: [map_layout_modes.md](../03_Spec/map_layout_modes.md)（Disperse の配置の規則）、[Render_Pipeline.md](../03_Spec/Render_Pipeline.md) §7
+
 ## 2026-12-21-003
 
 - Date: 2026-12-21
@@ -46,7 +62,7 @@
   - **画像にした部品は、数式・部品の中身と倍率の段階の組ごとに 1 回だけ作り、使い回す。** パンでは作り直さない。倍率の段階が変わったときと中身が変わったときだけ作り直す。
   - **`agent-icon` を node type として足す。** データは §10 の拡張（`m3e:nodeType:agent-icon@1`、欄 `avatar` など）とし、描画は登録した measure / draw の pure function で行う。中核の `NodeType` の値にはしない。`meeting-card` の追加経路をまねない。
   - **近傍の強調（選んだ node につながる edge と node の強調）は on/off の 2 値。** 強調は共通の描画の側が持ち、node type は触れない（§10.6）。
-- Open（agent の推奨を併記）:
+- Open（agent の推奨を併記。2026-12-23-001 で決めた）:
   - WebGL が使えない環境の扱い。推奨: SVG に戻さず、同じタイル（2D canvas で描いたもの）を 2D canvas で並べて表示する。描画の実装は一つのまま。
   - HTML を画像にした canvas を WebGL に渡せるか（ブラウザが外部の内容を含むものとして扱わないか）。M3E を動かすブラウザで最初に確かめる。
   - Circular を Disperse の subtype にするか、配置戦略にするか。推奨: subtype。

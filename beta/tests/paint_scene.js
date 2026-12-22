@@ -81,6 +81,24 @@ function pointOnPaintPath(d, fraction) {
   return points[points.length - 1];
 }
 
+/** Shortest distance from a point to an absolute M/L/C/Q path, from 100 samples along it. */
+function distanceToPaintPath(d, point) {
+  let best = Infinity;
+  let previous = null;
+  for (let step = 0; step <= 100; step += 1) {
+    const current = pointOnPaintPath(d, step / 100);
+    if (!current) return Infinity;
+    if (previous) {
+      const dx = current.x - previous.x, dy = current.y - previous.y;
+      const length = dx * dx + dy * dy || 1;
+      const u = Math.max(0, Math.min(1, ((point.x - previous.x) * dx + (point.y - previous.y) * dy) / length));
+      best = Math.min(best, Math.hypot(point.x - previous.x - u * dx, point.y - previous.y - u * dy));
+    }
+    previous = current;
+  }
+  return best;
+}
+
 /** The first paint exists before the opening fit. Coordinate actions wait for that fit, as a locator click waits until the target is stable. */
 async function whenReady(page) {
   await page.waitForFunction(() => document.querySelector("#board")?.dataset.ready === "true", undefined, { timeout: 10000 });
@@ -131,6 +149,24 @@ async function withMouseModifiers(page, modifiers, action) {
   }
 }
 
+/**
+ * The node's screen box once it has held still for two frames. A locator click waits the same way;
+ * a box read during the opening fit can be one the camera has already left.
+ */
+async function settledViewport(page, id) {
+  let last = "";
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const box = await page.evaluate((nodeId) => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const node = window.m3ePaintRead?.()?.nodes?.find((item) => item.id === nodeId);
+      resolve(node ? node.viewport : null);
+    }))), id);
+    const key = JSON.stringify(box);
+    if (box && key === last) return box;
+    last = key;
+  }
+  throw new Error(`paint scene node ${id} did not hold still`);
+}
+
 async function clickNode(page, id, options = {}) {
   await whenReady(page);
   const scene = await read(page);
@@ -139,13 +175,13 @@ async function clickNode(page, id, options = {}) {
     await (options.first ? locator.first() : locator).click(options);
     return;
   }
-  const node = nodeOf(scene, id);
-  if (!node) throw new Error(`paint scene has no node ${id}`);
+  if (!nodeOf(scene, id)) throw new Error(`paint scene has no node ${id}`);
+  const viewport = await settledViewport(page, id);
   const fx = options.position?.fx ?? 0.5;
   const fy = options.position?.fy ?? 0.5;
   await withMouseModifiers(page, options.modifiers, () => page.mouse.click(
-    node.viewport.x + node.viewport.width * fx,
-    node.viewport.y + node.viewport.height * fy,
+    viewport.x + viewport.width * fx,
+    viewport.y + viewport.height * fy,
     { button: options.button, clickCount: options.clickCount },
   ));
 }
@@ -315,7 +351,31 @@ async function clickLink(page, id, options = {}) {
   }
   const link = scene.graphLinks.find((edge) => edge.id === id);
   if (!link) throw new Error(`paint scene has no graph link ${id}`);
-  const world = pointOnPaintPath(link.d, 0.5);
+  // The old SVG test sent the event to this link's own element. Links can lie on top of each other, so
+  // press the spot along this link, clear of every node, where it is the nearest link by the widest margin;
+  // the paint hit picks the nearest link.
+  const reach = 8 / Math.max(0.1, scene.camera.zoom);
+  const others = scene.graphLinks.filter((edge) => edge.id !== id);
+  let world = null;
+  let margin = -Infinity;
+  for (let step = 1; step < 40; step += 1) {
+    const on = pointOnPaintPath(link.d, step / 40);
+    const ahead = pointOnPaintPath(link.d, Math.min(1, step / 40 + 0.01));
+    if (!on || !ahead) continue;
+    const length = Math.hypot(ahead.x - on.x, ahead.y - on.y) || 1;
+    const normal = { x: -(ahead.y - on.y) / length, y: (ahead.x - on.x) / length };
+    for (const side of [-1, 1]) {
+      for (const offset of [0, 0.25, 0.5]) {
+        const point = { x: on.x + normal.x * side * offset * reach, y: on.y + normal.y * side * offset * reach };
+        const own = distanceToPaintPath(link.d, point);
+        const nearestOther = Math.min(Infinity, ...others.map((edge) => distanceToPaintPath(edge.d, point)));
+        // Nodes are hit before links, so a spot under a card would select the card.
+        const underNode = scene.nodes.some((node) => point.x >= node.x && point.x <= node.x + node.width
+          && point.y >= node.y && point.y <= node.y + node.height);
+        if (!underNode && own <= reach * 0.75 && nearestOther - own > margin) { margin = nearestOther - own; world = point; }
+      }
+    }
+  }
   if (!world) throw new Error(`paint scene graph link ${id} has no path`);
   const box = paintPoint(scene, world.x, world.y);
   await page.mouse.click(box.x, box.y, { button: options.button });

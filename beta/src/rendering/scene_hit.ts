@@ -32,7 +32,7 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Collapse badges first, then table rows, then the front-most node, then edges. Geometry only; no DOM. */
+/** Collapse badges first, then table rows, then the front-most node, then the nearest edge. Geometry only; no DOM. */
 export function hitTestDirect(
   nodes: readonly DirectNode[],
   edges: readonly DirectEdge[],
@@ -52,16 +52,22 @@ export function hitTestDirect(
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     if (inNode(point.x, point.y, nodes[index]!)) return { kind: "node", nodeId: nodes[index]!.id };
   }
+  // The nearest edge wins. At equal distance the later one, which is painted on top.
+  let best: DirectEdge | null = null;
+  let bestDistance = Infinity;
   for (const edge of edges) {
     const points = samplePath(edge.d);
     if (!points) continue;
+    const reach = Math.max(tolerance, edge.width * 0.5);
     for (let index = 1; index < points.length; index += 1) {
       const a = points[index - 1]!;
       const b = points[index]!;
-      if (distanceToSegment(point.x, point.y, a.x, a.y, b.x, b.y) <= Math.max(tolerance, edge.width * 0.5)) {
-        return { kind: edge.kind, edgeId: edge.id };
+      const distance = distanceToSegment(point.x, point.y, a.x, a.y, b.x, b.y);
+      if (distance <= reach && distance <= bestDistance) {
+        best = edge;
+        bestDistance = distance;
       }
     }
   }
-  return null;
+  return best ? { kind: best.kind, edgeId: best.id } : null;
 }

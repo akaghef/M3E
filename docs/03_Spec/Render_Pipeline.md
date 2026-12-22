@@ -57,4 +57,4 @@ map の状態（Model）
 
 ## 7. 未決
 
-[Decision_Pool 2026-12-19-001](../06_Operations/Decision_Pool.md#2026-12-19-001) の Open を参照する（WebGL が使えない環境の扱い、HTML を画像にした canvas を WebGL に渡せるか、Circular の位置づけ、近傍の強調の on/off を置く場所）。
+2026-12-19-001 の Open は [2026-12-23-001](../06_Operations/Decision_Pool.md#2026-12-23-001) で決めた。WebGL が使えない環境では、同じタイルを 2D canvas で並べて表示する。残る未決は、HTML を画像にした canvas を WebGL に渡せるかで、高機能な HTML の node を作るときに確かめる。

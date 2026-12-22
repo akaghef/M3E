@@ -233,3 +233,14 @@ describe("agent-icon", () => {
     expect(rejected.some((command) => command.kind === "image")).toBe(false);
   });
 });
+
+describe("edge hit test", () => {
+  test("picks the nearest edge, and the one painted on top when two are equally near", async () => {
+    const { hitTestDirect } = await import("../../src/rendering/scene_hit");
+    const edge = (id: string, y: number) => ({ id, kind: "graph-link" as const, d: `M 0 ${y} L 100 ${y}`, width: 3 } as never);
+    expect(hitTestDirect([], [edge("far", 6), edge("near", 1)], [], { x: 50, y: 0 }, 8)).toEqual({ kind: "graph-link", edgeId: "near" });
+    expect(hitTestDirect([], [edge("near", 1), edge("far", 6)], [], { x: 50, y: 0 }, 8)).toEqual({ kind: "graph-link", edgeId: "near" });
+    expect(hitTestDirect([], [edge("under", 2), edge("over", 2)], [], { x: 50, y: 0 }, 8)).toEqual({ kind: "graph-link", edgeId: "over" });
+    expect(hitTestDirect([], [edge("far", 20)], [], { x: 50, y: 0 }, 8)).toBeNull();
+  });
+});
