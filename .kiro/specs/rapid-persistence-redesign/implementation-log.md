@@ -49,6 +49,15 @@
 
 ## 記録
 
+### 2026-12-22 viewer の貼り付けが、拡張と、文字列でない attribute と、確度を落としていた
+
+- 種類: 問題
+- 書いた agent: 画像 node の作業をした session
+- 対象: DB 仕様書 12.8（attribute は常に写す）、`beta/src/shared/clipboard_subtree.ts`、`beta/src/browser/viewer.ts` の写しと貼り付け
+- 中身: 写す値の一覧が決め打ちで、文字列の attribute と一部の欄だけを写していた。お金の node を写して貼ると、型（拡張）の付かないプレーンの node になり、数値の attribute、確度、有効期間、parent edge の attribute と拡張、relation edge の拡張が消える。MCP の写し（`copySubtree`）は record をそのまま写すので、この問題は無い。
+- 根拠: 二つの写しのコードを読んだ。直した後の試験は、直す前のコードで失敗する。
+- 扱い: 実装で解消（画像 node の作業枝。写す値の一覧を `clipboard_subtree.ts` の 1 か所に置いた）。これまでに貼り付けた node に落ちた値は戻らない。
+
 ### 2026-12-22 お金とタスクの拡張の値は、確定のときに検査されていない
 
 - 種類: 問題
