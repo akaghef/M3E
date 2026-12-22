@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 653
+- Indexed files: 654
 
 ## Reading Routes
 
@@ -77,6 +77,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Node_Path_Notation.md](<./03_Spec/Node_Path_Notation.md>) | Markdown | Node Path Notation | M3E マップ上のノードを、会話・ログ・スキル指示・Map Manager 指示で指し示すための公式表記法。 |
 | [03_Spec/Obsidian_Vault_Integration.md](<./03_Spec/Obsidian_Vault_Integration.md>) | Markdown | Obsidian Vault 連携仕様（Import / Export / Live Mode） | 最終更新: 2026-04-15 |
 | [03_Spec/README.md](<./03_Spec/README.md>) | Markdown | 03_Spec/ | **役割**: 機能仕様。**何を作るか**を記述する。 |
+| [03_Spec/Render_Pipeline.md](<./03_Spec/Render_Pipeline.md>) | Markdown | 描画の経路（Render Pipeline） | 決定: [Decision_Pool 2026-12-19-001](../06_Operations/Decision_Pool.md#2026-12-19-001)（akaghef、2026-12-19）、[2026-12-18-... |
 | [03_Spec/Resource_Design.md](<./03_Spec/Resource_Design.md>) | Markdown | Resource Design | この文書は M3E における「Resource（資源）」概念の設計仕様を定義する。 |
 | [03_Spec/REST_API.md](<./03_Spec/REST_API.md>) | Markdown | REST API 仕様 | 最終更新: 2026-04-17 |
 | [03_Spec/Scope_and_Alias.md](<./03_Spec/Scope_and_Alias.md>) | Markdown | Scope and Alias | この文書は、M3E の `scope` と `alias` を Beta 実装で扱える粒度まで定義する。 |
