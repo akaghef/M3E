@@ -6,6 +6,8 @@ import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import { afterEach, describe, expect, it } from "vitest";
+import { applyOps } from "../../src/node/neo4j_store/apply";
+import { encodeRecord } from "../../src/node/neo4j_store/encoding";
 import { RecordWorkspaceStore } from "../../src/node/record_store";
 import { Neo4jDurability } from "../../src/node/record_store/neo4j_durability";
 import { diffState } from "../../src/shared/map_changes";
@@ -137,6 +139,34 @@ describe("record store on Neo4j", () => {
     next.nodes[first].text = "edited after";
     expect(store.commitMapCommand("map_a", command(diffState(now, next), "edit-text", "after-direct"), ISSUER).ok).toBe(true);
     await store.durable();
+  });
+
+  it("seeks in every query that writes a commit, with the plans of a nearly empty database", async () => {
+    const neo4j = (await import("neo4j-driver")).default;
+    const driver = neo4j.driver(connection.uri);
+    const session = driver.session();
+    const tx = session.beginTransaction();
+    const queries = new Map<string, object | undefined>();
+    const operators = (plan: { operatorType: string; children: Array<typeof plan> }): string[] =>
+      [plan.operatorType, ...plan.children.flatMap(operators)];
+    try {
+      const recording = { run: (query: string, parameters?: object) => { queries.set(query, parameters); return tx.run(query, parameters); } };
+      const puts = snapshotOf([{ id: "map_a", state: richState() }]).map((record) => ({ op: "put" as const, rk: encodeRecord(record).rk, record }));
+      const store = `test-${randomUUID()}`;
+      await applyOps(recording as unknown as Parameters<typeof applyOps>[0], puts, store); // every record is new
+      await applyOps(recording as unknown as Parameters<typeof applyOps>[0], [...puts.slice(1), { op: "delete", rk: puts[0]!.rk }], store);
+      expect(queries.size).toBeGreaterThan(20);
+      const scanning: string[] = [];
+      for (const [query, parameters] of queries) {
+        const { summary } = await tx.run(`EXPLAIN ${query}`, parameters);
+        if (operators(summary.plan as never).some((name) => /Scan/.test(name))) scanning.push(query);
+      }
+      expect(scanning).toEqual([]);
+    } finally {
+      await tx.rollback();
+      await session.close();
+      await driver.close();
+    }
   });
 
   it("answers DATABASE_UNAVAILABLE instead of hanging when Neo4j stops answering", async () => {
