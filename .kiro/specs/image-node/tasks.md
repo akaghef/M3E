@@ -38,7 +38,7 @@
   - [x] 6.1 `image_bitmaps.ts` に状態・再試行・上限を、`webgl_scene_tiles.ts` の `image` に `fit`・`fullKey`・`pending`・`missing` を足す。
   - [x] 6.2 `rendering/image_node_paint.ts` に measure と draw を作る。`image` の試作を外す。
   - [x] 6.3 タイルを描くときに画像を求め、`thumb` で足りない倍率では元の画像を使う。
-  - [ ] 6.4 画像を全部の Surface View で描く（[Decision_Pool 2026-12-23-002](../../../docs/06_Operations/Decision_Pool.md#2026-12-23-002)、設計 9）。`paint_svg.ts` と `svg_pictures.ts` を作り、画面を SVG で組む Surface View でも、拡張が登録した描画器の measure と draw を使う。
+  - [x] 6.4 画像を全部の Surface View で描く（[Decision_Pool 2026-12-23-002](../../../docs/06_Operations/Decision_Pool.md#2026-12-23-002)、設計 9）。`paint_svg.ts` と `svg_pictures.ts` を作り、画面を SVG で組む Surface View でも、拡張が登録した描画器の measure と draw を使う。
 - [x] 7. ドロップ・貼り付け・差し替え（要件 1.5・7.1・7.4、設計 11）_Depends: 6_
   - [x] 7.1 `browser/image_input.ts` を作り、`viewer.ts` に接続する。
   - [x] 7.2 画面の試験（遅い応答、404、倍率の境、ドロップ・貼り付け・差し替え・undo）。
