@@ -90,6 +90,7 @@ base は repository root。
 | `beta/src/node/sync/blob_transfer.ts` | 端末から remote への blob の要求（送る・取る） |
 | `beta/src/node/sync/remote_request.ts` | 端末から remote への要求 1 件と、失敗の名前（`local.ts` から移す） |
 | `beta/src/node/in_parallel.ts` | 同時に進める数を決めて、順に処理する（blob の送信、MCP の upload） |
+| `beta/src/node/mcp_image_files.ts` | MCP の接続が、ファイルを調べて upload し、パスをハッシュに置き換える |
 | `beta/src/rendering/image_node_paint.ts` | 画像 node の measure と draw |
 | `beta/src/browser/image_input.ts` | ドロップ・貼り付け・upload |
 
@@ -108,7 +109,7 @@ base は repository root。
 | `beta/src/browser/local_sync_toolbar.ts` | push・pull の失敗の理由を出す |
 | `beta/src/node/sync/remote_backup_cli.ts` | まだ写していない blob を export 先へ写す |
 | `beta/src/node/start_viewer.ts` | route の登録だけ |
-| `beta/src/node/mcp_server.ts` | ファイルを読んで upload し、パスをハッシュに置き換える |
+| `beta/src/node/mcp_server.ts` | `mcp_image_files.ts` を通して `m3e_create` を呼ぶ |
 | `beta/src/node/mcp_service.ts` | `kind: "images"`、`import_structure` の `image` |
 | `beta/src/shared/mm_exporter.ts` | 数値の attribute |
 | `beta/src/shared/clipboard_subtree.ts` | 貼り付けで写す値の一覧（拡張、文字列でない attribute、確度、有効期間、parent edge の値） |
@@ -249,8 +250,9 @@ sequenceDiagram
 | `m3e_create` `kind:"images"`、`images:[{path, text?, attributes?}]`（1〜100 件） | target の子に、画像 node を並びの順に作る |
 | `m3e_create` `kind:"import_structure"`、`structure.nodes[].image:{path}` | その node を画像 node にする |
 
-- ファイルを読むのは MCP の接続（`mcp_server.ts`、AI agent の端末で動く process）である。絶対パスだけを受け、`POST /api/blobs` で送り、引数の `{path}` を `{blob, thumb?}` に置き換えてから server を呼ぶ。server はパスを受け取らず、ファイルを読まない。画像でないファイルは、受け付け（3 節）が拒否するので残らない。
-- 一つでも読めない・拒否されるファイルがあれば、どのファイルかと理由を返し、何も確定しない。
+- ファイルを読むのは MCP の接続（`mcp_server.ts`、AI agent の端末で動く process）である。絶対パスだけを受け、`POST /api/blobs` で送り、引数の `{path}` を `{blob, thumb?}` に置き換えてから server を呼ぶ。server はパスを受け取らず、ファイルを読まない。
+- 送る前に全部のファイルを調べる（絶対パス、通常のファイル、大きさ、先頭の byte で分かる形式）。画像でないファイルの中身は端末から出ない。
+- 一つでも読めない・拒否されるファイルがあれば、渡されたパスごとに理由を返し、何も確定しない。
 - server は `width`・`height`・`mime` を置き場の blob から読む。引数の値は使わない。置き場に無い `blob` か `thumb` を渡されたら、何も確定しない。
 - `text` の既定は、ファイル名から拡張子を除いたもの。
 - 1 回の呼び出しは 1 件の Command になる。

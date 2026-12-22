@@ -12,7 +12,7 @@ M3E MCPは既存BetaサーバーとCoreへのアダプターである。Nodeの�
 
 `m3e_get` でMap一覧、検索、必要な状態を取得できる。対象が既知なら `m3e_context` の `enter` で参加し、初期状態・revision・Focus・通知開始位置を取得する。Focusは一つ、購読は複数。Resourceの読み取りやメンション選択だけでは参加しない。
 
-`m3e_create` はNode生成・部分木コピー・MF-H一括作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
+`m3e_create` はNode生成・部分木コピー・MF-H一括作成・画像ファイルからの画像node作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
 
 通常の連続操作では、取得済みのContextを利用する。Coreの確定応答を保存の根拠とし、続けて必要な操作に進む。表示上の受入や元症状の確認が必要なタスクでは、別途実画面を検証する。
 
@@ -37,6 +37,16 @@ MF-Hの見出しは親子構造を表す。見出しの深さ・Node数だけを
 新しく作るattributeの名前とrelation edgeの関係種別には必ず接頭辞を付ける。M3Eの組み込みは`m3e:`、定義を用意せずその場で作る名前は必ず`misc:`にする（例: `misc:mood`、`misc:uses`）。接頭辞の無い名前は新しく作らない（[DB仕様書](../03_Spec/Database_Spec.md) 3.8）。既存の意味規約・仕様は保持し、操作仕様と二重管理しない。
 
 Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scope定義・Surface設定・内部NodeView参照も保持する。全Mapのルートを部分木としてコピーするときは、元からあるMapルートのScope境界をfolderとして保持する。通常のMF-H見出しをScopeへ変更する処理とは区別する。
+
+## 画像 node
+
+画像ファイル（PNG・JPEG・WebP、15 MB まで）から画像 node を作るには、`m3e_create(kind="images", images=[{path, text?, attributes?}])` を使う。1〜100 件を、target の子の末尾へ入力順に、単一の Command で作る。`text` の既定は拡張子を除いたファイル名。木と relation edge を一度に作るときは、`kind="import_structure"` の `structure.nodes[]` に `image: {path}` を付ける。import の root は Scope になるので、画像を持てない。
+
+`path` は、MCP の接続が動いている端末（AI agent の端末）の絶対パスである。接続がファイルを読み、画像だけを M3E へ送る。M3E のサーバーはパスを受け取らない。使えないファイルが一つでもあれば何も作らず、どのファイルかと理由を返す。
+
+複数の親から使われる共用の Assembly は、画像 node を一つだけ作り、親ごとに relation edge を一本引く。関係種別は `m3e:consist-of`、source は親の Assembly、target は使われる Assembly、direction は `forward`。parent edge は区分の木だけに使う。
+
+作った画像 node の画像の差し替えは、Viewer で行う。
 
 ## 現在の制限
 
