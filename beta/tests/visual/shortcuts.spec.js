@@ -1073,8 +1073,7 @@ test.describe("Ctrl+G: group selected", () => {
     await clickLabel(page, "Child A");
     await clickLabel(page, "Child B", { modifiers: ["Control"] });
 
-    const selectedCount = await getSelectedCount(page);
-    expect(selectedCount).toBe(2);
+    await expect.poll(() => getSelectedCount(page)).toBe(2);
 
     // Group.
     await pressKey(page, "ControlOrMeta+g");

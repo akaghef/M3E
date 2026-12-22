@@ -62,6 +62,7 @@ test('selection frame and resize handle share target and follow selection, pan a
   expect(await page.locator('#board').getAttribute('data-render-revision')).toBe(revision);
   await page.locator('#board').focus();
   await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#meta')).not.toHaveAttribute('data-selected-node-id','child-a');
   await checkCorner(await page.locator('#meta').getAttribute('data-selected-node-id'));
   await page.mouse.move(400,650);
   await page.mouse.down({button:'middle'});
