@@ -1,7 +1,8 @@
 // POST /api/blobs stores an image. GET /api/blobs/<hex> reads one blob back.
 import http from "http";
 import { blobRefOfHex, MAX_BLOB_BYTES, type BlobRef } from "../../shared/blob_ref";
-import { acceptImage, ImageRefused, imageMimeOf } from "./accept_image";
+import { imageMimeOf } from "../../shared/image_node";
+import { acceptImage, ImageRefused } from "./accept_image";
 import type { BlobStore } from "./blob_store";
 
 export type FetchMissingResult = "stored" | "missing" | "unreachable";

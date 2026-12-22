@@ -9,7 +9,7 @@
  */
 import type http from "http";
 import { blobRefOfHex, isBlobRef, MAX_BLOB_BYTES } from "../../shared/blob_ref";
-import { imageMimeOf } from "../blob/accept_image";
+import { imageMimeOf } from "../../shared/image_node";
 import { BodyTooLarge, readBody } from "../blob/blob_http";
 import { blobStoreFor } from "../blob/blob_store";
 import { currentDataDir } from "../data_dir";
