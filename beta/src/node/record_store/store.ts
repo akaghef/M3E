@@ -15,6 +15,7 @@ import os from "os";
 import path from "path";
 import { applyChanges, diffState, nonEmptyChanges, type FieldConflict, type MapCommand, type RecordChange } from "../../shared/map_changes";
 import { advanceDecay, readDecay } from "../../shared/record_model/decay";
+import { builtinExtensionDef, BUILTIN_EXTENSION_DEFS } from "../../shared/record_model/builtin_defs";
 import { extensionDefShapeError, fillRequiredDefaults } from "../../shared/record_model/extensions";
 import { fromSnapshot } from "../../shared/record_model/from_snapshot";
 import { checkInvariants, type InvariantProblem } from "../../shared/record_model/invariants";
@@ -1897,7 +1898,10 @@ export class RecordWorkspaceStore {
       const shape = extensionDefShapeError(record);
       if (shape) return refuse(shape);
       const existing = this.all.get(op.rk);
-      if (existing !== undefined && existing.kind === "extensionDef" && !sameExceptRev(existing, record)) {
+      const builtin = builtinExtensionDef(`${record.name}@${record.version}`);
+      const storedDiffers = existing !== undefined && existing.kind === "extensionDef" && !sameExceptRev(existing, record);
+      const builtinDiffers = builtin !== undefined && !sameExceptRev(builtin, record);
+      if (storedDiffers || builtinDiffers) {
         result.revert?.();
         return this.failure("CONFLICT", current(), `extensionDef ${recordKeyString(record)} already exists with different content.`);
       }
@@ -2051,6 +2055,8 @@ export class RecordWorkspaceStore {
         defs.set(`${op.record.name}@${op.record.version}`, op.record);
       }
     }
+    // Last, so a Command can neither delete a built-in nor check a weaker copy of it.
+    for (const def of BUILTIN_EXTENSION_DEFS) defs.set(`${def.name}@${def.version}`, def);
     return defs;
   }
 

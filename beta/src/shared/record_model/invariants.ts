@@ -1,6 +1,7 @@
 // Invariants of post-migration-spec.md section 9, items 1-7, checked on the
 // final state of a whole record set (not on a single write).
 
+import { BUILTIN_EXTENSION_DEFS } from "./builtin_defs";
 import { isCertainty } from "./certainty";
 import { extensionValueErrors } from "./extensions";
 import type {
@@ -212,6 +213,10 @@ export function checkInvariants(records: SnapshotRecord[]): InvariantProblem[] {
   const defs = new Map<string, ExtensionDefRecord>();
   for (const record of records) {
     if (record.kind === "extensionDef") defs.set(recordKeyString(record), record);
+  }
+  for (const def of BUILTIN_EXTENSION_DEFS) {
+    const key = recordKeyString(def);
+    if (!defs.has(key)) defs.set(key, def);
   }
   const nodeOf = (id: string): NodeRecord | undefined => nodes.get(id);
   const checkCarrier = (record: SnapshotRecord, carrier: ExtensionTarget, extensions: unknown, attributes: JsonObject | undefined): void => {
