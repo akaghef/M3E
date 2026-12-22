@@ -48,6 +48,9 @@ export class RemoteBlobs {
 
   onRemote(ref: BlobRef): boolean { return this.present.has(ref); }
 
+  /** After `send`: neither side holds the blob, so the remote refuses what refers to it. */
+  nowhere(ref: BlobRef): boolean { return !this.present.has(ref) && !this.store.has(ref); }
+
   /** True when the blob was believed to be on the remote. */
   forget(ref: BlobRef): boolean { return this.present.delete(ref); }
 

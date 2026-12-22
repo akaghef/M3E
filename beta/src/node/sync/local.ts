@@ -627,10 +627,13 @@ export class LocalSync {
     return { pulled, recloned: response.reclone === true, confirmedSeq: this.metadata.confirmedSeq };
   }
 
-  /** Commands a squash leaves as they are. */
-  private keptApart(): Set<string> {
+  /** Commands a squash leaves as they are. One the remote will refuse must not take others along. */
+  private keptApart(nowhere: ReadonlySet<BlobRef> = new Set()): Set<string> {
     const ids = new Set(this.conflicts.keys());
     if (this.metadata.pushBlocked) ids.add(this.metadata.pushBlocked.commandId);
+    if (nowhere.size > 0) for (const entry of this.outbox.list()) {
+      if (this.blobRefsOf([entry]).some((ref) => nowhere.has(ref))) ids.add(entry.commandId);
+    }
     return ids;
   }
 
@@ -654,9 +657,10 @@ export class LocalSync {
     // a pull. Squashed as the push will squash: a picture that was replaced since is not sent.
     const waiting = squashUnsent(this.outbox.list(), this.keptApart()).filter((entry) => !this.conflicts.has(entry.commandId));
     let blobFailure = await this.sendBlobs(waiting);
+    const nowhere = new Set(this.blobRefsOf(waiting).filter((ref) => this.blobs.nowhere(ref)));
     return this.ordered(async () => {
       await this.probe();
-      if (this.outbox.squash(this.keptApart())) this.pendingChanged = true;
+      if (this.outbox.squash(this.keptApart(nowhere))) this.pendingChanged = true;
       const pending = this.outbox.list().filter((entry) => !this.conflicts.has(entry.commandId));
       this.outbox.markAttempted(new Set(pending.map((entry) => entry.commandId)));
       let sent = 0;
