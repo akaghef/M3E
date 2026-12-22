@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { blobHex } from "../../shared/blob_ref";
+import { blobRefsOfRecords } from "../../shared/record_model/blob_refs";
+import { BUILTIN_EXTENSION_DEFS } from "../../shared/record_model/builtin_defs";
 import { checkInvariants } from "../../shared/record_model/invariants";
 import { parseSnapshot, serializeSnapshot } from "../../shared/record_model/jsonl";
 import { recordRk } from "../../shared/record_model/steady";
+import { blobStoreFor } from "../blob/blob_store";
+import { inParallel } from "../in_parallel";
 import { validateM3eApiUrl } from "../remote_access";
 
 /** fsync a directory so that the rename into it survives a crash (not possible on Windows). */
@@ -22,6 +27,10 @@ function fsyncDir(dir: string): void {
 // An export of the remote's database (Neo4j) as the clone's wire format: a backup, never a store.
 const GENERATION_NAME = /^remote-clone-\d{8}T\d{6}\.\d{3}Z-seq\d+\.jsonl$/;
 
+/**
+ * Saves the records, then the images they refer to that `blobs/` beside them does not hold yet.
+ * It throws when an image could not be copied; the records are saved by then.
+ */
 export async function backupRemoteClone(remote: string, backupDir: string, keep = 48): Promise<string> {
   if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("Generations to keep must be a positive integer.");
   const origin = validateM3eApiUrl(remote);
@@ -63,6 +72,21 @@ export async function backupRemoteClone(remote: string, backupDir: string, keep 
     .filter((entry) => entry.isFile() && GENERATION_NAME.test(entry.name))
     .map((entry) => entry.name).sort().reverse();
   for (const old of generations.slice(keep)) fs.rmSync(path.join(backupDir, old), { force: true });
+
+  const blobs = blobStoreFor(backupDir);
+  const wanted = blobRefsOfRecords(snapshot, BUILTIN_EXTENSION_DEFS).filter((ref) => !blobs.has(ref));
+  let absent = 0;
+  try {
+    await inParallel(wanted, 3, async (ref) => {
+      const image = await fetch(`${origin}/api/sync/blobs/${blobHex(ref)}`, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+      if (image.ok) await blobs.write(Buffer.from(await image.arrayBuffer()), ref);
+      else if (image.status === 404) absent += 1;
+      else throw new Error(`HTTP ${image.status}`);
+    });
+  } catch (error) {
+    throw new Error(`Saved ${file}, but an image could not be copied: ${(error as Error).message}`);
+  }
+  if (absent > 0) throw new Error(`Saved ${file}, but the remote does not hold ${absent} of the images it refers to.`);
   return file;
 }
 
