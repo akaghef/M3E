@@ -6,7 +6,7 @@
 import { blobHex, MAX_BLOB_BYTES, type BlobRef } from "../../shared/blob_ref";
 import type { FetchMissingResult } from "../blob/blob_http";
 import type { BlobStore } from "../blob/blob_store";
-import { inParallel } from "../in_parallel";
+import { inParallel } from "../../shared/in_parallel";
 import type { SyncIdentity } from "../record_store/sync_types";
 import { LocalSyncError } from "./remote_request";
 

@@ -56,8 +56,14 @@ export const IMAGE_EXTENSION_DEF: ExtensionDefRecord = {
   rev: 0,
 };
 
-function carriesImage(extensions: readonly string[] | undefined): boolean {
-  return extensions?.some((entry) => parseExtensionRef(entry)?.name === IMAGE_EXTENSION) ?? false;
+/** The name of an image node made from a file: without the last extension, and composed, since macOS hands out decomposed kana. */
+export function imageNameOf(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  return (dot > 0 ? fileName.slice(0, dot) : fileName).normalize("NFC");
+}
+
+export function isImageNode(node: { extensions?: readonly string[] }): boolean {
+  return node.extensions?.some((entry) => parseExtensionRef(entry)?.name === IMAGE_EXTENSION) ?? false;
 }
 
 function isImageInt(value: unknown): value is number {
@@ -70,7 +76,7 @@ function isImageMime(value: unknown): value is ImageMime {
 
 /** The image this node stores, or null when the extension or a present field does not hold. */
 export function readImage(node: { extensions?: readonly string[]; attributes?: Readonly<Record<string, unknown>> }): ImageMeta | null {
-  if (!carriesImage(node.extensions)) return null;
+  if (!isImageNode(node)) return null;
   const attributes = node.attributes ?? {};
   const blob = attributes[imageAttr("blob")];
   const width = attributes[imageAttr("width")];
@@ -97,7 +103,7 @@ export function writeImage(node: { nodeType?: string; extensions?: string[]; att
   if (meta.thumb !== undefined) attributes[imageAttr("thumb")] = meta.thumb;
   else delete attributes[imageAttr("thumb")];
   node.nodeType = "image";
-  if (!carriesImage(node.extensions)) {
+  if (!isImageNode(node)) {
     const list = node.extensions ? [...node.extensions] : [];
     const at = list.findIndex((entry) => compareStrings(entry, IMAGE_EXTENSION_REF) > 0);
     list.splice(at < 0 ? list.length : at, 0, IMAGE_EXTENSION_REF);

@@ -5,8 +5,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { MAX_BLOB_BYTES } from '../shared/blob_ref';
-import { imageMimeOf } from '../shared/image_node';
-import { inParallel } from './in_parallel';
+import { imageMimeOf, imageNameOf } from '../shared/image_node';
+import { inParallel } from '../shared/in_parallel';
 
 type RecordValue = Record<string, unknown>;
 
@@ -79,7 +79,7 @@ export async function sendImages(args: RecordValue, upload: UploadImage): Promis
     return { ...rest, ...references.get(String(file)) };
   };
   if (args.kind === 'images') {
-    return { ...args, images: imageEntries(args).map(entry => ({ text: path.parse(String(entry.path)).name, ...sent(entry) })) };
+    return { ...args, images: imageEntries(args).map(entry => ({ text: imageNameOf(path.basename(String(entry.path))), ...sent(entry) })) };
   }
   const structure = args.structure as { nodes: RecordValue[] };
   return { ...args, structure: { ...structure, nodes: structure.nodes.map(node => isRecord(node.image) ? { ...node, image: sent(node.image) } : node) } };

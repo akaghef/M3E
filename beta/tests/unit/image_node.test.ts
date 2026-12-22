@@ -4,6 +4,8 @@ import {
   IMAGE_EXTENSION_DEF,
   IMAGE_EXTENSION_REF,
   imageFrame,
+  imageNameOf,
+  isImageNode,
   readImage,
   writeImage,
   type ImageMeta,
@@ -97,6 +99,28 @@ describe("readImage and writeImage", () => {
     expect(readImage({ extensions: valid.extensions, attributes: { ...valid.attributes, [key("mime")]: "image/gif" } })).toBeNull();
     expect(readImage({ extensions: valid.extensions, attributes: { ...valid.attributes, [key("blob")]: `sha256:${HEX.toUpperCase()}` } })).toBeNull();
     expect(readImage({ extensions: valid.extensions, attributes: { ...valid.attributes, [key("blob")]: `sha256:${"a".repeat(63)}` } })).toBeNull();
+  });
+});
+
+describe("isImageNode", () => {
+  it("goes by the extension alone: neither the node type nor readable fields decide", () => {
+    expect(isImageNode({ extensions: ["a:nodeType:a@1", "m3e:nodeType:image@2"] })).toBe(true);
+    expect(isImageNode(carrier({ nodeType: "image" }))).toBe(false);
+    expect(isImageNode({})).toBe(false);
+  });
+});
+
+describe("imageNameOf", () => {
+  it("drops the last extension only, and keeps a name that has none", () => {
+    expect(imageNameOf("翼.リブ.png")).toBe("翼.リブ");
+    expect(imageNameOf("AS028")).toBe("AS028");
+    expect(imageNameOf(".png")).toBe(".png");
+  });
+
+  it("composes the kana that macOS hands out decomposed", () => {
+    const decomposed = "ベース.png".normalize("NFD");
+    expect(decomposed).not.toBe("ベース.png");
+    expect(imageNameOf(decomposed)).toBe("ベース");
   });
 });
 

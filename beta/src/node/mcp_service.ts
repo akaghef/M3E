@@ -34,7 +34,7 @@ import { THUMB_SIDE, writeImage, type ImageMeta } from "../shared/image_node";
 import { imageMetaOf } from "./blob/accept_image";
 import { blobStoreFor, type BlobStore } from "./blob/blob_store";
 import { currentDataDir } from "./data_dir";
-import { inParallel } from "./in_parallel";
+import { inParallel } from "../shared/in_parallel";
 import { MAX_EXPORT_BYTES, McpExports } from "./mcp_exports";
 import { imageEntries } from "./mcp_image_files";
 import type { JournalLine, RecordWorkspaceStore } from "./record_store/store";

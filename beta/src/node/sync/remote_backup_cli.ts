@@ -8,7 +8,7 @@ import { checkInvariants } from "../../shared/record_model/invariants";
 import { parseSnapshot, serializeSnapshot } from "../../shared/record_model/jsonl";
 import { recordRk } from "../../shared/record_model/steady";
 import { blobStoreFor } from "../blob/blob_store";
-import { inParallel } from "../in_parallel";
+import { inParallel } from "../../shared/in_parallel";
 import { validateM3eApiUrl } from "../remote_access";
 
 /** fsync a directory so that the rename into it survives a crash (not possible on Windows). */
