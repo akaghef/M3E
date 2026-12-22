@@ -1,0 +1,47 @@
+# Implementation Tasks — 画像 node
+
+実装は Grok（effort xhigh）、受入の判定・統合・通常の Beta の確認は、作業を受けた session が行う。括弧の中は要件と [設計](design.md) の節。
+
+## データの経路（土台: `dev-beta`）
+
+- [ ] 1. 型と定義（要件 1.1・1.2・1.4、設計 1）
+  - [ ] 1.1 `shared/blob_ref.ts` を作り、`extensions.ts` の型の語彙に `blobRef` を足す（`list<blobRef>` を含む）。
+  - [ ] 1.2 `shared/image_node.ts` に定義・`readImage`・`writeImage`・`imageFrame`・`imageDetail` を作る。
+  - [ ] 1.3 `record_model/builtin_defs.ts` を作り、`store.ts` の `defsFor` と `invariants.ts` が読む。組み込みと同じ `name@version` で中身の違う定義の登録は CONFLICT にする。
+  - [ ] 1.4 `record_model/blob_refs.ts` に `blobRefsOfChanges` を作る。
+  - [ ] 1.5 `mm_exporter.ts` が数値の attribute を書けるようにし、画像 node を全部の書き出しに通す試験を足す。
+- [ ] 2. blob の置き場と受け付け（要件 5.1〜5.4・5.6・6.7、設計 2〜4）
+  - [ ] 2.1 `node/data_dir.ts` に data directory の解決を移す。
+  - [ ] 2.2 `node/blob/blob_store.ts` を作る。
+  - [ ] 2.3 `node/blob/accept_image.ts` を `sharp` で作る。
+  - [ ] 2.4 `node/blob/blob_http.ts` に `/api/blobs` を作り、`start_viewer.ts` に登録する。
+- [ ] 3. 同期（要件 5.5・6.1〜6.6、設計 5〜7）
+  - [ ] 3.1 `store.ts` に `blobRefsOf` と `setBlobCheck`、`BLOB_MISSING` を足し、`active.ts` が remote のときだけ付ける。`map_commit.ts` はコードをそのまま返す。
+  - [ ] 3.2 `sync/blob_sync_http.ts` に `missing`・`PUT`・`GET` を作る。
+  - [ ] 3.3 `sync/blob_transfer.ts` と `local.ts` で、push の前の blob と lazy fetch を作る。
+  - [ ] 3.4 最初の clone の前の検査で `blobs` を許す。
+- [ ] 4. MCP と保全（要件 5.7・7.2・7.3・7.4、設計 8・12）_Depends: 1、2_
+  - [ ] 4.1 `mcp_server.ts` がファイルを読み、upload し、引数を置き換える。
+  - [ ] 4.2 `mcp_service.ts` に `kind:"images"` と `import_structure` の `image` を足す。
+  - [ ] 4.3 `docs/protocols/mcp-map-operations.md` に画像の引数を書く。
+  - [ ] 4.4 `remote_backup_cli.ts` が、まだ写していない blob を export 先へ写す。
+- [ ] 5. データの経路の受入（要件 8.4・8.5、設計「試験」）_Depends: 1〜4_
+  - [ ] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
+  - [ ] 5.2 `dev-beta` に統合し、remote と端末を更新し、通常の Beta で確かめる。
+
+## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
+
+- [ ] 6. 描画（要件 1.3・1.6・2.1〜2.8、設計 9・10）_Depends: 1、2_
+  - [ ] 6.1 `image_bitmaps.ts` に状態・再試行・上限を、`webgl_scene_tiles.ts` の `image` に `fit`・`pending`・`missing` を足す。
+  - [ ] 6.2 `rendering/image_node_paint.ts` に measure と draw を作る。`image` の試作を外す。
+  - [ ] 6.3 倍率で `thumb` と元の画像を切り替え、変わった node だけを描き直す。
+- [ ] 7. ドロップ・貼り付け・差し替え（要件 1.5・7.1・7.4、設計 11）_Depends: 6_
+  - [ ] 7.1 `browser/image_input.ts` を作り、`viewer.ts` に接続する。
+  - [ ] 7.2 画面の試験（遅い応答、404、倍率の境、ドロップ・貼り付け・差し替え・undo）。
+
+## 構成の読み方（土台: 描画と DAG View が入った `dev-beta`）
+
+- [ ] 8. where-used の件数の印と、DAG View の箱で自分の draw を使うこと（要件 2.6・2.7・3.4・4.1〜4.4）_Depends: 6、`codex/dag-view-impl` の統合_
+- [ ] 9. 受入（要件 3.1〜3.3・3.5・8.1〜8.3・8.6・8.7）_Depends: 5、7、8_
+  - [ ] 9.1 通常の Beta で、AI agent が受入例の map を作り、DAG View で確かめる。CAD の画像の置き場所を akaghef から受け取る。
+  - [ ] 9.2 人の操作を確かめる。

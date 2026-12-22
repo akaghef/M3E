@@ -56,6 +56,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 3. node の `text` は画像の名前で、画像の下に出す。
 4. 確定のとき、共通の検査器が欄の型と required を検査する。`blob` と `thumb` の形（`sha256:` に続く 64 桁の小文字の 16 進）は、型 `blobRef` の検査に含まれる。
 5. 画像 node は子を持てる（芯はプレーンと同じ。Database_Spec 10.1）。
+6. nodeType の値 `image` だけを持ち、拡張を持たない node は、プレーンの node として描く。移行はしない。
 
 ### 2. 描画
 
@@ -88,9 +89,10 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 1. blob は、内容の SHA-256 で識別する。参照の形は `sha256:` に続く 64 桁の小文字の 16 進とする。同じ内容は一度だけ保存し、blob を書き換えない。
 2. 各端末の server が、workspace ごとの blob の置き場を Neo4j とは別に管理する。置き場は server だけが書く。
 3. 受け付ける形式は PNG・JPEG・WebP とする。SVG は受け付けない（スクリプトと外部への参照を持てるため）。1 件の上限は 15 MiB とする（Flash の画像の上限と同じ値）。
-4. 受け付けるとき、server は内容から形式と画素数を読み、欄の `mime`・`width`・`height` に入れる。送り手が申告した値は使わない。
+4. 受け付けるとき、server は内容から形式と画素数を読み、欄の `mime`・`width`・`height` に入れる。送り手が申告した値は使わない。長辺が 480 画素を超える画像には縮小版も作り、`thumb` に入れる。
 5. clone の payload は blob を含めない。
 6. どの node からも参照されなくなった blob は、削除の規則が決まるまで消さない（未決）。
+7. remote の blob は、定期 export のときに、まだ写していないものを export 先へ写す。
 
 ### 6. blob の運搬
 
@@ -105,7 +107,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 ### 7. 作る操作
 
 1. 人: 画像のファイルを node の上に落とすと、その node の子として画像 node ができる。何もない所に落とすか貼り付けると、選んでいる node の子になる。名前はファイル名から拡張子を除いたものとする。画像 node の上に落とすと、子を作らず、その node の画像を差し替える。差し替えでは、名前、node の ID、relation edge、ほかの attribute を保つ。
-2. AI agent: MCP で、M3E の server が動く端末のファイルのパスを渡して画像 node を作れる。画像のバイト列を MCP の引数に入れない（Akaghef-System の Large IO の規則）。複数の画像は、ファイルの一覧で一度に渡せる。
+2. AI agent: MCP で、自分の端末のファイルのパスを渡して画像 node を作れる。ファイルを読んで server に送るのは MCP の接続（AI agent の端末で動く process）で、server はパスを受け取らない。画像のバイト列を MCP の引数に入れない（Akaghef-System の Large IO の規則）。複数の画像は、ファイルの一覧で一度に渡せる。
 3. AI agent は、`import_structure` で区分の node、画像 node、`m3e:consist-of` の relation edge を一度に作れる。画像は 7.2 と同じくファイルのパスで渡す。
 4. 1 回の作る操作は 1 件の Command で確定し、undo で戻せる。undo は blob を消さない。
 
@@ -134,13 +136,10 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 
 ## 未決
 
-- question: remote の blob の置き場と保全。推奨: remote の server が workspace ごとの置き場を持つ。定期 export には blob のハッシュの一覧を入れ、blob そのものは置き場ごと差分で保全する。
 - question: 参照されなくなった blob の削除と、端末の容量の上限。推奨: 端末では、上限を超えたら、remote に有り、しばらく描いていない blob から消す。remote では、どの確定からも参照されなくなり、journal の保持期間を過ぎた blob を消す。
 - question: scope の権限と blob。推奨: blob を取る要求には、その blob を参照する node が、要求したアカウントの読める scope にあるときだけ応える。
 - question: 仮想候補（図の破線の node）の表し方。推奨: 画像 node の欄にはせず、node 全般に付く印として別に決める。
 - question: 図面と Assembly をつなぐ relationType。推奨: 図面も画像 node にし、relationType は図面を受入例に戻すときに決める。
 - question: 図の見出しにある番号（AS028 など）を出すか。推奨: 人が付けた品番なら attribute に置いて出す。図を作るときに機械で振った番号なら出さない（画面に識別子を出さない）。
-- question: MCP が読めるファイルのパスの範囲。推奨: server の設定で許したディレクトリの下だけを読む。
 - question: 受入例の画像の出どころ（手本の図を作った CAD の画像の置き場所）。
 - question: 構成の個数（同じ子を何個使うか）を持つか。推奨: 要るデータが来たときに、relation edge の欄として足す。
-- question: nodeType の値 `image` だけを持ち、拡張を持たない node の扱い。推奨: 移行はしない。`blob` は required なので、画像の無い node に拡張は付けられない（Database_Spec 10.4）。拡張が付くまではプレーンの node として描き、画像を入れたときに `m3e:nodeType:image@1` を付ける。
