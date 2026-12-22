@@ -79,7 +79,7 @@ base は repository root。
 | ファイル | 受け持ち |
 |---|---|
 | `beta/src/shared/blob_ref.ts` | `BlobRef` の形、上限、`/api/blobs` の URL |
-| `beta/src/shared/image_node.ts` | 拡張の定義、欄の読み書き、枠の寸法、`thumb` と元の画像の選び方 |
+| `beta/src/shared/image_node.ts` | 拡張の定義、欄の読み書き、枠の寸法 |
 | `beta/src/shared/record_model/builtin_defs.ts` | 組み込みの定義の一覧（いまは画像だけ） |
 | `beta/src/shared/record_model/blob_refs.ts` | changes が参照する blob を、型から求める |
 | `beta/src/node/data_dir.ts` | data directory の解決（`start_viewer.ts` から移す） |
@@ -107,6 +107,7 @@ base は repository root。
 | `beta/src/node/mcp_server.ts` | ファイルを読んで upload し、パスをハッシュに置き換える |
 | `beta/src/node/mcp_service.ts` | `kind: "images"`、`import_structure` の `image` |
 | `beta/src/shared/mm_exporter.ts` | 数値の attribute |
+| `beta/src/shared/clipboard_subtree.ts` | 貼り付けで写す値の一覧（拡張、文字列でない attribute、確度、有効期間、parent edge の値） |
 | `beta/src/rendering/image_bitmaps.ts`・`webgl_scene_tiles.ts`・`paint_factory.ts`・`builtin_node_draw.ts` | 読み込みの状態、`fit`、読み込み中と画像なしの表示 |
 | `beta/src/browser/viewer.ts` | 部品の接続だけ。中身は `image_input.ts` に置く |
 | `docs/protocols/mcp-map-operations.md` | 画像の引数 |
@@ -132,7 +133,6 @@ export const IMAGE_EXTENSION_DEF: ExtensionDefRecord;
 export function readImage(node: { extensions?: readonly string[]; attributes?: Readonly<Record<string, unknown>> }): ImageMeta | null;
 export function writeImage(node: { nodeType?: string; extensions?: string[]; attributes: Record<string, string> }, meta: ImageMeta): void;
 export function imageFrame(width: number, height: number): { w: number; h: number };
-export function imageDetail(frame: { w: number; h: number }, zoom: number): "thumb" | "original";
 
 // record_model/blob_refs.ts
 export function blobRefsOfChanges(changes: readonly RecordChange[], defs: Iterable<ExtensionDefRecord>): BlobRef[];
@@ -252,16 +252,20 @@ sequenceDiagram
 
 - `registerNodePainter({ key: IMAGE_EXTENSION, layout: "own", … })`。拡張の描画器は nodeType の描画器より先に選ばれる。
 - 枠は幅 240・高さ 180 を上限に縦横比を保って縮め、元より大きくはしない。小さい画像の枠は 40×30 を下限にし、画像は枠の中に縦横比を保って置く。名前は枠の下に置き、枠の幅と 120 px の大きいほうで折り返し、4 行を超えたら省略記号で切る。
-- `image` の描画命令に二つを足す。`fit: "contain" | "cover"`（描くときの bitmap の寸法から計算する。`thumb` と元の画像で draw が変わらない）と、`pending` / `missing`（bitmap が無い間に、代わりに描く命令。座標は親の命令と同じ node の中の座標で、描くときに親の行列を使う）。draw は読み込みの状態を知らないままでよい。
+- `image` の描画命令に三つを足す。draw は、倍率も読み込みの状態も知らないままでよい。
+  - `fit: "contain" | "cover"`: 描くときの bitmap の寸法から計算する。`thumb` と元の画像で、置き方は変わらない。
+  - `fullKey`: 元の画像の key。`thumb` があるときだけ持ち、`imageKey` は `thumb` を指す。
+  - `pending` / `missing`: bitmap が無い間に、代わりに描く命令。座標は親の命令と同じ node の中の座標で、描くときに親の行列を使う。
+- `thumb` と元の画像は、タイルを描くときに選ぶ。`imageKey` の bitmap の画素が、そのタイルの倍率で写る大きさに足りなければ `fullKey` を使い、届くまでは `imageKey` の bitmap を描いておく。倍率が変わるとタイルは新しい倍率で描かれるので、node を描き直す処理は要らない。`thumb` が取れず、元の画像が有れば、元の画像を使う。
 - 色と枠の表示指定（`m3e:bg`・`m3e:border`・`m3e:border-style`・`m3e:color`）は、プレーンの node と同じに効く。
-- 円の見た目では、円の中に `cover` で描く。
-- `imageDetail` は、枠の長辺 × 倍率 × 2 が 480 を超えたら元の画像、それ以外は `thumb` を選ぶ。倍率が変わって答えが変わった node だけを描き直す（NETWORK の card の `syncAgentLodBand` と同じ形）。
+- 自分の寸法を使うのは Tree だけである。Disperse の円の見た目では、ほかの node と同じ円と名前の置き方を使い、円の中に画像を `cover` で描く。SVG の場面を描く面（Lane、Radial、Axial、System）では、プレーンの node として測り、描く。
 - nodeType `image` だけを持ち拡張を持たない node は、プレーンの node として描く。`m3e:image` と `link` を読む試作は外す。
 
 ### 10. 画像の読み込み（browser）
 
-- `/api/blobs/` の画像は、`fetch` と `createImageBitmap`（`imageOrientation: "from-image"`）で読む。HTTP の応答から、無い（404、再試行しない）と、届かない（503、30 秒から倍々に最大 5 分で再試行）を分ける。どちらも `missing` を描く。
-- 読めたときと読めなかったときの両方で、その画像を含むタイルだけを描き直す。
+- `/api/blobs/` の画像を求めるのは、タイルを描くときである。描画命令を作るとき（map の node 全部）には求めない。画面に写らない画像は、端末の server にも remote にも求められない（要件 6.4）。アイコンなど、ほかの画像の読み込みは今のままにする。
+- `fetch` と `createImageBitmap`（`imageOrientation: "from-image"`）で読む。HTTP の応答から、無い（404、再試行しない）と、届かない（503、30 秒から倍々に最大 5 分で再試行）を分ける。どちらも `missing` を描く。再試行は、時が来た画像を含むタイルを描き直すことで行い、画面に無い画像は求めない。
+- 読めたときと読めなかったときの両方で、その画像を含むタイルだけを描き直す。画像の key から命令の位置を引く索引を持ち、届くたびに場面の命令を全部は調べない。
 - 復号した bitmap は合計 256 MB を上限に、描いてから 10 秒たったものを古い順に捨てる。10 秒以内に描いたものは、上限を超えても捨てない（画面にある画像を捨てて読み直す堂々巡りを防ぐ）。捨てた画像は、タイルを描き直すときに読み直す。
 - 長辺が 4096 画素を超える画像は、4096 画素に縮めて持つ。
 
@@ -275,8 +279,10 @@ sequenceDiagram
 
 - 全部を送り終えてから、1 回の変更として state に入れる。undo 1 回で戻る。
 - 送る間に親になる node が消えていたら、何も作らず、その旨を出す。拒否されたファイルは、名前と理由を出し、残りは作る。
-- alias には落とせない（既存の規則）。
-- 貼り付けは `paste` の event で受ける。画像があれば画像を、無ければ今の貼り付けをそのまま動かす。node を写したあとに別の app で画像を写した場合は、後から写した画像が入る。文字の編集中は働かない。
+- alias（既存の規則）と、NETWORK の card には落とせない。
+- 貼り付けは `paste` の event で受ける。Cmd/Ctrl+V の鍵の処理は、今の条件（文字の編集中、線の選択中、つかんで動かしている間は働かない）をそのまま残し、既定の動作を止めずに、続いて届く `paste` の中身を見る。画像があれば画像を、無ければ今の貼り付けをそのまま動かす。node を写したあとに別の app で画像を写した場合は、後から写した画像が入る。切り取った node がある間（画面に印が出ている）は、その移動を先に行う。
+- 子を足す処理は、node を 1 つ足す今の処理（`insertChild`）と同じ差分の経路を使う。手間は枚数に比例し、map の大きさに比例しない。
+- node の貼り付けは、拡張と、文字列でない attribute も写す（今は落としている。お金の node も同じ）。写す値の一覧は `clipboard_subtree.ts` の 1 か所に置く。
 - 画面と通知に、ハッシュと node の ID を出さない。
 
 ### 12. 保全
@@ -291,7 +297,7 @@ sequenceDiagram
 | 1.3、1.5、1.6 | 8・9・11 節 | 名前が画像の下に出ること、画像 node に子を作れること、拡張の無い `image` が文字の node として描かれること |
 | 2.1、2.2 | 9 節 | measure が bitmap 無しで同じ寸法を返す試験、draw の描画命令の試験 |
 | 2.3、2.4 | 9・10 節 | 遅い応答・404・503 での表示、届く前後で寸法が変わらないこと |
-| 2.5 | 1 節 `imageDetail`、9 節 | 倍率の境の両側で使う画像、変わらない node を描き直さないこと |
+| 2.5 | 9 節 `fullKey`、10 節 | 足りる倍率では元の画像を求めないこと、足りない倍率で求め、届くまで `thumb` を描くこと |
 | 2.6、2.7 | 9 節 | Tree・Disperse の円と箱・DAG View の画面 |
 | 2.8 | 8・11 節 | 画面と通知の文字列の検査 |
 | 3.1、3.2、3.3 | 8 節 `import_structure` | 受入例の map |
@@ -311,6 +317,7 @@ sequenceDiagram
 | 7.1 | 11 節 | 人の操作（8.3） |
 | 7.2、7.3 | 8 節 | ファイルのパスから、1 件の Command で作れること |
 | 7.4 | 8・11 節 | 1 回の undo で戻ること |
+| 7.5 | 11 節 | 写して貼り付けた画像 node の欄が元と同じこと。別の画面への貼り付けも |
 | 8.1〜8.7 | 全体 | 次節 |
 
 ## 試験

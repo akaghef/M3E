@@ -4,12 +4,13 @@
 
 ## データの経路（土台: `dev-beta`）
 
-- [ ] 1. 型と定義（要件 1.1・1.2・1.4、設計 1）
+- [ ] 1. 型と定義（要件 1.1・1.2・1.4・7.5、設計 1・11）
   - [ ] 1.1 `shared/blob_ref.ts` を作り、`extensions.ts` の型の語彙に `blobRef` を足す（`list<blobRef>` を含む）。
-  - [ ] 1.2 `shared/image_node.ts` に定義・`readImage`・`writeImage`・`imageFrame`・`imageDetail` を作る。
+  - [ ] 1.2 `shared/image_node.ts` に定義・`readImage`・`writeImage`・`imageFrame` を作る。
   - [ ] 1.3 `record_model/builtin_defs.ts` を作り、`store.ts` の `defsFor` と `invariants.ts` が読む。組み込みと同じ `name@version` で中身の違う定義の登録は CONFLICT にする。
   - [ ] 1.4 `record_model/blob_refs.ts` に `blobRefsOfChanges` を作る。
   - [ ] 1.5 `mm_exporter.ts` が数値の attribute を書けるようにし、画像 node を全部の書き出しに通す試験を足す。
+  - [ ] 1.6 `clipboard_subtree.ts` と viewer の貼り付けが、拡張と、文字列でない attribute も写す（要件 7.5、Database_Spec 12.8）。
 - [ ] 2. blob の置き場と受け付け（要件 5.1〜5.4・5.6・6.7、設計 2〜4）
   - [ ] 2.1 `node/data_dir.ts` に data directory の解決を移す。
   - [ ] 2.2 `node/blob/blob_store.ts` を作る。
@@ -32,9 +33,9 @@
 ## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
 
 - [ ] 6. 描画（要件 1.3・1.6・2.1〜2.8、設計 9・10）_Depends: 1、2_
-  - [ ] 6.1 `image_bitmaps.ts` に状態・再試行・上限を、`webgl_scene_tiles.ts` の `image` に `fit`・`pending`・`missing` を足す。
+  - [ ] 6.1 `image_bitmaps.ts` に状態・再試行・上限を、`webgl_scene_tiles.ts` の `image` に `fit`・`fullKey`・`pending`・`missing` を足す。
   - [ ] 6.2 `rendering/image_node_paint.ts` に measure と draw を作る。`image` の試作を外す。
-  - [ ] 6.3 倍率で `thumb` と元の画像を切り替え、変わった node だけを描き直す。
+  - [ ] 6.3 タイルを描くときに画像を求め、`thumb` で足りない倍率では元の画像を使う。
 - [ ] 7. ドロップ・貼り付け・差し替え（要件 1.5・7.1・7.4、設計 11）_Depends: 6_
   - [ ] 7.1 `browser/image_input.ts` を作り、`viewer.ts` に接続する。
   - [ ] 7.2 画面の試験（遅い応答、404、倍率の境、ドロップ・貼り付け・差し替え・undo）。

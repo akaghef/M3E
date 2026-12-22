@@ -110,6 +110,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 2. AI agent: MCP で、自分の端末のファイルのパスを渡して画像 node を作れる。ファイルを読んで server に送るのは MCP の接続（AI agent の端末で動く process）で、server はパスを受け取らない。画像のバイト列を MCP の引数に入れない（Akaghef-System の Large IO の規則）。複数の画像は、ファイルの一覧で一度に渡せる。
 3. AI agent は、`import_structure` で区分の node、画像 node、`m3e:consist-of` の relation edge を一度に作れる。画像は 7.2 と同じくファイルのパスで渡す。
 4. 1 回の作る操作は 1 件の Command で確定し、undo で戻せる。undo は blob を消さない。
+5. 画像 node を写して貼り付けると、画像の欄も写る（Database_Spec 12.8）。同じ blob を参照し、blob は増えない。
 
 ### 8. 受入
 
@@ -126,6 +127,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 - CAD の書き出しからの取り込みと、再取り込みでの差分の反映。
 - 仮想候補の表し方（未決）。
 - 画像の編集（切り抜き、回転）。
+- 別の workspace への画像 node の貼り付け。欄は写るが、blob は写らないので、画像が無い表示になる。
 
 ## 他の作業との調整
 
