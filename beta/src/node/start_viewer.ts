@@ -22,6 +22,9 @@ import { handleLocalSyncHttp } from "./sync/local_http";
 import { accountForConnection, withVerifiedLogin } from "./sync/issuer";
 import { enforceMinSeq } from "./sync/min_seq";
 import { allowedLogin, movedToRemote, listenViewer } from "./remote_access";
+import { currentDataDir } from "./data_dir";
+import { blobStoreFor } from "./blob/blob_store";
+import { handleBlobHttp } from "./blob/blob_http";
 import type { MapCommand } from "../shared/map_changes";
 import { extractScopeView, ScopeViewError, SCOPE_VIEW_HEADER, type ScopeViewInfo } from "../shared/scope_view";
 import { M3eMcpService, mcpRequestAllowed } from "./mcp_service";
@@ -179,10 +182,6 @@ let cloudSyncConfig = loadCloudSyncConfig();
 const SYNC_STATUS_TIMEOUT_MS = Number(process.env.M3E_SYNC_STATUS_TIMEOUT_MS || "1500");
 let cloudTransport: CloudSyncTransport | null = cloudSyncConfig.transport;
 let autoSyncHandle: AutoSyncHandle | null = null;
-
-function currentDataDir(): string {
-  return process.env.M3E_DATA_DIR ?? DATA_DIR;
-}
 
 function currentSqliteDbPath(): string {
   const dbFile = process.env.M3E_DB_FILE || DEFAULT_DB_FILE;
@@ -4476,6 +4475,7 @@ export function createAppServer(): http.Server {
         return;
       }
     }
+    if (await handleBlobHttp(req, res, { store: blobStoreFor(currentDataDir()) })) return;
     if (await handleMcpApi(req, res, tailscaleGateEnabled, focusBindings)) return;
     if (await handleLocalSyncHttp(req, res, (mapIds) => {
       for (const mapId of mapIds) broadcastMapUpdate(mapId, "", null, true);
