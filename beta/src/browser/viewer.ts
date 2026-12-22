@@ -10,6 +10,8 @@ import { createMapNormalizer } from "./viewer_delta_model";
 import { captureHiddenNodePaint, refreshCapturedNodeFragment } from "./webgl_scene_tiles";
 import { StableScenePatch, SceneBounds } from "./viewer_delta_scene";
 import { addLocalSyncToolbar } from "./local_sync_toolbar";
+import { connectImageInput, type NamedImage } from "./image_input";
+import { writeImage, type ImageMeta } from "../shared/image_node";
 import { connectFlashGeneration } from "./flash_generation";
 import { toggleDropdown, closeOnOutsideClick } from "./viewer-filter-menu";
 import { displayScripts } from "./viewer-filter-scripts";
@@ -3973,10 +3975,10 @@ function isFolderNode(node: TreeNode | null | undefined): boolean {
  * Puts the edge into `node` on the open scope (DA56, DA65): under a nested scope's entry the
  * node stays outside that scope, beside the entry; anywhere else the mark is dropped.
  */
-function placeEdgeOnOpenScope(node: TreeNode): void {
+function placeEdgeOnOpenScope(node: TreeNode, openScopeId = currentScopeRootId()): void {
   if (!map) return;
   const parent = node.parentId ? map.state.nodes[node.parentId] : undefined;
-  if (parent && isFolderNode(parent) && parent.id !== map.state.rootId && parent.id !== currentScopeRootId()) {
+  if (parent && isFolderNode(parent) && parent.id !== map.state.rootId && parent.id !== openScopeId) {
     node.edgeOutsideScope = true;
   } else {
     delete node.edgeOutsideScope;
@@ -4564,7 +4566,7 @@ function restoreHistory(source: UndoSnapshot[], target: UndoSnapshot[], label: s
   focusBoard(board);
 }
 
-function setStatus(message: string, isError = false): void {
+function setStatus(message: string, isError = false, holdMs = 2500): void {
   if (statusTimer !== null) clearTimeout(statusTimer);
   if (localSaveFailure && !isError) {
     message = localSaveFailure;
@@ -4572,11 +4574,11 @@ function setStatus(message: string, isError = false): void {
   }
   statusEl.textContent = message;
   statusEl.style.color = isError ? "var(--danger)" : "var(--status-ink)";
-  if (message && message !== localSaveFailure) {
+  if (message && message !== localSaveFailure && holdMs !== Infinity) {
     statusTimer = setTimeout(() => {
       statusEl.textContent = localSaveFailure || lineSelection.status();
       if (localSaveFailure) statusEl.style.color = "var(--danger)";
-    }, 2500);
+    }, holdMs);
   }
 }
 
@@ -4953,7 +4955,7 @@ function syncWebGLInteraction(): void {
     editingNodeId: inlineEditor?.nodeId || null,
     gestureActive: Boolean(viewState.panState || viewState.pinchState || viewState.dragState),
     dragSourceNodeIds: drag?.sourceRootIds || [],
-    dropTargetNodeId: proposal?.kind === "reparent" ? proposal.parentId : null,
+    dropTargetNodeId: dropReceiverId(),
     reorderLine: line && proposal?.kind === "reorder" ? { ...line, y: proposal.lineY } : null,
   });
   syncWebGLGraphLinkControls();
@@ -5220,7 +5222,7 @@ function canvasChrome() {
     selectedIds: [...viewState.selectedNodeIds],
     primaryId: viewState.selectedNodeId || "",
     draggedIds: drag?.dragged ? [drag.sourceNodeId] : [],
-    dropTargetId: drag?.proposal?.kind === "reparent" ? drag.proposal.parentId : "",
+    dropTargetId: dropReceiverId() ?? "",
     selectionInPaint: Boolean(directSnapshot?.selectionInPaint),
     reorderLine: directReorderLine(),
   };
@@ -8606,7 +8608,6 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   viewerFilter.enterMap(LOCAL_MAP_ID);
   const structuredMode = structuredSurfaceMode() || "tree";
   const pos = layout.pos;
-  const drop = viewState.dragState?.proposal?.kind === "reparent" ? viewState.dragState.proposal.parentId : null;
   const request = collectDirectScene({
     stateNodes: state.nodes,
     links: state.links || {},
@@ -8616,7 +8617,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     theme: directTheme(),
     selectedIds: viewState.selectedNodeIds,
     primaryId: viewState.selectedNodeId,
-    dropTargetId: drop,
+    dropTargetId: dropReceiverId(),
     collapsedIds: viewState.collapsedIds,
     selectedLinkId: selectedGraphLinkId,
     palette: VIEWER_TUNING.palette.edgeColors,
@@ -8717,7 +8718,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   webglPaintedLink = selectedGraphLinkId;
   paintedDragNodes.clear();
   if (viewState.dragState) paintedDragNodes.add(viewState.dragState.sourceNodeId);
-  if (viewState.dragState?.proposal?.kind === "reparent") paintedDragNodes.add(viewState.dragState.proposal.parentId);
+  if (dropReceiverId()) paintedDragNodes.add(dropReceiverId()!);
   board.dataset.renderRevision = String(renderRevision);
   board.dataset.editWork = JSON.stringify({ incremental: false, measured: layoutMetricCache.computed,
     layouts: activeLayoutCache.result.computed, branches: treeSpanCache.computed, nodes: request.nodes.length, edges: request.edges.length, fragments: 0 });
@@ -9276,7 +9277,7 @@ function renderScene(incremental: boolean): void {
         cutPending: viewState.clipboardState?.type === "cut" && viewState.clipboardState.sourceIds.has(node.id),
         reparentSource: viewState.reparentSourceIds.has(node.id),
         dragSource: Boolean(viewState.dragState && node.id === viewState.dragState.sourceNodeId),
-        dropTarget: viewState.dragState?.proposal?.kind === "reparent" && node.id === viewState.dragState.proposal.parentId,
+        dropTarget: node.id === dropReceiverId(),
         collapsedCount: layout.lane?.hiddenCounts[node.id] || scopeView.entryChildCount(node.id) || (viewState.collapsedIds.has(node.id) && (node.children || []).length > 0
           ? Math.max(1, countHiddenDescendants(node.id))
           : undefined),
@@ -9488,7 +9489,7 @@ function renderScene(incremental: boolean): void {
   webglPaintedLink = selectedGraphLinkId;
   paintedDragNodes.clear();
   if (viewState.dragState) paintedDragNodes.add(viewState.dragState.sourceNodeId);
-  if (viewState.dragState?.proposal?.kind === "reparent") paintedDragNodes.add(viewState.dragState.proposal.parentId);
+  if (dropReceiverId()) paintedDragNodes.add(dropReceiverId()!);
   nodeSvgCache.retain(new Set(nodeDrawInputs.keys()));
   edgeSvgCache.retain(new Set(edgeParts.map(([id]) => id)));
   board.dataset.renderRevision = String(renderRevision);
@@ -10400,7 +10401,7 @@ function refreshSvgNodeInteraction(id: string): void {
   const input: NodeDrawInput = { ...previous, view: { ...previous.view,
     ...nodeSelectionView(id),
     dragSource: viewState.dragState?.sourceNodeId === id,
-    dropTarget: viewState.dragState?.proposal?.kind === "reparent" && viewState.dragState.proposal.parentId === id,
+    dropTarget: id === dropReceiverId(),
   } };
   retainedSvgScene.patch(`node:${id}`, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
   const fragment = retainedSvgScene.element(`node:${id}`);
@@ -10411,18 +10412,25 @@ function refreshSvgNodeInteraction(id: string): void {
   nodeDrawInputs.set(id, input);
 }
 
+let fileReceiverId: string | null = null;
+/** The node that the nodes or the files being dragged over the map would become children of. */
+function dropReceiverId(): string | null {
+  const proposal = viewState.dragState?.proposal;
+  return proposal?.kind === "reparent" ? proposal.parentId : fileReceiverId;
+}
+
 const paintedDragNodes = new Set<string>();
 const dragOverlayFrame = new FrameInvalidation(() => {
-  if (_renderScheduled) return;
   if (isWebGLRendererActive()) {
-    syncWebGLInteraction();
+    syncWebGLInteraction(); // Also with a render ahead: while Disperse settles, a render moves the nodes and nothing else.
     syncSelectionMetadata();
     return;
   }
+  if (_renderScheduled) return;
   const next = new Set<string>();
   const drag = viewState.dragState;
   if (drag) next.add(drag.sourceNodeId);
-  if (drag?.proposal?.kind === "reparent") next.add(drag.proposal.parentId);
+  if (dropReceiverId()) next.add(dropReceiverId()!);
   new Set([...paintedDragNodes, ...next]).forEach(refreshSvgNodeInteraction);
   paintedDragNodes.clear(); next.forEach(id => paintedDragNodes.add(id));
   if (canvas.dataset.directPaint === "1" && canvasTiles && paintCanvas && !paintCanvas.hidden) canvasTiles.setChrome(canvasChrome());
@@ -12877,20 +12885,43 @@ function insertChild(parent: TreeNode, index: number, anchorId: string, expand: 
 }
 
 /** Fresh leaves side by side as one edit. Undo, the save and the other tabs get the leaves and the keys beside them, not the map. */
-function insertLeaves(parent: TreeNode, index: number, leaves: TreeNode[], anchorId: string, expand: boolean): void {
+function insertLeaves(parent: TreeNode, index: number, leaves: TreeNode[], anchorId: string, expand: boolean, scopeId?: string, select = true): void {
   const before = nodeViewportAnchor(anchorId), ids = leaves.map(leaf => leaf.id);
   const beforeInsert = !concretenessView && viewState.concretenessLevel === 0 && saveStateTracker?.state === map!.state && saveStateTracker.hasIndexedEdges ? captureNodeInsertion(map!.state, parent.id, ids, index) : undefined;
   pushUndoSnapshot(beforeInsert?.touches, undefined, beforeInsert);
-  for (const leaf of leaves) { map!.state.nodes[leaf.id] = leaf; placeEdgeOnOpenScope(leaf); }
+  for (const leaf of leaves) { map!.state.nodes[leaf.id] = leaf; placeEdgeOnOpenScope(leaf, scopeId); }
   parent.children.splice(index, 0, ...ids);
   if (beforeInsert) assignInsertionOrder(map!.state, beforeInsert, ids, index, () => saveStateTracker!.markParentEdge(ids[0]!, index));
   if (expand) { viewState.collapsedIds.delete(parent.id); parent.collapsed = false; }
-  setSingleSelection(ids[0]!, false);
+  if (select) setSingleSelection(ids[0]!, false);
   const inserted = beforeInsert && inverseStatePatch(map!.state, beforeInsert);
   touchDocument(true, inserted?.touches, false, inserted);
   preserveNodeViewportAnchor(anchorId, before);
+  if (!select) return;
   nudgeActiveNodeIntoView({ animate: false });
   focusBoard(board);
+}
+
+/** The selection, the focus and the camera stay with a person who is typing or has moved on since the files were dropped. */
+function addImageNodes(parentId: string, images: readonly NamedImage[], place: { scopeId: string; select: boolean }): void {
+  finishGrab(true); // Its undo step counts the children as they were.
+  const parent = getNode(parentId), select = place.select && viewerKeyboardMode() === "navigate";
+  const leaves = images.map(({ name, image }) => {
+    const node = createNodeRecord(newId(), parentId, name);
+    writeImage(node, image);
+    return node;
+  });
+  if (cameraMotion) moveCameraTo(cameraMotion.to, { animate: false });
+  insertLeaves(parent, parent.children.length, leaves, select ? parentId : viewState.selectedNodeId, true, place.scopeId, select);
+}
+
+function replaceNodeImage(nodeId: string, image: ImageMeta): void {
+  finishGrab(true);
+  const fields = ["nodeType", "extensions", "attributes"], before = nodeViewportAnchor(nodeId);
+  pushUndoSnapshot({nodes:[nodeId]}, fields);
+  writeImage(getNode(nodeId), image);
+  touchNodeFields([nodeId], fields);
+  preserveNodeViewportAnchor(nodeId, before);
 }
 
 function selectedLinkableNode(): TreeNode | null {
@@ -17791,6 +17822,16 @@ document.addEventListener("pointerdown", (event: PointerEvent) => {
   syncLinearAdjustMenuUi();
 });
 
+const imageInput = connectImageInput({
+  board, node: id => map?.state.nodes[id], selected: () => viewState.selectedNodeId, scope: currentScopeRootId,
+  nodeAt: event => paintNodeId(event) ?? directPointerHit(event, event.target as Element)?.collapseId ?? null,
+  receiver: () => map?.state.nodes[viewState.selectedNodeId] ? viewState.selectedNodeId : currentScopeRootId(),
+  writable: () => !isReadOnlyLink(), refuseReadOnly: () => blockReadOnlyAction(),
+  markReceiver: id => { fileReceiverId = id; dragOverlayFrame.invalidate(); },
+  add: addImageNodes, replace: replaceNodeImage,
+  cutWaits: () => viewState.clipboardState?.type === "cut", pasteNodes: () => void pasteClipboard(), status: setStatus,
+});
+
 document.addEventListener("keydown", (event: KeyboardEvent) => {
   if (!map || event.defaultPrevented) {
     return;
@@ -18092,8 +18133,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   }
 
   if (primaryModifier(event) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "v") {
-    event.preventDefault();
-    void pasteClipboard();
+    imageInput.armPaste(); // The paste event that follows brings images, or else calls pasteClipboard().
     return;
   }
 

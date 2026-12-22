@@ -512,8 +512,8 @@
   background: rgba(20, 20, 28, 0.84);
   color: #fff;
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .wb-popover {

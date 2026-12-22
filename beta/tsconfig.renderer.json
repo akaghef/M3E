@@ -28,6 +28,7 @@
     "src/browser/viewer_delta_broadcast.ts",
     "src/browser/scope_view_client.ts",
     "src/browser/direct_surface.ts",
+    "src/browser/image_input.ts",
     "src/rendering/paint_factory.ts",
     "src/rendering/node_draw_registry.ts",
     "src/rendering/builtin_node_draw.ts",

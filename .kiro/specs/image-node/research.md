@@ -51,6 +51,12 @@ Node 26.0.0 で `sharp` の読み込みと、PNG・JPEG・WebP の入力を確�
 - git の loose object と同じ、内容のハッシュを名前にした content-addressed store。書き換えが無いので、同時の書き込み・再送・部分的な失敗のどれも、同じ内容に落ち着く。
 - 保全は「無いものだけを写す」で済み、手間が新しい blob に比例する。
 
+## 実装中に見つけた、画像の外の事項
+
+- bug[fixed 2026-12-22]: 描画の作業枝では、編集が選択を変えたとき（取り消し、画像の投入、貼り付け）、WebGL の選択枠が前の node に残った。場面を出し直すとき（`publishActiveWebGLScene`）に、選択の状態も渡すようにした。
+- bug: 描画の作業枝は `npm run lint:deps` で 1 件落ちる（`src/rendering/tabular_paint.ts` が `src/browser/table_view.ts` を読む）。`dev-beta` に入れる前に、その枝で直す。
+- bug: surface を持たない map を `surface=scatter` で開くと、Disperse で落ち着いた位置が Tree の surface に保存される。最初の編集で Disperse の surface ができると、保存した位置が使われず、取り消しで node が動く。
+
 ## ほかの作業との関係
 
 | 作業枝 | 関係 |
