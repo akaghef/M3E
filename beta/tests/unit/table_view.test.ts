@@ -5,7 +5,7 @@ import {
   normalizeTableStatus,
   renderTableViewHtml,
   type TableViewChild,
-} from "../../src/shared/table_view";
+} from "../../src/browser/table_view";
 
 function child(
   id: string,

@@ -55,7 +55,7 @@ Node 26.0.0 で `sharp` の読み込みと、PNG・JPEG・WebP の入力を確�
 ## 実装中に見つけた、画像の外の事項
 
 - bug[fixed 2026-12-22]: 描画の作業枝では、編集が選択を変えたとき（取り消し、画像の投入、貼り付け）、WebGL の選択枠が前の node に残った。場面を出し直すとき（`publishActiveWebGLScene`）に、選択の状態も渡すようにした。
-- bug[fixed 2026-12-22]: 描画の作業枝は `npm run lint:deps` で 1 件落ちた（`src/rendering/tabular_paint.ts` が `src/browser/table_view.ts` を読む）。表の model は DOM に触れない純粋な関数なので、`src/shared/table_view.ts` に移した。
+- bug[fixed 2026-12-22]: 描画の作業枝は `npm run lint:deps` で 1 件落ちた（`src/rendering/tabular_paint.ts` が `src/browser/table_view.ts` を読む）。表の model は DOM に触れない純粋な関数なので、`src/shared/table_view_model.ts` に分けた。
 - bug: surface を持たない map を `surface=scatter` で開くと、Disperse で落ち着いた位置が Tree の surface に保存される。最初の編集で Disperse の surface ができると、保存した位置が使われず、取り消しで node が動く。
 
 ## ほかの作業との関係

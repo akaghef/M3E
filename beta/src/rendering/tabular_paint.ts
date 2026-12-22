@@ -3,7 +3,7 @@ import { fontCss, paintStyle, pathCommand, roundRectPath, textCommand } from "./
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
 import { componentKind, tabularProps } from "./component_kind";
 import type { TablePaintModel } from "./paint_payloads";
-import { buildTableViewModel, normalizeTableStatus, type TableViewChild } from "../shared/table_view";
+import { buildTableViewModel, normalizeTableStatus, type TableViewChild } from "../shared/table_view_model";
 
 export type { TablePaintModel, TablePaintRow } from "./paint_payloads";
 
