@@ -44,12 +44,13 @@
 | `image-size` 2.4.0 | 可 | 不可 | 純粋な JavaScript、MIT | 縮小版が作れない |
 | browser で縮小する | — | 可 | 追加なし | MCP の経路で縮小版が作れず、値が送り手の申告になる |
 
-Node 26.0.0 で `sharp` の読み込みと、PNG・JPEG・WebP の入力を確かめた。lockfile には macOS（arm64・x64）、Windows（x64）、Linux（x64）の実行ファイルが入る。
+Node 26.0.0 で `sharp` の読み込みと、PNG・JPEG・WebP の入力を確かめた。lockfile には macOS（arm64・x64）、Windows（x64）、Linux（x64）の実行ファイルが入る。 Windows（Node 24.14.0）でも、受け付けから縮小版・保存・MCP のファイルの読み取りまでを確かめた。
 
 ### 置き場の形
 
 - git の loose object と同じ、内容のハッシュを名前にした content-addressed store。書き換えが無いので、同時の書き込み・再送・部分的な失敗のどれも、同じ内容に落ち着く。
 - 保全は「無いものだけを写す」で済み、手間が新しい blob に比例する。
+- Windows では、directory の fsync に書き込みのできる handle が要る。`r` で開くと EPERM になり、ファイルは置けているのに受け付けが失敗する。
 
 ## 実装中に見つけた、画像の外の事項
 

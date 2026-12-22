@@ -26,9 +26,9 @@ async function writeAll(handle: fs.promises.FileHandle, bytes: Buffer): Promise<
   }
 }
 
-/** fsync the directory so the renamed entry survives a crash. */
+/** fsync the directory so the renamed entry survives a crash. Windows does it only through a handle that may write. */
 async function syncDirectory(directory: string): Promise<void> {
-  const handle = await fs.promises.open(directory, "r");
+  const handle = await fs.promises.open(directory, process.platform === "win32" ? "r+" : "r");
   try {
     await handle.sync();
   } finally {
