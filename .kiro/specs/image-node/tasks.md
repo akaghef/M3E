@@ -28,7 +28,8 @@
   - [x] 4.4 `remote_backup_cli.ts` が、まだ写していない blob を export 先へ写す。
 - [ ] 5. データの経路の受入（要件 8.4・8.5、設計「試験」）_Depends: 1〜4_
   - [x] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
-  - [ ] 5.2 `dev-beta` に統合し、remote と端末を更新し、通常の Beta で確かめる。
+  - [x] 5.2 `dev-beta` に統合し、remote を更新して、画像の受け付けと配信を確かめる。
+  - [ ] 5.3 端末を更新し、通常の Beta で確かめる。表示（6・7）が `dev-beta` に入った時に、一度で行う。
 
 ## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
 
