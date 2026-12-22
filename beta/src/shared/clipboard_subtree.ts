@@ -1,10 +1,21 @@
-/** Pure copy/paste of a subtree: alias targets, closed relation edges, collapsed. */
+/** Pure copy/paste of a subtree: alias targets, closed relation edges, and the values a node or relation edge holds. */
 
 export type ClipboardNodeType = "text" | "meeting-card" | "image" | "folder" | "alias";
 export type ClipboardAliasAccess = "read" | "write";
 export type ClipboardLinkDirection = "none" | "forward" | "backward" | "both";
 export type ClipboardLinkStyle = "default" | "dashed" | "soft" | "emphasis";
 export type ClipboardLinkPort = "auto" | "left" | "right" | "top" | "bottom";
+
+/** A JSON value. Attribute entries are copied in this shape, including numbers and lists. */
+export type ClipboardJson =
+  | null
+  | boolean
+  | number
+  | string
+  | ClipboardJson[]
+  | { [key: string]: ClipboardJson };
+
+export type ClipboardJsonRecord = { [key: string]: ClipboardJson };
 
 export interface ClipboardNodeSource {
   id: string;
@@ -13,7 +24,7 @@ export interface ClipboardNodeSource {
   collapsed?: boolean;
   details?: string;
   note?: string;
-  attributes?: Record<string, string>;
+  attributes?: object;
   link?: string;
   children?: readonly string[];
   targetNodeId?: string;
@@ -21,6 +32,12 @@ export interface ClipboardNodeSource {
   access?: string;
   targetSnapshotLabel?: string;
   isBroken?: boolean;
+  extensions?: readonly string[];
+  certainty?: number;
+  valid?: object;
+  edgeRelationType?: string;
+  edgeAttributes?: object;
+  edgeExtensions?: readonly string[];
 }
 
 export interface ClipboardAlias {
@@ -32,24 +49,31 @@ export interface ClipboardAlias {
   broken: boolean;
 }
 
-export interface ClipboardSnapshotNode {
-  /** Source node id. Paste allocates a different id. */
-  id: string;
+/** Values copied for every node. Absent optional fields stay absent. */
+export interface ClipboardNodeValues {
   nodeType: ClipboardNodeType;
   text: string;
   collapsed: boolean;
   details: string;
   note: string;
-  attributes: Record<string, string>;
+  attributes: ClipboardJsonRecord;
   link: string;
+  extensions?: string[];
+  certainty?: number;
+  valid?: ClipboardJsonRecord;
+  edgeRelationType?: string;
+  edgeAttributes?: ClipboardJsonRecord;
+  edgeExtensions?: string[];
+}
+
+export interface ClipboardSnapshotNode extends ClipboardNodeValues {
+  /** Source node id. Paste allocates a different id. */
+  id: string;
   alias?: ClipboardAlias;
   children: ClipboardSnapshotNode[];
 }
 
-export interface ClipboardRelationEdge {
-  id?: string;
-  sourceNodeId: string;
-  targetNodeId: string;
+export interface ClipboardRelationEdgeValues {
   relationType?: string;
   label?: string;
   direction?: ClipboardLinkDirection;
@@ -57,19 +81,19 @@ export interface ClipboardRelationEdge {
   color?: string;
   sourcePort?: ClipboardLinkPort;
   targetPort?: ClipboardLinkPort;
-  attributes?: Record<string, string>;
+  attributes?: object;
+  extensions?: readonly string[];
 }
 
-export interface PastedSnapshotNode {
+export interface ClipboardRelationEdge extends ClipboardRelationEdgeValues {
+  id?: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+}
+
+export interface PastedSnapshotNode extends ClipboardNodeValues {
   id: string;
   sourceId: string;
-  nodeType: ClipboardNodeType;
-  text: string;
-  collapsed: boolean;
-  details: string;
-  note: string;
-  attributes: Record<string, string>;
-  link: string;
   alias?: ClipboardAlias;
   children: PastedSnapshotNode[];
 }
@@ -84,17 +108,199 @@ export interface ClipboardPastePlan {
   links: PastedRelationEdge[];
 }
 
-function copyStringRecord(value: Record<string, string> | undefined): Record<string, string> {
-  const copy: Record<string, string> = {};
-  if (!value) return copy;
+type FieldKind =
+  | "node-type"
+  | "string"
+  | "boolean"
+  | "json-record"
+  | "string-list"
+  | "finite-number"
+  | "optional-string"
+  | "link-direction"
+  | "link-style"
+  | "link-port";
+
+interface CopiedField {
+  key: string;
+  kind: FieldKind;
+  /** Written even when the source omits it. Optional fields stay absent instead. */
+  always?: boolean;
+}
+
+/**
+ * The values copy carries for a node. Capture, paste, the viewer conversions,
+ * and clipboard-text reading all go through this list.
+ * `attributes` is always present (an empty object when the source has none).
+ * The other optional fields are omitted when the source omits them or the value has the wrong shape.
+ */
+export const NODE_VALUE_FIELDS = [
+  { key: "nodeType", kind: "node-type", always: true },
+  { key: "text", kind: "string", always: true },
+  { key: "collapsed", kind: "boolean", always: true },
+  { key: "details", kind: "string", always: true },
+  { key: "note", kind: "string", always: true },
+  { key: "attributes", kind: "json-record", always: true },
+  { key: "link", kind: "string", always: true },
+  { key: "extensions", kind: "string-list" },
+  { key: "certainty", kind: "finite-number" },
+  { key: "valid", kind: "json-record" },
+  { key: "edgeRelationType", kind: "optional-string" },
+  { key: "edgeAttributes", kind: "json-record" },
+  { key: "edgeExtensions", kind: "string-list" },
+] as const satisfies readonly CopiedField[];
+
+/** Alias fields. They travel inside `ClipboardAlias`, not as a second copy of the node. */
+export const ALIAS_VALUE_FIELDS = [
+  "targetNodeId",
+  "aliasLabel",
+  "access",
+  "targetSnapshotLabel",
+  "isBroken",
+] as const;
+
+/** Relation-edge values. Endpoints and the edge id are assigned by paste, not copied. */
+export const RELATION_VALUE_FIELDS = [
+  { key: "relationType", kind: "optional-string" },
+  { key: "label", kind: "optional-string" },
+  { key: "direction", kind: "link-direction" },
+  { key: "style", kind: "link-style" },
+  { key: "color", kind: "optional-string" },
+  { key: "sourcePort", kind: "link-port" },
+  { key: "targetPort", kind: "link-port" },
+  { key: "attributes", kind: "json-record" },
+  { key: "extensions", kind: "string-list" },
+] as const satisfies readonly CopiedField[];
+
+/** TreeNode members whose values paste keeps. */
+export const COPIED_TREE_NODE_FIELDS = [
+  ...NODE_VALUE_FIELDS.map((field) => field.key),
+  ...ALIAS_VALUE_FIELDS,
+] as const;
+
+/**
+ * TreeNode members paste does not carry.
+ * `id` is new. `children` is the subtree with new ids. The rest is the place or the history of the original.
+ */
+export const OMITTED_TREE_NODE_FIELDS = [
+  "id",
+  "parentId",
+  "children",
+  "scopeId",
+  "edgeOutsideScope",
+  "edgeOrder",
+  "copyOf",
+] as const;
+
+/** GraphLink members whose values paste keeps. */
+export const COPIED_GRAPH_LINK_FIELDS = RELATION_VALUE_FIELDS.map((field) => field.key);
+
+/** GraphLink members paste rewrites: a new id, and endpoints on the pasted nodes. */
+export const OMITTED_GRAPH_LINK_FIELDS = ["id", "sourceNodeId", "targetNodeId"] as const;
+
+const LINK_DIRECTIONS = new Set<string>(["none", "forward", "backward", "both"]);
+const LINK_STYLES = new Set<string>(["default", "dashed", "soft", "emphasis"]);
+const LINK_PORTS = new Set<string>(["auto", "left", "right", "top", "bottom"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function copyJsonValue(value: unknown): ClipboardJson | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+  if (Array.isArray(value)) {
+    const copy: ClipboardJson[] = [];
+    for (const entry of value) {
+      const item = copyJsonValue(entry);
+      if (item === undefined) return undefined;
+      copy.push(item);
+    }
+    return copy;
+  }
+  if (!isPlainObject(value)) return undefined;
+  const copy: ClipboardJsonRecord = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") copy[key] = entry;
+    if (entry === undefined) continue;
+    const item = copyJsonValue(entry);
+    if (item === undefined) continue;
+    copy[key] = item;
   }
   return copy;
 }
 
+function copyJsonRecord(value: unknown): ClipboardJsonRecord | undefined {
+  const copy = copyJsonValue(value);
+  if (!copy || typeof copy !== "object" || Array.isArray(copy)) return undefined;
+  return copy;
+}
+
+function copyStringList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return undefined;
+  return value.slice();
+}
+
 function nodeTypeOf(value: string | undefined): ClipboardNodeType {
   return value === "meeting-card" || value === "image" || value === "folder" || value === "alias" ? value : "text";
+}
+
+function readKind(kind: FieldKind, value: unknown): unknown {
+  switch (kind) {
+    case "node-type":
+      return nodeTypeOf(typeof value === "string" ? value : undefined);
+    case "string":
+      return typeof value === "string" ? value : "";
+    case "boolean":
+      return value === true;
+    case "optional-string":
+      return typeof value === "string" ? value : undefined;
+    case "string-list":
+      return copyStringList(value);
+    case "finite-number":
+      return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+    case "json-record":
+      return copyJsonRecord(value);
+    case "link-direction":
+      return typeof value === "string" && LINK_DIRECTIONS.has(value) ? value : undefined;
+    case "link-style":
+      return typeof value === "string" && LINK_STYLES.has(value) ? value : undefined;
+    case "link-port":
+      return typeof value === "string" && LINK_PORTS.has(value) ? value : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function defaultFor(kind: FieldKind): unknown {
+  if (kind === "boolean") return false;
+  if (kind === "node-type") return "text";
+  if (kind === "json-record") return {};
+  return "";
+}
+
+function readCopied(fields: readonly CopiedField[], source: object): Record<string, unknown> {
+  const record = source as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = readKind(field.kind, record[field.key]);
+    if (value === undefined) {
+      if (field.always) out[field.key] = defaultFor(field.kind);
+      continue;
+    }
+    out[field.key] = value;
+  }
+  return out;
+}
+
+/** Deep copy of the node values. A missing optional field stays missing; a wrong shape is dropped. */
+export function copiedNodeValues(source: object): ClipboardNodeValues {
+  return readCopied(NODE_VALUE_FIELDS, source) as unknown as ClipboardNodeValues;
+}
+
+/** Deep copy of the relation-edge values. Endpoints are not part of this copy. */
+export function copiedRelationEdgeValues(source: object): ClipboardRelationEdgeValues {
+  return readCopied(RELATION_VALUE_FIELDS, source) as unknown as ClipboardRelationEdgeValues;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -154,18 +360,13 @@ function captureNode(
     const child = captureNode(childId, rangeNodes, lookup, seen);
     if (child) children.push(child);
   }
-  const nodeType = nodeTypeOf(node.nodeType);
+  const values = copiedNodeValues(node);
   const alias = aliasFromSource(node, lookup);
   return {
     id: node.id || nodeId,
-    nodeType: alias ? "alias" : nodeType === "alias" ? "text" : nodeType,
-    text: node.text || "",
-    collapsed: node.collapsed === true,
-    details: node.details || "",
-    note: node.note || "",
-    attributes: copyStringRecord(node.attributes),
-    link: node.link || "",
-    alias,
+    ...values,
+    nodeType: alias ? "alias" : values.nodeType === "alias" ? "text" : values.nodeType,
+    ...(alias ? { alias } : {}),
     children,
   };
 }
@@ -178,6 +379,15 @@ export function collectClipboardNodeIds(snapshots: readonly ClipboardSnapshotNod
   return ids;
 }
 
+function presentRelationEdge(link: ClipboardRelationEdge): ClipboardRelationEdge {
+  return {
+    ...(link.id ? { id: link.id } : {}),
+    sourceNodeId: link.sourceNodeId,
+    targetNodeId: link.targetNodeId,
+    ...copiedRelationEdgeValues(link),
+  };
+}
+
 /** Relation edges whose source and target are both inside `nodeIds`. */
 export function closedRelationEdges<T extends ClipboardRelationEdge>(
   links: readonly T[],
@@ -186,7 +396,7 @@ export function closedRelationEdges<T extends ClipboardRelationEdge>(
   const closed: T[] = [];
   for (const link of links) {
     if (!nodeIds.has(link.sourceNodeId) || !nodeIds.has(link.targetNodeId)) continue;
-    closed.push(JSON.parse(JSON.stringify(link)) as T);
+    closed.push(presentRelationEdge(link) as T);
   }
   return closed;
 }
@@ -245,18 +455,14 @@ function pasteNode(
 ): PastedSnapshotNode {
   const id = allocateId();
   idMap.set(snapshot.id, id);
+  const values = copiedNodeValues(snapshot);
   const alias = snapshot.alias ? aliasForPaste(snapshot.alias, byId) : undefined;
   return {
     id,
     sourceId: snapshot.id,
-    nodeType: alias ? "alias" : snapshot.nodeType === "alias" ? "text" : snapshot.nodeType,
-    text: snapshot.text,
-    collapsed: snapshot.collapsed === true,
-    details: snapshot.details,
-    note: snapshot.note,
-    attributes: copyStringRecord(snapshot.attributes),
-    link: snapshot.link,
-    alias,
+    ...values,
+    nodeType: alias ? "alias" : values.nodeType === "alias" ? "text" : values.nodeType,
+    ...(alias ? { alias } : {}),
     children: snapshot.children.map((child) => pasteNode(child, allocateId, idMap, byId)),
   };
 }
@@ -287,13 +493,11 @@ export function pasteClipboard(
     const sourceNodeId = idMap.get(link.sourceNodeId);
     const targetNodeId = idMap.get(link.targetNodeId);
     if (!sourceNodeId || !targetNodeId || sourceNodeId === targetNodeId) continue;
-    const cloned = JSON.parse(JSON.stringify(link)) as ClipboardRelationEdge;
     pastedLinks.push({
-      ...cloned,
       id: allocateId(),
       sourceNodeId,
       targetNodeId,
-      attributes: cloned.attributes ? copyStringRecord(cloned.attributes) : undefined,
+      ...copiedRelationEdgeValues(link),
     });
   }
   return { idMap, roots, links: pastedLinks };
