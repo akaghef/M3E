@@ -28,7 +28,7 @@ const values: Record<string, Record<string, [any, any]>> = {
     id: ["probe", "probe"], parentId: ["folder", "root"], children: [[], ["child"]], edgeOrder: ["a0", "a1"],
     nodeType: [undefined, "image"], scopeId: [undefined, "scope:folder"], edgeOutsideScope: [undefined, true],
     text: ["", "changed"], collapsed: [false, true], details: ["", "body"], note: ["", "note"], link: ["", "https://example.test"],
-    attributes: [{}, { a: "value" }], targetNodeId: ["target", "root"], aliasLabel: ["", "alias"], access: ["read", "write"],
+    attributes: [{}, { a: "value", n: 1 }], targetNodeId: ["target", "root"], aliasLabel: ["", "alias"], access: ["read", "write"],
     targetSnapshotLabel: ["", "snapshot"], isBroken: [false, true], aliasOf: [undefined, "target"],
     extensions: [[], ["test:nodeType:example@1"]], edgeRelationType: ["", "detail"], edgeAttributes: [{}, { a: "b" }],
     edgeExtensions: [[], ["test:parentEdge:example@1"]], valid: [{ from: "", to: "" }, { from: "2026-01-01", to: "" }],
