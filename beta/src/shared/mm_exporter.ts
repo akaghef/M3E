@@ -129,6 +129,13 @@ function escapeXml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** A string stays itself. An object or array is JSON. Anything else is String(value). */
+function mmAttributeText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) || (typeof value === "object" && value !== null)) return JSON.stringify(value);
+  return String(value);
+}
+
 function richContent(type: string, text: string): string {
   const escaped = escapeXml(text);
   return `<richcontent TYPE="${type}"><html><body>${escaped}</body></html></richcontent>`;
@@ -161,7 +168,7 @@ function mmNodeToXml(node: TreeNode, state: AppState, indent: string): string {
   const attrEntries = Object.entries(node.attributes || {});
   for (const [name, value] of attrEntries) {
     childParts.push(
-      `${indent}  <attribute NAME="${escapeXml(name)}" VALUE="${escapeXml(value)}"/>`
+      `${indent}  <attribute NAME="${escapeXml(name)}" VALUE="${escapeXml(mmAttributeText(value))}"/>`
     );
   }
 

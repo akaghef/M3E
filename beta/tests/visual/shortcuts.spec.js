@@ -601,7 +601,156 @@ test.describe("Copy and Paste", () => {
     expect(await getStatusText(page)).toContain("Scope ID copied: root");
     expect(readMacClipboard()).toBe("root");
   });
+
+  test("copy and paste keeps extensions, a number attribute, and certainty in the saved copy", async ({ page }) => {
+    const saves = [];
+    await openClipboardValueMap(page, saves);
+    await focusBoard(page);
+    await pressKey(page, "ArrowRight");
+    await expectMetaContains(page, "selected: Child A");
+    const before = saves.length;
+
+    await pressKey(page, "ControlOrMeta+c");
+    await waitForRender(page);
+    await pressKey(page, "ControlOrMeta+v");
+    await expectMetaContains(page, "nodes: 10");
+    expect(await getLinkCount(page)).toBe(2);
+
+    await expect.poll(() => pastedCopy(saves.slice(before))).toBeTruthy();
+    const copy = pastedCopy(saves.slice(before));
+    expect(copy.node.after).toMatchObject({
+      text: "Child A",
+      extensions: ["misc:nodeType:clipboard@1"],
+      certainty: 80,
+      edgeRelationType: "m3e:detail",
+      edgeExtensions: ["misc:parentEdge:clipboard@1"],
+      edgeAttributes: { weight: 2 },
+    });
+    expect(copy.attributes.width).toEqual({ value: 640 });
+    expect(copy.child.after).toMatchObject({ text: "Grandchild A1", certainty: 15 });
+    expect(copy.link.after).toMatchObject({
+      extensions: ["misc:relationEdge:clipboard@1"],
+      relationType: "m3e:relates",
+      sourceNodeId: copy.ids["Grandchild A1"],
+      targetNodeId: copy.ids["Grandchild A2"],
+    });
+
+    await pressKey(page, "ControlOrMeta+z");
+    await expectMetaContains(page, "nodes: 7");
+    expect(await getLinkCount(page)).toBe(1);
+  });
+
+  test("the same values paste in a second tab through the clipboard text", async ({ page, context }) => {
+    const sourceSaves = [];
+    const targetSaves = [];
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+    });
+    await openClipboardValueMap(page, sourceSaves);
+    await focusBoard(page);
+    await pressKey(page, "ArrowRight");
+    await expectMetaContains(page, "selected: Child A");
+    await pressKey(page, "ControlOrMeta+c");
+    await expectStatusContains(page, "for M3E tabs");
+    const encoded = await page.evaluate(() => JSON.parse(window.localStorage.getItem("m3e:subtree-clipboard:v1")).encoded);
+    expect(encoded).toContain("misc:nodeType:clipboard@1");
+    expect(encoded).toContain("misc:relationEdge:clipboard@1");
+    expect(encoded).toContain('"width":640');
+
+    const targetPage = await context.newPage();
+    try {
+      await targetPage.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+      });
+      await openClipboardValueMap(targetPage, targetSaves);
+      await focusBoard(targetPage);
+      expect(await getNodeCount(targetPage)).toBe(7);
+      const before = targetSaves.length;
+      await pressKey(targetPage, "ControlOrMeta+v");
+      await expectMetaContains(targetPage, "nodes: 10");
+      expect(await getLinkCount(targetPage)).toBe(2);
+      await expect.poll(() => pastedCopy(targetSaves.slice(before))).toBeTruthy();
+      const copy = pastedCopy(targetSaves.slice(before));
+      expect(copy.node.after.extensions).toEqual(["misc:nodeType:clipboard@1"]);
+      expect(copy.node.after.certainty).toBe(80);
+      expect(copy.attributes.width).toEqual({ value: 640 });
+      expect(copy.child.after.text).toBe("Grandchild A1");
+      expect(copy.link.after.extensions).toEqual(["misc:relationEdge:clipboard@1"]);
+    } finally {
+      await targetPage.close();
+    }
+  });
 });
+
+function clipboardValueFixture() {
+  const payload = JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf-8"));
+  Object.assign(payload.state.nodes["child-a"], {
+    extensions: ["misc:nodeType:clipboard@1"],
+    certainty: 80,
+    edgeRelationType: "m3e:detail",
+    edgeAttributes: { weight: 2 },
+    edgeExtensions: ["misc:parentEdge:clipboard@1"],
+    attributes: { width: 640 },
+  });
+  Object.assign(payload.state.nodes["grandchild-a1"], { certainty: 15 });
+  payload.state.links = {
+    "rel-grand": {
+      id: "rel-grand",
+      sourceNodeId: "grandchild-a1",
+      targetNodeId: "grandchild-a2",
+      relationType: "m3e:relates",
+      label: "内側",
+      direction: "forward",
+      style: "dashed",
+      extensions: ["misc:relationEdge:clipboard@1"],
+    },
+  };
+  return payload;
+}
+
+async function openClipboardValueMap(page, saves) {
+  const fixture = clipboardValueFixture();
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/maps/clipboard-values" && route.request().method() === "GET") {
+      await route.fulfill({ json: fixture });
+      return;
+    }
+    if (url.pathname === "/api/maps/clipboard-values/commands" && route.request().method() === "POST") {
+      saves.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true, savedAt: "2026-12-22T00:00:00.000Z" } });
+      return;
+    }
+    if (url.pathname.startsWith("/api/system-clipboard/")) {
+      await route.fulfill({ status: 500, json: { ok: false, error: "clipboard disabled for test" } });
+      return;
+    }
+    await route.fulfill({ json: { ok: true, enabled: false, available: false } });
+  });
+  await page.goto("/viewer.html?renderer=svg&map=clipboard-values");
+  await expect(page.locator("#board")).toHaveAttribute("data-ready", "true");
+  await expectMetaContains(page, "nodes: 7");
+}
+
+function pastedCopy(commands) {
+  const changes = commands.flatMap((command) => command.changes || []);
+  const nodes = changes.filter((change) => change.kind === "node" && change.op === "create");
+  const node = nodes.find((change) => change.after && change.after.text === "Child A" && change.after.extensions);
+  if (!node) return null;
+  const ids = Object.fromEntries(nodes.map((change) => [change.after.text, change.key[0]]));
+  const attributes = Object.fromEntries(
+    changes
+      .filter((change) => change.kind === "attribute" && change.op === "create" && change.key[1] === node.key[0])
+      .map((change) => [change.key[2], change.after]),
+  );
+  return {
+    node,
+    ids,
+    attributes,
+    child: nodes.find((change) => change.after && change.after.text === "Grandchild A1") || null,
+    link: changes.find((change) => change.kind === "graph-link" && change.op === "create") || null,
+  };
+}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Ctrl+X: Cut (with Escape to cancel)

@@ -5,12 +5,13 @@
 // `fields[].ref` is checked for nodeRef values. A ref that is not an extension name is stored
 // and not checked: the spec does not say what a ref such as "node" means.
 
+import { isBlobRef } from "../blob_ref";
 import { compareStrings, type ExtensionDefRecord, type ExtensionField, type ExtensionTarget, type JsonValue } from "./types";
 
 const EXTENSION_NAME = /^([^:@]+):(nodeType|parentEdge|relationEdge):([^:@]+)$/;
 const EXTENSION_REF = /^([^:@]+):(nodeType|parentEdge|relationEdge):([^:@]+)@([1-9]\d*)$/;
 const TIME_TEXT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z$/;
-const SCALAR_TYPES = new Set(["string", "int", "float", "bool", "enum", "time", "timeExp", "nodeRef", "accountRef"]);
+const SCALAR_TYPES = new Set(["string", "int", "float", "bool", "enum", "time", "timeExp", "nodeRef", "accountRef", "blobRef"]);
 const TARGETS = new Set<ExtensionTarget>(["node", "parentEdge", "relationEdge"]);
 const RENDER_SIZES = new Set(["text", "fixed", "attribute"]);
 
@@ -141,6 +142,8 @@ function valueError(type: string, value: JsonValue, field: ExtensionField): stri
     case "nodeRef":
     case "accountRef":
       return typeof value === "string" ? undefined : `expected a ${type}.`;
+    case "blobRef":
+      return isBlobRef(value) ? undefined : "expected a blobRef.";
     default:
       return `unknown type ${type}.`;
   }

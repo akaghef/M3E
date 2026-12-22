@@ -22,6 +22,8 @@ import { ConcretenessView, hasConcretenessData, concretenessSubtree, reconnectCo
 import {
   captureClipboard,
   closedRelationEdges,
+  copiedNodeValues,
+  copiedRelationEdgeValues,
   pasteClipboard as planClipboardPaste,
   type ClipboardSnapshotNode,
   type PastedSnapshotNode,
@@ -2895,6 +2897,7 @@ function ensureDocShape(payload: unknown): SavedMap {
       sourcePort: sanitizeLinkPort(record.sourcePort),
       targetPort: sanitizeLinkPort(record.targetPort),
       attributes: sanitizeGraphLinkAttributes(record.attributes),
+      extensions: Array.isArray(record.extensions) ? record.extensions.slice() : undefined,
     };
   });
   candidate.state.annotations = sanitizeAnnotations(candidate.state.annotations);
@@ -15737,15 +15740,10 @@ function selectAllVisibleInScope(): void {
 }
 
 function subtreeSnapshotFromClipboard(node: ClipboardSnapshotNode): SubtreeSnapshot {
+  const values = copiedNodeValues(node);
   return {
     id: node.id,
-    nodeType: node.nodeType,
-    text: node.text,
-    collapsed: node.collapsed === true,
-    details: node.details,
-    note: node.note,
-    attributes: node.attributes,
-    link: node.link,
+    ...values,
     targetNodeId: node.alias?.target || undefined,
     aliasLabel: node.alias?.label,
     access: node.alias?.access,
@@ -15756,19 +15754,11 @@ function subtreeSnapshotFromClipboard(node: ClipboardSnapshotNode): SubtreeSnaps
 }
 
 function clipboardNodeFromSnapshot(snapshot: SubtreeSnapshot): ClipboardSnapshotNode {
-  const nodeType = snapshot.nodeType === "meeting-card" || snapshot.nodeType === "image" || snapshot.nodeType === "folder" || snapshot.nodeType === "alias"
-    ? snapshot.nodeType
-    : "text";
+  const values = copiedNodeValues(snapshot);
   return {
     id: snapshot.id,
-    nodeType,
-    text: snapshot.text || "",
-    collapsed: snapshot.collapsed === true,
-    details: snapshot.details || "",
-    note: snapshot.note || "",
-    attributes: snapshot.attributes || {},
-    link: snapshot.link || "",
-    alias: nodeType === "alias" ? {
+    ...values,
+    alias: values.nodeType === "alias" ? {
       target: snapshot.targetNodeId || "",
       label: snapshot.aliasLabel,
       access: snapshot.access === "write" ? "write" : "read",
@@ -15818,16 +15808,21 @@ function collectInternalLinksForRoots(rootIds: string[]): GraphLink[] {
   );
 }
 
+/** A relation edge with its id, its ends and the values that copy carries, and nothing else. */
+function copiedGraphLink(link: Pick<GraphLink, "id" | "sourceNodeId" | "targetNodeId">): GraphLink {
+  return normalizeGraphLink({
+    id: link.id,
+    sourceNodeId: link.sourceNodeId,
+    targetNodeId: link.targetNodeId,
+    ...(copiedRelationEdgeValues(link) as Partial<GraphLink>),
+  });
+}
+
 function materializePastedNode(parentId: string, node: PastedSnapshotNode): void {
   const parent = getNode(parentId);
   map!.state.nodes[node.id] = createNodeRecord(node.id, parentId, node.text ?? "");
   const created = map!.state.nodes[node.id]!;
-  created.nodeType = node.nodeType;
-  created.collapsed = node.collapsed === true;
-  created.details = node.details || "";
-  created.note = node.note || "";
-  created.attributes = JSON.parse(JSON.stringify(node.attributes || {})) as Record<string, string>;
-  created.link = node.link || "";
+  Object.assign(created, copiedNodeValues(node));
   if (created.nodeType === "alias" && node.alias) {
     created.targetNodeId = node.alias.target || undefined;
     created.aliasLabel = node.alias.label;
@@ -15862,19 +15857,7 @@ function pasteCopiedPayload(targetParentId: string, snapshots: SubtreeSnapshot[]
   plan.links.forEach((link) => {
     if (findExistingGraphLink(link.sourceNodeId, link.targetNodeId)) return;
     if (!map!.state.links) map!.state.links = {};
-    map!.state.links[link.id] = normalizeGraphLink({
-      id: link.id,
-      sourceNodeId: link.sourceNodeId,
-      targetNodeId: link.targetNodeId,
-      relationType: link.relationType,
-      label: link.label,
-      direction: link.direction,
-      style: link.style,
-      color: link.color,
-      sourcePort: link.sourcePort,
-      targetPort: link.targetPort,
-      attributes: link.attributes,
-    });
+    map!.state.links[link.id] = copiedGraphLink(link);
     pastedLinks += 1;
   });
   reconnectConcretenessCopies(map.state, plan.idMap, pastedRoots, targetParentId, viewState.concretenessLevel);
@@ -15906,25 +15889,15 @@ function sanitizeSubtreeSnapshot(raw: unknown): SubtreeSnapshot | null {
     return null;
   }
   const record = raw as Partial<SubtreeSnapshot>;
-  const nodeType = record.nodeType === "meeting-card" || record.nodeType === "image" || record.nodeType === "folder" || record.nodeType === "alias"
-    ? record.nodeType
-    : "text";
+  const values = copiedNodeValues(record);
   return {
     id: String(record.id || newId()),
-    nodeType,
-    text: String(record.text || ""),
-    collapsed: record.collapsed === true,
-    details: String(record.details || ""),
-    note: String(record.note || ""),
-    attributes: record.attributes && typeof record.attributes === "object"
-      ? JSON.parse(JSON.stringify(record.attributes)) as Record<string, string>
-      : {},
-    link: String(record.link || ""),
+    ...values,
     targetNodeId: typeof record.targetNodeId === "string" && record.targetNodeId ? record.targetNodeId : undefined,
     aliasLabel: typeof record.aliasLabel === "string" && record.aliasLabel ? record.aliasLabel : undefined,
-    access: nodeType === "alias" && record.access === "write" ? "write" : (nodeType === "alias" ? "read" : undefined),
+    access: values.nodeType === "alias" && record.access === "write" ? "write" : (values.nodeType === "alias" ? "read" : undefined),
     targetSnapshotLabel: typeof record.targetSnapshotLabel === "string" && record.targetSnapshotLabel ? record.targetSnapshotLabel : undefined,
-    isBroken: nodeType === "alias" ? Boolean(record.isBroken) : undefined,
+    isBroken: values.nodeType === "alias" ? Boolean(record.isBroken) : undefined,
     children: Array.isArray(record.children)
       ? record.children.map((child) => sanitizeSubtreeSnapshot(child)).filter((child): child is SubtreeSnapshot => Boolean(child))
       : [],
@@ -15951,7 +15924,7 @@ function parseStructuredClipboardPayload(text: string): SubtreeClipboardPayload 
     const links = Array.isArray(payload.links)
       ? payload.links
         .filter((link): link is GraphLink => Boolean(link && typeof link === "object"))
-        .map((link) => normalizeGraphLink(link))
+        .map((link) => copiedGraphLink(link))
         .filter((link) => snapshotIds.has(link.sourceNodeId) && snapshotIds.has(link.targetNodeId))
       : [];
     return { kind: "m3e.subtree.clipboard", version: 1, roots, links };
