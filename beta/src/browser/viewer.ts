@@ -94,7 +94,7 @@ import { applyMarkdownLinkNodeInput, editInputForMarkdownLinkNode, isMarkdownLin
 import { resolveMarkdownFilePreviewTarget, type MarkdownFilePreviewTarget } from "../shared/markdown_file_preview";
 import { parseMmText, treeToMm } from "../shared/mm_exporter";
 import { nearestEdgePortSideForGraphLinkEdit } from "./edge_adapters/graphlink_endpoint_edit";
-import { buildTableViewModel, directTableViewChildren, renderTableViewHtml } from "./table_view";
+import { buildTableViewModel, directTableViewChildren, renderTableViewHtml } from "../shared/table_view";
 import { postSaveCommand, SaveStateTracker, unionTouches, type SaveTouches } from "./save_command";
 import { sameValue } from "../shared/map_changes";
 import { childrenOnScope, edgeScopeRootOf, isWithinScope, parentScopeRootOf } from "../shared/scope_plane";

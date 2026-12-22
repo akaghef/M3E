@@ -7,7 +7,7 @@ import { componentKind, tabularProps } from "../rendering/component_kind";
 import { latexOf } from "../rendering/latex_paint";
 import { tableModelFromChildren } from "../rendering/tabular_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
-import type { TableViewChild } from "./table_view";
+import type { TableViewChild } from "../shared/table_view";
 
 export interface DirectCollectHooks {
   stateNodes: Record<string, TreeNode>;
