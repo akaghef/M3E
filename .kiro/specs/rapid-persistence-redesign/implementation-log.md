@@ -49,6 +49,15 @@
 
 ## 記録
 
+### 2026-12-23 remote の毎時の控えが、画像を写さない build で動いている
+
+- 種類: 問題
+- 書いた agent: 画像 node の作業をした session
+- 対象: `scripts/remote/README.md` の「MacBook のバックアップ」、MacBook の LaunchAgent
+- 中身: 控えの job は、主 checkout（`$HOME/dev/M3E`）の build を使う。主 checkout はほかの作業の未 commit の変更があって進められず、build は 2026-12-18 のままである。画像を参照する record は控えに入るが、画像の本体は入らない。job は成功で終わるので、欠けていることに気づけない。画像の本体は、作った端末と remote に残る。
+- 根拠: job の `ProgramArguments` と、その build の `remote_backup_cli.js` に画像を写す処理が無いことを確かめた。この時点の最新の控えに、画像 node は 1 件も無い。
+- 扱い: akaghef の判断待ち。推奨: job の向き先を、dev-beta に追いついた checkout の build に変える。変えたあとの最初の実行で、まだ写していない画像を全部写す。
+
 ### 2026-12-23 空の Neo4j を二つの process が同時に初めて開くと、制約と index の作成で deadlock になり、片方が開けない
 
 - 種類: 問題
