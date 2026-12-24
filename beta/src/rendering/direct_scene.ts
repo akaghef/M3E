@@ -68,10 +68,14 @@ function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[]
 const ARROW_END = "M 0 1 L 10 6 L 0 11 z";
 const ARROW_START = "M 10 1 L 0 6 L 10 11 z";
 
-function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
+export function edgePaintOwner(edge: DirectEdge): string {
+  return "\0edge:" + edge.id;
+}
+
+export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
   const points = samplePath(edge.d) || [];
-  const width = edge.selected ? Math.max(edge.width, 4.5) : edge.width;
-  const color = edge.selected ? "#6f39ff" : edge.color;
+  const width = edge.emphasized ? edge.width + 3 : edge.selected ? Math.max(edge.width, 4.5) : edge.width;
+  const color = edge.emphasized ? theme.accent : edge.selected ? "#6f39ff" : edge.color;
   const pad = Math.max(3, width * 2);
   const bounds = points.length ? boundsOfPoints(points, pad) : { x: 0, y: 0, width: 1, height: 1 };
   const scatterLink = surface === "scatter" && edge.kind === "graph-link" ? edge.id : undefined;
@@ -114,6 +118,7 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectThe
       scatterLinkId: scatterLink,
     }));
   }
+  if (scatterLink) for (const command of commands) command.ownerId = edgePaintOwner(edge);
   return commands;
 }
 
@@ -201,7 +206,8 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;
     const points = samplePath(d) || [{ x: x1, y: y1 }, { x: x2, y: y2 }];
     commands.push(pathCommand(d, paintStyle({
-      fill: "none", stroke: request.theme.guideStroke, width: request.surface === "scatter" ? 3 : 1.4,
+      fill: "none", stroke: request.guide.emphasized ? request.theme.accent : request.theme.guideStroke,
+      width: request.guide.emphasized ? 6 : request.surface === "scatter" ? 3 : 1.4,
     }), boundsOfPoints(points, 4), { editorBody: false }));
   }
   for (const node of request.nodes) {

@@ -108,7 +108,9 @@ import {
   worldToScreen,
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
-import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
+import type { PaintCommand } from "../rendering/webgl_scene_tiles";
+import { DirectSelection } from "../rendering/direct_selection";
+import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands } from "../rendering/direct_scene";
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
@@ -839,6 +841,8 @@ let webglHoverFrame: number | null = null;
 let webglLastSnapshot: RenderSnapshot | null = null;
 let directSnapshot: RenderSnapshot | null = null;
 let directRequest: DirectSceneRequest | null = null;
+let directSelection: DirectSelection | null = null;
+let navigationTarget: string | null = null;
 let directCollapseHits: CollapseHit[] = [];
 let directRowHits: RowHit[] = [];
 let paintedAgentBand = "";
@@ -8541,7 +8545,11 @@ function agentLodBand(zoom: number): string {
 
 function repaintDirectIds(ids: Set<string>): void {
   if (!directRequest || !directSnapshot || ids.size === 0) return;
-  const paint = paintDirectNodes(directRequest, ids);
+  updateDirectPaint(paintDirectNodes(directRequest, ids), ids);
+}
+
+function updateDirectPaint(paint: NonNullable<RenderSnapshot["paintScene"]>, ids: Set<string>): void {
+  if (!directSnapshot) return;
   if (isWebGLRendererActive() && webglProjection && webglLastSnapshot) {
     const scene = webglProjection.updateNodePaint(paint, ids);
     if (scene) {
@@ -8654,6 +8662,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     canvas.dataset.svgSceneBuilt = "1";
     directSnapshot = null;
     directRequest = null;
+    directSelection = null;
     directCollapseHits = [];
     directRowHits = [];
     if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
@@ -8747,6 +8756,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     if (edge) edge.selected = true;
   }
   if (scatter) request.guide = lineSelection.guideLine();
+  directSelection = scatter ? new DirectSelection(request, currentDisperseOptions().neighbourEmphasis) : null;
+  directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
   directSnapshot = built.snapshot;
@@ -10501,6 +10512,32 @@ const dragOverlayFrame = new FrameInvalidation(() => {
   syncSelectionMetadata();
 });
 
+/** Selection and preview replace only changed owners in the retained tiles.
+ * A Force frame can have moved the endpoints since the last scene collection. */
+function refreshDisperseSelection(request: DirectSceneRequest, selection: DirectSelection, changed: Set<string>): void {
+  const edges = selection.update(viewState.selectedNodeId, navigationTarget, changed);
+  if (!changed.size && !edges.size) return;
+  const commands: PaintCommand[] = [];
+  for (const id of changed) {
+    const node = selection.nodes.get(id);
+    if (!node) continue;
+    node.selected = viewState.selectedNodeIds.has(id);
+    node.primary = viewState.selectedNodeId === id;
+    commands.push(...nodePaintCommands(node));
+  }
+  for (const edge of edges) {
+    const source = lastLayout?.pos[edge.sourceNodeId], target = lastLayout?.pos[edge.targetNodeId];
+    if (!source || !target) continue;
+    const line = scatterLineEndpoints(source, target);
+    edge.d = `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`;
+    edge.labelX = line.mx;
+    edge.labelY = line.my - 10;
+    changed.add(edgePaintOwner(edge));
+    commands.push(...edgeCommands(edge, request.surface, request.theme));
+  }
+  updateDirectPaint({ commands }, changed);
+}
+
 function scheduleSelectionRefresh(): void {
   if (!lastLayout || webglPaintedLink !== selectedGraphLinkId) {
     scheduleRender();
@@ -10518,7 +10555,9 @@ function scheduleSelectionRefresh(): void {
       changed.add(webglPaintedPrimary); changed.add(viewState.selectedNodeId);
     }
     changed.delete("");
-    if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
+    if (directSelection && directRequest) {
+      refreshDisperseSelection(directRequest, directSelection, changed);
+    } else if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
       for (const id of changed) {
         const node = directRequest.nodes.find((item) => item.id === id);
         if (!node) continue;
@@ -10533,7 +10572,7 @@ function scheduleSelectionRefresh(): void {
     } else if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);
     }
-    if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
+    else if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
       for (const id of changed) {
         const node = directRequest.nodes.find((item) => item.id === id);
         if (!node) continue;
@@ -18956,9 +18995,10 @@ function m3ePaintRead(): Record<string, unknown> | null {
 }
 
 // Read-only diagnostics for acceptance and profiling; no mutation API.
-function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
+function m3eRenderDiagnostics(): { webglActive: boolean; surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
   return {
     surface: viewState.surfaceViewMode,
+    webglActive: isWebGLRendererActive(),
     directPaint: canvas.dataset.directPaint === "1",
     svgSceneBuilt: canvas.dataset.svgSceneBuilt === "1",
     sceneElementCount: canvas.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline, text, image, foreignObject, use").length,

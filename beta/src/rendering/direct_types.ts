@@ -21,6 +21,8 @@ export interface DirectNode {
   selected: boolean;
   primary: boolean;
   relationEndpoint: boolean;
+  neighbour?: boolean;
+  navigationTarget?: boolean;
   alias: "none" | "read" | "write" | "broken";
   lock: "none" | "self" | "other";
   dropTarget: boolean;
@@ -51,6 +53,8 @@ export interface DirectEdge {
   dash?: number[];
   opacity?: number;
   selected?: boolean;
+  visible?: boolean;
+  emphasized?: boolean;
   /** Parent-child port sides. The same facts the SVG path attributes carried. */
   sourceSide?: string;
   targetSide?: string;
@@ -81,6 +85,7 @@ export interface DirectAnnotation {
 }
 
 export interface DirectGuide {
+  emphasized?: boolean;
   x1: number; y1: number; x2: number; y2: number;
   parentNodeId?: string;
   childNodeId?: string;

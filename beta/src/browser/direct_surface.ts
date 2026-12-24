@@ -229,6 +229,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         sourceNodeId: sourceId, targetNodeId: targetId,
         color: link.color || hooks.theme.edgeOverride || "#555555",
         width: 4,
+        visible: linkShown && !hooks.dimmed(sourceId) && !hooks.dimmed(targetId),
         label: label || undefined,
         labelX: line.mx, labelY: line.my - 10,
         direction: link.direction || "forward",
