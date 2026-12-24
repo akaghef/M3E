@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 654
+- Indexed files: 655
 
 ## Reading Routes
 
@@ -84,6 +84,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Scope_Binding.md](<./03_Spec/Scope_Binding.md>) | Markdown | Scope Binding | 最終更新: 2026-06-06 |
 | [03_Spec/Scope_Routing_Shortcuts.md](<./03_Spec/Scope_Routing_Shortcuts.md>) | Markdown | Scope Routing Shortcuts | 最終更新: 2026-06-05 |
 | [03_Spec/Scope_Transition.md](<./03_Spec/Scope_Transition.md>) | Markdown | Scope 遷移仕様 | 最終更新: 2026-04-01 |
+| [03_Spec/Selection_Navigation.md](<./03_Spec/Selection_Navigation.md>) | Markdown | 選択の移動の向き（Selection Navigation） | 最終更新: 2026-12-24 |
 | [03_Spec/supabase_migration_docs_to_maps.sql](<./03_Spec/supabase_migration_docs_to_maps.sql>) | SQL | supabase migration docs to maps | -- ========================================================================== |
 | [03_Spec/supabase_schema.sql](<./03_Spec/supabase_schema.sql>) | SQL | supabase schema | -- ========================================================================== |
 | [03_Spec/Team_Collaboration.md](<./03_Spec/Team_Collaboration.md>) | Markdown | Team Collaboration | 最終更新: 2026-04-08 |
