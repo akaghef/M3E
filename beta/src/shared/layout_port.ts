@@ -4,7 +4,7 @@ import type { GraphLink, SurfaceNodeView } from "./types";
 import { selectPorts, type EdgeDirection, type EdgePortPoint, type EdgePorts, type EdgeRect } from "./edge_port";
 import { route, type EdgePath, type EdgeRouteStyle } from "./edge_route";
 import {
-  layoutDisperse,
+  layoutDisperse, disperseOptions, type DisperseViewOptions,
   type DisperseEdge,
   type DisperseGroupBoundary,
   type DisperseSubtype,
@@ -35,7 +35,7 @@ export type LayoutDepthAlign = "aligned" | "packed";
 export type LayoutSpace = "tight" | "normal" | "loose";
 
 /** Normalizes persisted pre-2026-08-23 layout vocabulary at a read boundary. */
-export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDirection; space: LayoutSpace } {
+export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDirection; space: LayoutSpace; disperse?: DisperseViewOptions } {
   const legacy = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const rawDirection = legacy["direction"] ?? legacy["branchDirection"];
   const rawSpace = legacy["space"] ?? legacy["density"];
@@ -49,7 +49,7 @@ export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDire
     : rawSpace === "loose" || rawSpace === "spacious"
       ? "loose"
       : "normal";
-  return { direction, space };
+  return { direction, space, ...(legacy.disperse ? { disperse: disperseOptions(legacy.disperse) } : {}) };
 }
 /** Legacy horizontal branch label retained for existing viewer snapshots. */
 export type LayoutBranchSide = "left" | "right";
@@ -168,7 +168,7 @@ export interface LayoutOptions {
   edge?: { route?: LayoutEdgeRoute };
   link?: { route?: LayoutLinkRoute };
   scatter?: { seed?: number; strength?: number; repulsion?: number; edgeLength?: number };
-  disperse?: {
+  disperse?: Partial<DisperseViewOptions> & {
     subtype?: DisperseSubtype;
     collapsedNodeIds?: string[];
     superNodeFootprint?: SuperNodeFootprint;
@@ -806,6 +806,7 @@ export function layout(
       graphLinks: visibleGraph.graphLinks,
     }, boxSizes, {
       displayRootId,
+      ...disperseOptions(normalizedOptions.disperse),
       subtype: normalizedOptions.disperse?.subtype || "force",
       space: normalizedOptions.space,
       collapsedNodeIds: normalizedOptions.disperse?.collapsedNodeIds,

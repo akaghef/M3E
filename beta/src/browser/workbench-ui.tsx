@@ -144,6 +144,7 @@ type ProgressiveNodeId =
   | "radial-surface"
   | "scatter-surface"
   | "scatter-normal"
+  | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
   | "pen"
@@ -865,9 +866,9 @@ function setScatterRange(id: string, value: string): void {
 }
 
 function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement | null {
-  if (!visible) {
-    return null;
-  }
+  if (!visible) return null;
+  const pressed = (id: string) => byId(id)?.getAttribute("aria-pressed") === "true";
+  const circular = pressed("scatter-circular");
   return (
     <div className="wb-scatter-panel" data-testid="workbench-scatter-panel">
       <div className="wb-scatter-modes">
@@ -878,9 +879,12 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
         <button type="button" onClick={() => clickLegacy("scatter-delete")}>Delete</button>
       </div>
       <div className="wb-scatter-sim">
-        <button type="button" onClick={() => clickLegacy("scatter-animate")}>Animate</button>
+        <button type="button" aria-pressed={!circular} onClick={() => clickLegacy("scatter-force")}>Force</button>
+        <button type="button" aria-pressed={circular} onClick={() => clickLegacy("scatter-circular")}>Circular</button>
+        <button type="button" aria-pressed={pressed("scatter-neighbours")} onClick={() => clickLegacy("scatter-neighbours")}>近傍の強調</button>
+        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-animate")}>Animate</button>
         <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
-        <button type="button" onClick={() => clickLegacy("scatter-reflow")}>
+        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-reflow")}>
           <RefreshCw size={15} /> Reflow
         </button>
         <label>
@@ -890,7 +894,7 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
             min="20000"
             max="600000"
             step="10000"
-            defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
+            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
             onChange={(event) => setScatterRange("scatter-repulsion", event.currentTarget.value)}
           />
         </label>
@@ -901,7 +905,7 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
             min="80"
             max="320"
             step="10"
-            defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
+            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
             onChange={(event) => setScatterRange("scatter-edge-length", event.currentTarget.value)}
           />
         </label>
@@ -976,6 +980,9 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "layout-link-orthogonal", label: "Orthogonal", hint: "right-angle GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "orthogonal" }), active: () => currentLinkRoute() === "orthogonal" },
     { id: "layout-link-straight", label: "Straight", hint: "direct GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "straight" }), active: () => currentLinkRoute() === "straight" },
     { id: "scatter-normal", label: "Normal", hint: "select scatter objects", parentId: "scatter", action: () => clickLegacy("scatter-normal") },
+    { id: "scatter-force", label: "Force", hint: "force layout", parentId: "scatter", action: () => clickLegacy("scatter-force") },
+    { id: "scatter-circular", label: "Circular", hint: "円形配置", parentId: "scatter", action: () => clickLegacy("scatter-circular") },
+    { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },
     { id: "scatter-animate", label: "Animate", hint: "run force layout", parentId: "scatter", action: () => clickLegacy("scatter-animate") },
     { id: "scatter-reflow", label: "Reflow", hint: "settle force layout", parentId: "scatter", action: () => clickLegacy("scatter-reflow") },
     { id: "pen", label: "Pen", hint: "freehand draw", parentId: "annotation", action: () => clickLegacy("draw-pen") },
@@ -1476,7 +1483,7 @@ function WorkbenchApp(): React.ReactElement {
         mode={progressiveMode}
         activeRootLabel={activeRootLabel}
       />
-      <ScatterToolbar visible={snapshot.surface === "Scatter"} />
+      <ScatterToolbar visible={document.documentElement.dataset.surfaceViewMode === "scatter" && !byId<HTMLButtonElement>("scatter-force")?.disabled} />
       <RightPanel
         snapshot={snapshot}
         tool={tool}

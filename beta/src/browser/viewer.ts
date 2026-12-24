@@ -31,6 +31,7 @@ import {
 import { EdgeGraphLinkSelectionAdapter } from "./edge_graphlink_selection_adapter";
 import { dispersePositionFrame, disperseGuideEndpoints } from "./disperse_frame";
 import type { ForceSnapshot } from "../shared/force_seam_interface";
+import { circularCentres, disperseOptions, type DisperseViewOptions } from "../shared/disperse_layout";
 import { DisperseForceController } from "./disperse_force_controller";
 import { initializeViewerTheme } from "./viewer_theme";
 import { laneLinkGeometry } from "../shared/lane_layout";
@@ -56,7 +57,7 @@ import {
   TreeSpanCache,
   type LayoutSpace,
   type LayoutMode,
-  type LayoutNodeMetric,
+  type LayoutNodeMetric, type LayoutNodePosition,
   type LayoutOptions,
   type LayoutResult,
   type StructuredLayoutMode,
@@ -1401,6 +1402,45 @@ function setPublicLayoutOptions(options: Partial<PublicLayoutOptions>): void {
   setStatus("Layout options updated.");
 }
 
+function disperseSurface(): MapSurface | undefined {
+  const primary = currentMapSurface();
+  return primary?.kind === "scatter" ? primary : map?.state.surfaces?.[inferredSurfaceId(currentScopeRootId(), "scatter")];
+}
+
+function currentDisperseOptions(): DisperseViewOptions {
+  return disperseOptions(disperseSurface()?.surfaceView?.disperse);
+}
+
+function circularPlacement(): boolean {
+  return currentSurfaceIsScatterMode() && currentDisperseOptions().placement === "circular";
+}
+
+function setDisperseOptions(patch: Partial<DisperseViewOptions>): void {
+  if (!map || !currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  const before = currentDisperseOptions();
+  const disperse = { ...before, ...patch };
+  const placing = before.placement !== disperse.placement;
+  if (!placing && before.neighbourEmphasis === disperse.neighbourEmphasis) return;
+  if (placing) stopScatterAnimation(false);
+  // A URL override may have no saved Disperse surface. Leave the primary
+  // surface alone and touch only the option-owning surface.
+  const root = currentScopeRootId();
+  const id = inferredSurfaceId(root, "scatter");
+  const surfaces = map.state.surfaces ??= {};
+  const surface = disperseSurface() ?? (surfaces[id] = {
+    id, scopeId: inferredScopeId(root), kind: "scatter", layout: surfaceLayoutForKind("scatter"), nodeViews: {},
+  });
+  trackSurface(surface);
+  surface.surfaceView = { direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace, disperse };
+  markSaveChanges({ surfaces: [surface.id] });
+  preparedSaveState = map.state;
+  preparedSaveView = saveViewKey();
+  scheduleAutosave(true);
+  render();
+  if (placing) fitDocument({ animate: false });
+  focusBoard(board);
+}
+
 function syncScatterToolbarUi(): void {
   if (scatterToolbarEl) {
     scatterToolbarEl.hidden = viewState.surfaceViewMode !== "scatter";
@@ -1416,8 +1456,19 @@ function syncScatterToolbarUi(): void {
     btn?.classList.toggle("is-active", scatterToolMode === mode);
     btn?.setAttribute("aria-pressed", scatterToolMode === mode ? "true" : "false");
   });
-  scatterAnimateBtn?.classList.toggle("is-active", scatterAnimationEnabled);
-  scatterAnimateBtn?.setAttribute("aria-pressed", scatterAnimationEnabled ? "true" : "false");
+  const { placement, neighbourEmphasis } = currentDisperseOptions();
+  for (const [id, pressed] of [["scatter-force", placement === "force"], ["scatter-circular", placement === "circular"], ["scatter-neighbours", neighbourEmphasis]] as const) {
+    const button = document.getElementById(id) as HTMLButtonElement | null;
+    if (!button) continue;
+    button.disabled = isReadOnlyLink();
+    button.classList.toggle("is-active", pressed);
+    button.setAttribute("aria-pressed", String(pressed));
+  }
+  for (const control of [scatterAnimateBtn, scatterReflowBtn, scatterRepulsionInput, scatterEdgeLengthInput]) {
+    if (control) control.disabled = placement === "circular";
+  }
+  scatterAnimateBtn?.classList.toggle("is-active", scatterAnimationEnabled && placement === "force");
+  scatterAnimateBtn?.setAttribute("aria-pressed", scatterAnimationEnabled && placement === "force" ? "true" : "false");
   if (scatterRepulsionInput && document.activeElement !== scatterRepulsionInput) {
     scatterRepulsionInput.value = String(Math.round(scatterRepulsion));
   }
@@ -1437,6 +1488,7 @@ function setScatterToolMode(mode: ScatterToolMode): void {
 }
 
 function toggleScatterAnimation(): void {
+  if (circularPlacement()) return;
   setScatterAnimationEnabled(!scatterAnimationEnabled);
 }
 
@@ -2827,7 +2879,7 @@ function syncMapModelStateFromRuntime(touches?: SaveTouches): void {
   surface.scopeId = modelScopeId;
   surface.kind = surfaceKind;
   surface.layout = surfaceLayoutForKind(surfaceKind);
-  surface.surfaceView = { direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace };
+  surface.surfaceView = { ...surface.surfaceView, direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace };
   if (!surface.nodeViews) {
     surface.nodeViews = {};
   }
@@ -7810,13 +7862,14 @@ function commitDispersePositions(): void {
 
 function runScatterReflow(_iterations = 160, opts: { withUndo?: boolean; withTouch?: boolean } = {}): void {
   if (!map || !currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  if (circularPlacement()) { render(); return; }
   if (opts.withUndo !== false) disperseForceUndoPending = true;
   scatterAnimationEnabled = true; disperseFitAfterSettle = true;
   render(); disperseForce.reheat(); startScatterAnimation(); syncScatterToolbarUi();
 }
 
 function startScatterAnimation(): void {
-  if (scatterAnimationFrame !== null || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || document.hidden || isReadOnlyLink()) return;
+  if (scatterAnimationFrame !== null || circularPlacement() || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || document.hidden || isReadOnlyLink()) return;
   if (disperseForce.snapshot()?.status !== "running") return;
   scatterAnimationFrame = requestAnimationFrame(tickScatterAnimation);
 }
@@ -7862,7 +7915,7 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
 
 function tickScatterAnimation(): void {
   scatterAnimationFrame = null;
-  if (!scatterAnimationEnabled || !currentSurfaceIsScatterMode() || !map || document.hidden || isReadOnlyLink()) return;
+  if (circularPlacement() || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || !map || document.hidden || isReadOnlyLink()) return;
   const frameStarted = performance.now();
   const next = disperseForce.step();
   if (!next) return;
@@ -8109,7 +8162,7 @@ function buildLayout(state: AppState): LayoutResult {
   };
 
   if (mode === "scatter" && displayRootNode) {
-    const surface = currentMapSurface();
+    const surface = disperseSurface() ?? currentMapSurface();
     const all: string[] = [], collected = new Set<string>(), depthOf: Record<string, number> = {};
     const visit = (id: string, depth: number): void => {
       const node = state.nodes[id]; if (!node || collected.has(id)) return;
@@ -8119,7 +8172,6 @@ function buildLayout(state: AppState): LayoutResult {
     };
     visit(displayRootId, 0);
     const ids = all.filter(id => id !== displayRootId), idSet = new Set(ids);
-    const seeds = scatterSeedPositions(state, displayRootId, all, depthOf);
     const metrics = new Map(ids.map(id => {
       const radius = scatterRadiusFor(id, depthOf[id], ids.length), fontSize = scatterFontSizeFor(radius);
       const agent = readAgentNode(state.nodes[id]);
@@ -8131,6 +8183,37 @@ function buildLayout(state: AppState): LayoutResult {
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
       return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize, localConnection }];
     }));
+    const position = (id: string, x: number, y: number, collapsed: boolean): LayoutNodePosition => {
+      const m = metrics.get(id)!;
+      const h = m.cardSize ? m.h : m.radius * 2;
+      return { x, y, w: m.cardSize ? m.w : m.radius * 2, h,
+        depth: depthOf[id], fontSize: m.fontSize, scatterCollapsedGroup: collapsed,
+        ...(m.localConnection ? { connection: {
+          cx: x + m.localConnection.cx, cy: y - h / 2 + m.localConnection.cy, r: m.localConnection.r,
+        } } : {}),
+      };
+    };
+    if (circularPlacement()) {
+      const order = ids.filter(id => visibleNodeIds.has(id));
+      const pos: LayoutResult["pos"] = {};
+      for (const id of order) pos[id] = position(id, 0, 0, viewState.collapsedIds.has(id));
+      const relations = graphLinks.flatMap(link => {
+        const sourceNodeId = scatterRenderNodeIdFor(state, link.sourceNodeId, pos);
+        const targetNodeId = scatterRenderNodeIdFor(state, link.targetNodeId, pos);
+        return sourceNodeId && targetNodeId && !isParentChildPair(state.nodes[sourceNodeId], state.nodes[targetNodeId])
+          ? [{ sourceNodeId, targetNodeId }] : [];
+      });
+      const centres = circularCentres(order.map(id => ({ id, ...metrics.get(id)! })), relations, options.space);
+      let totalWidth = 800, totalHeight = 600;
+      for (const [id, { x, y }] of centres) {
+        const left = x - pos[id].w / 2;
+        pos[id] = position(id, left, y, viewState.collapsedIds.has(id));
+        totalWidth = Math.max(totalWidth, left + metrics.get(id)!.w + 80);
+        totalHeight = Math.max(totalHeight, y + pos[id].h / 2 + 80);
+      }
+      return { pos, order, totalWidth, totalHeight };
+    }
+    const seeds = scatterSeedPositions(state, displayRootId, all, depthOf);
     const nodes = ids.map(id => {
       const m = metrics.get(id)!, saved = surface?.nodeViews?.[id], seed = seeds[id];
       const x = Number.isFinite(saved?.x) ? Number(saved!.x) : seed.x - m.radius;
@@ -8152,16 +8235,7 @@ function buildLayout(state: AppState): LayoutResult {
     if (changed) { disperseForceUndoPending = false; }
     const pos: LayoutResult["pos"] = {};
     for (const n of snapshot.nodes) {
-      const m = metrics.get(n.id)!;
-      const visualLeft = n.x - n.w / 2;
-      const visualH = m.cardSize ? m.h : m.radius * 2;
-      const visualTop = n.y - visualH / 2;
-      pos[n.id] = { x: visualLeft, y: n.y, w: m.cardSize ? m.w : m.radius * 2, h: visualH,
-        depth: depthOf[n.id], fontSize: m.fontSize, scatterCollapsedGroup: n.collapsed,
-        ...(m.localConnection ? { connection: {
-          cx: visualLeft + m.localConnection.cx, cy: visualTop + m.localConnection.cy, r: m.localConnection.r,
-        } } : {}),
-      };
+      pos[n.id] = position(n.id, n.x - n.w / 2, n.y, n.collapsed);
     }
     visibleNodeIds.clear(); snapshot.nodes.forEach(n => visibleNodeIds.add(n.id));
     const result: LayoutResult = { pos, order: snapshot.nodes.map(n => n.id), groups: snapshot.groups.map(g => ({ ...g, memberIds: g.members })),
@@ -16416,6 +16490,10 @@ window.addEventListener("m3e:set-layout-options", (event: Event) => {
   });
 });
 
+document.getElementById("scatter-force")?.addEventListener("click", () => setDisperseOptions({ placement: "force" }));
+document.getElementById("scatter-circular")?.addEventListener("click", () => setDisperseOptions({ placement: "circular" }));
+document.getElementById("scatter-neighbours")?.addEventListener("click", () =>
+  setDisperseOptions({ neighbourEmphasis: !currentDisperseOptions().neighbourEmphasis }));
 scatterNormalBtn?.addEventListener("click", () => setScatterToolMode("normal"));
 scatterAddNodeBtn?.addEventListener("click", () => setScatterToolMode("add-node"));
 scatterAddEdgeBtn?.addEventListener("click", () => setScatterToolMode("add-edge"));
@@ -16849,7 +16927,7 @@ document.addEventListener("click", () => {
   closeToolbarMenus();
 });
 
-function performScatterNodeAction(nodeId: string): boolean {
+function performScatterNodeAction(nodeId: string, event: PointerEvent): boolean {
   if (!map || isReadOnlyLink()) return false;
     if (scatterToolMode === "normal" && viewState.collapsedIds.has(nodeId)) {
       const node = map.state.nodes[nodeId];
@@ -16890,6 +16968,11 @@ function performScatterNodeAction(nodeId: string): boolean {
       focusBoard(board);
       return true;
     }
+  if (circularPlacement()) {
+    selectByPointerModifiers(nodeId, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+    focusBoard(board);
+    return true;
+  }
   return false;
 }
 
@@ -16925,12 +17008,12 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
   event.preventDefault();
   event.stopPropagation();
   if (hit.kind === "node") {
-    if (currentSurfaceIsScatterMode() && performScatterNodeAction(hit.nodeId)) return;
+    if (currentSurfaceIsScatterMode() && performScatterNodeAction(hit.nodeId, event)) return;
     if (!currentSurfaceIsScatterMode() && !isReadOnlyLink()) {
       beginStructureNodeDrag(hit.nodeId, event, webglCanvas);
       return;
     }
-    const canStartScatterDrag = currentSurfaceIsScatterMode() && scatterToolMode === "normal" && !isReadOnlyLink();
+    const canStartScatterDrag = currentSurfaceIsScatterMode() && !circularPlacement() && scatterToolMode === "normal" && !isReadOnlyLink();
     if (canStartScatterDrag && webglLastSnapshot) {
       const wasSelected = viewState.selectedNodeIds.has(hit.nodeId);
       const sourceRootIds = wasSelected
@@ -17193,7 +17276,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   if (currentSurfaceIsScatterMode()) {
-    if (performScatterNodeAction(nodeId)) { event.preventDefault(); return; }
+    if (performScatterNodeAction(nodeId, event)) { event.preventDefault(); return; }
     const rootIds = viewState.selectedNodeIds.has(nodeId)
       ? getMovableSelectionRoots(viewState.selectedNodeIds)
       : getMovableSelectionRoots(new Set([nodeId]));
@@ -17584,7 +17667,7 @@ function handleDirectBoardPointer(event: PointerEvent): boolean {
   }
   if (!map || !nodeId) return false;
   if (currentSurfaceIsScatterMode()) {
-    if (performScatterNodeAction(nodeId)) {
+    if (performScatterNodeAction(nodeId, event)) {
       event.preventDefault();
       event.stopPropagation();
       return true;
