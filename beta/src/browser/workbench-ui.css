@@ -436,13 +436,13 @@
 
 .wb-scatter-panel {
   position: absolute;
-  top: 64px;
+  bottom: 76px;
   left: 76px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column-reverse;
+  align-items: flex-start;
   gap: 8px;
-  max-width: min(760px, calc(100vw - 410px));
+  max-width: min(440px, calc(100vw - 100px));
   border-radius: 8px;
   padding: 7px;
 }

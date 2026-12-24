@@ -109,6 +109,7 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import type { PaintCommand } from "../rendering/webgl_scene_tiles";
+import { advanceGesture, arrowVectors, directionalTarget } from "../shared/selection_navigation";
 import { DirectSelection } from "../rendering/direct_selection";
 import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands } from "../rendering/direct_scene";
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
@@ -591,7 +592,7 @@ function isReadOnlyAllowedKey(event: KeyboardEvent): boolean {
   if (event.key.startsWith("Arrow")) return true;
   if (["[", "]", "-", "=", "+", "0", "?", " "].includes(event.key)) return true;
   if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    return ["i", "j", "k"].includes(event.key.toLowerCase());
+    return (currentSurfaceIsScatterMode() && event.key.toLowerCase() === "r") || ["i", "j", "k"].includes(event.key.toLowerCase());
   }
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     return ["h", "v", "d"].includes(event.key.toLowerCase());
@@ -6053,6 +6054,12 @@ function activeSafeViewport(): { left: number; right: number; top: number; botto
     if (side === "right") safe.right = Math.min(safe.right, r.left - boardRect.left - 20);
     if (side === "top") safe.top = Math.max(safe.top, r.bottom - boardRect.top + 20);
   }
+  if (currentSurfaceIsScatterMode()) {
+    const tools = document.querySelector(".wb-scatter-panel")?.getBoundingClientRect();
+    const filters = document.querySelector(".viewer-filter-bar")?.getBoundingClientRect();
+    if (tools) safe.bottom = Math.min(safe.bottom, tools.top - boardRect.top - 12);
+    if (filters) safe.top = Math.max(safe.top, filters.bottom - boardRect.top + 12);
+  }
   safe.right = Math.max(safe.left + 80, safe.right);
   safe.bottom = Math.max(safe.top + 80, safe.bottom);
   return safe;
@@ -8906,6 +8913,10 @@ function renderScene(incremental: boolean): void {
   nodeDrawInputs.clear();
   nodeAuxMarkup.clear();
   visibleOrder = layout.order.filter((id) => !orreryNetwork.isRuntimeNode(id));
+  // Disperse omits the scope root. Keyboard navigation needs a painted origin.
+  if (currentSurfaceIsScatterMode() && visibleOrder.length && viewState.selectedNodeId === currentScopeRootId()) {
+    setSingleSelection(visibleOrder[0]!, false);
+  }
   _linearPanelLayoutDirty = true;
   const displayRootId = laneView.displayRootId();
   const displayRootNode = state.nodes[displayRootId];
@@ -10571,8 +10582,7 @@ function scheduleSelectionRefresh(): void {
       showCanvasPaint();
     } else if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);
-    }
-    else if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
+    } else if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
       for (const id of changed) {
         const node = directRequest.nodes.find((item) => item.id === id);
         if (!node) continue;
@@ -15757,8 +15767,48 @@ function routePanMoveRoutingScope(deltaX: number, deltaY: number): void {
   }
 }
 
+function selectionTarget(direction: { x: number; y: number }, cone: number): string | null {
+  if (!directSelection) return null;
+  const id = viewState.selectedNodeId;
+  return directionalTarget(directSelection.nodes.get(id), directSelection.candidates(id),
+    direction, cone, VIEWER_TUNING.navigation.weight);
+}
+
+function moveSelection(direction: { x: number; y: number }, cone: number): boolean {
+  const target = selectionTarget(direction, cone);
+  if (!target) return false;
+  selectNode(target);
+  nudgeNodeIntoView(target, { animate: false });
+  return true;
+}
+
+function previewSelection(id: string | null): void {
+  if (navigationTarget === id) return;
+  navigationTarget = id;
+  scheduleSelectionRefresh();
+}
+
+function moveByGesture(x: number, y: number): void {
+  const { step, gestureCone } = VIEWER_TUNING.navigation;
+  const movement = advanceGesture({ x: routingWheelCarryX, y: routingWheelCarryY }, { x, y }, step);
+  routingWheelCarryX = movement.carry.x;
+  routingWheelCarryY = movement.carry.y;
+  for (let i = 0; i < movement.steps; i++) {
+    if (!moveSelection(movement.direction, gestureCone)) break;
+  }
+  previewSelection(selectionTarget(movement.carry, gestureCone));
+}
+
+document.addEventListener("pointermove", (event: PointerEvent) => {
+  if (!routingPanKeyDown || !directSelection || event.pointerType !== "mouse" || event.buttons ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || viewerKeyboardMode() === "edit") return;
+  moveByGesture(event.movementX, event.movementY);
+});
+
 function routePanMoveActiveNode(deltaX: number, deltaY: number): void {
-  const threshold = 48;
+  // The existing Tree gesture maps positive wheel deltas to left and up.
+  if (directSelection) return moveByGesture(-deltaX, -deltaY);
+  const threshold = VIEWER_TUNING.navigation.step;
   routingWheelCarryX += deltaX;
   routingWheelCarryY += deltaY;
 
@@ -18537,6 +18587,12 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     return;
   }
 
+  if (directSelection && arrowVectors[event.key] && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault();
+    moveSelection(arrowVectors[event.key], VIEWER_TUNING.navigation.arrowCone);
+    return;
+  }
+
   if (event.key.startsWith("Arrow") && !event.ctrlKey && !event.metaKey && !event.altKey && currentLaneGrid()) {
     event.preventDefault();
     laneArrow(event.key, event.shiftKey);
@@ -18625,6 +18681,7 @@ document.addEventListener("keyup", (event: KeyboardEvent) => {
     return;
   }
   if (key === "r" && routingPanKeyDown) {
+    previewSelection(null);
     routingPanKeyDown = false;
     routingWheelCarryX = 0;
     routingWheelCarryY = 0;
@@ -18634,6 +18691,7 @@ document.addEventListener("keyup", (event: KeyboardEvent) => {
 window.addEventListener("blur", () => {
   finishGrab(true);
   routingPanKeyDown = false;
+  previewSelection(null);
   routingScopeHoldDown = false;
   routingWheelCarryX = 0;
   routingWheelCarryY = 0;
