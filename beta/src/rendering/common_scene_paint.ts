@@ -24,14 +24,16 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
   const theme = node.theme;
   if (node.neighbour || node.navigationTarget) {
     const preview = node.navigationTarget;
-    const pad = preview ? 10 : 6;
+    // The Disperse label begins 7 px beyond the circle. Include the outer half-stroke.
+    const pad = node.hit.shape === "circle" ? 4 : 6;
+    const lineWidth = preview ? 4 : 3;
     const x = box.x - pad, y = box.y - pad;
     const width = box.w + pad * 2, height = box.h + pad * 2;
     const path = roundRectPath(x, y, width, height, node.hit.shape === "circle" ? width / 2 : 12);
     commands.push(owned(pathCommand(path, paintStyle({
       stroke: preview ? (theme.dark ? "#ffcb57" : "#c65100") : theme.accent,
-      width: preview ? 6 : 4, dash: preview ? [12, 5] : [],
-    }), { x: x - 3, y: y - 3, width: width + 6, height: height + 6 }), node.id));
+      width: lineWidth, dash: preview ? [12, 8] : [],
+    }), { x: x - lineWidth / 2, y: y - lineWidth / 2, width: width + lineWidth, height: height + lineWidth }), node.id));
   }
   if (node.dropTarget) {
     const path = roundRectPath(box.x - 6, box.y - 6, box.w + 12, box.h + 12, 12);
