@@ -142,8 +142,8 @@
 - State: blocked
 - Link: `docs/03_Spec/Team_Collaboration.md` (セキュリティ検討事項)
 - Note: 以下4点をまとめて判断する
-  1. **CSRF**: カスタムヘッダー `X-M3E-Token` で十分か
-  2. **LAN 露出**: 127.0.0.1 バインド維持 or LAN 公開時の認証・暗号化
+  1. **CSRF**: カスタムヘッダー `X-M3E-Token` で十分か。状態を変える要求の Host と Origin の確認は beta に入った（2026-12-24）
+  2. **LAN 露出**: 既定は 127.0.0.1 で待ち受ける（2026-12-24 akaghef 決定、Decision Pool 2026-12-24-001）。残るのは、LAN へ開く場合の認証・暗号化
   3. **エージェント偽装**: トークン有効期限、revocation API の要否
   4. **入力バリデーション**: scope push の部分 validate 方式
 

@@ -258,8 +258,8 @@ Cloud Sync (`M3E_CLOUD_SYNC=1`) とは独立に設定可能。
 
 | 項目 | リスク | 暫定方針 | 要検討 |
 |------|--------|---------|--------|
-| CSRF | ブラウザから localhost への cross-origin POST | カスタムヘッダー `X-M3E-Token` を必須にする | ヘッダーチェックで十分か |
-| LAN 露出 | ポートが LAN と tailnet に公開され、通常の map 読み書きに認証がない | 全インターフェースで待ち受ける（`server.listen` に host 指定なし）。LAN と tailnet の人からのアクセスは許可する（2026-10-26 akaghef 決定）。Tailscale Funnel でのインターネット公開は、必要なときだけ別の proxy で API を絞って行う | 公開範囲が LAN・tailnet の外へ広がる場合の認証 |
+| CSRF | ブラウザから localhost への cross-origin POST | カスタムヘッダー `X-M3E-Token` を必須にする。加えて、状態を変える要求は、Host がこの端末の名前で、Origin があればそれと一致するものだけを受ける（2026-12-24 から。Tailscale Serve の後ろでは、許可された login の要求も受ける） | ヘッダーチェックで十分か |
+| LAN 露出 | ポートを LAN や tailnet に開くと、map の読み書きに認証がない | 既定では loopback（127.0.0.1）だけで待ち受ける。ほかの端末からは、Tailscale Serve と login の許可リスト（`M3E_TAILSCALE_USERS`）を通る経路で届く。`M3E_HOST` を明示するとその address で待ち受けるが、ほかの端末から届く要求は状態を変えられない。path を開く操作と system clipboard は、server が動く端末の上の要求だけが使える。全インターフェースで待ち受けて LAN と tailnet の人からのアクセスを許可するとした 2026-10-26 の決定は、2026-12-24 に改めた（akaghef 決定、Decision Pool 2026-12-24-001）。Tailscale Funnel でのインターネット公開は、必要なときだけ別の proxy で API を絞って行う。その proxy は Host を loopback の名前に書き換え、Origin を外して server へ渡す | LAN や tailnet の外へ開く場合の認証 |
 | エージェント偽装 | 他プロセスがトークンを盗用 | トークンは登録時のみ発行、メモリ保持 | プロセス間のトークン漏洩対策 |
 | 入力バリデーション | 不正な state で DB 破壊 | 既存の `RapidMvpModel.validate()` を push 時にも実行 | scope 単位の部分 validate が必要 |
 | DoS | 100 エンティティが同時に push | scope lock で直列化される | lock 待ちキューの上限 |

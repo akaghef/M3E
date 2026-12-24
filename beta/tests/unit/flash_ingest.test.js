@@ -436,6 +436,8 @@ test("Flash API: POST /api/flash/ingest returns 202", async () => {
       url: "/api/flash/ingest",
       method: "POST",
       headers: {},
+      // A request that changes state is checked for where it comes from: this one is local.
+      socket: { remoteAddress: "127.0.0.1" },
       on(event, cb) {
         if (event === "data") cb(Buffer.from(body));
         if (event === "end") cb();

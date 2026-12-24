@@ -1,10 +1,10 @@
 import fs from "node:fs";
-import { get, type Server } from "node:http";
+import { createServer, get, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { allowedLogin, viewerListenOptions } from "../../src/node/remote_access";
+import { allowedLogin, listenViewer, viewerListenOptions } from "../../src/node/remote_access";
 import { createAppServer } from "../../src/node/start_viewer";
 
 let server: Server | undefined;
@@ -40,6 +40,23 @@ async function readJson(url: string, headers: Record<string, string> = {}) {
   });
 }
 
+async function postJson(url: string, headers: Record<string, string>, body: string) {
+  return new Promise<{ status: number | undefined; body: unknown }>((resolve, reject) => {
+    const req = request(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers } }, async (res) => {
+      try {
+        let text = "";
+        res.setEncoding("utf8");
+        for await (const chunk of res) text += chunk;
+        resolve({ status: res.statusCode, body: JSON.parse(text) });
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.once("error", reject);
+    req.end(body);
+  });
+}
+
 afterEach(async () => {
   if (server) {
     server.closeAllConnections();
@@ -53,11 +70,18 @@ afterEach(async () => {
   }
 });
 
-it("passes M3E_HOST to the viewer listener and leaves host unspecified by default", () => {
-  vi.stubEnv("M3E_HOST", "127.0.0.1");
-  expect(viewerListenOptions(4173)).toEqual({ port: 4173, host: "127.0.0.1" });
-  vi.stubEnv("M3E_HOST", undefined);
-  expect(viewerListenOptions(4173)).toEqual({ port: 4173 });
+it("passes M3E_HOST to the viewer listener and listens on loopback when it is unset", async () => {
+  vi.stubEnv("M3E_LISTEN_SOCKET", undefined);
+  vi.stubEnv("M3E_HOST", "0.0.0.0");
+  expect(viewerListenOptions(4173)).toEqual({ port: 4173, host: "0.0.0.0" });
+  for (const unset of [undefined, ""]) {
+    vi.stubEnv("M3E_HOST", unset);
+    expect(viewerListenOptions(4173)).toEqual({ port: 4173, host: "127.0.0.1" });
+  }
+  // The listener itself: with no host named, no other interface of the machine answers.
+  const app = server = createServer();
+  await new Promise<void>((resolve) => void listenViewer(app, 0, resolve));
+  expect((app.address() as AddressInfo).address).toBe("127.0.0.1");
 });
 
 it("matches a single trimmed login against a configured list", () => {
@@ -100,6 +124,58 @@ it("keeps loopback MCP working and rejects a remote Host when the gate is unset"
   const url = `${await start(undefined)}/api/mcp/docs?name=glossary`;
   expect(await readJson(url)).toMatchObject({ status: 200, body: { ok: true } });
   expect(await readJson(url, { Host: "mini.tail1234.ts.net", "Tailscale-User-Login": "beta@example.test" })).toMatchObject({ status: 403 });
+});
+
+// Every request below is empty or uses the wrong method, so an admitted one stops at the
+// handler's own validation: no path is opened and the clipboard of the test machine is not touched.
+const otherMachine = { status: 403, body: { ok: false, code: "LOCAL_ONLY" } };
+
+it("keeps opening a path and the system clipboard to a page on the machine that runs the server", async () => {
+  const url = await start(undefined);
+  const open = `${url}/api/open-local-path`;
+  const write = `${url}/api/system-clipboard/write`;
+  const read = `${url}/api/system-clipboard/read`;
+  expect(await postJson(open, {}, "{}")).toMatchObject({ status: 400 });
+  expect(await postJson(write, {}, "{}")).toMatchObject({ status: 400 });
+  expect(await postJson(read, {}, "{}")).toMatchObject({ status: 405 });
+  expect(await postJson(open, { "Sec-Fetch-Site": "same-origin" }, "{}")).toMatchObject({ status: 400 });
+  // Another host name, another site's page and a cross-site fetch are refused before the handler acts.
+  for (const headers of [
+    { Host: "attacker.example:4173" },
+    { Origin: "https://foreign.example" },
+    { "Sec-Fetch-Site": "cross-site" },
+  ] as Record<string, string>[]) {
+    expect(await postJson(open, headers, "{}")).toMatchObject(otherMachine);
+    expect(await postJson(write, headers, "{}")).toMatchObject(otherMachine);
+    expect(await readJson(read, headers)).toMatchObject(otherMachine);
+  }
+});
+
+it("refuses opening a path and the system clipboard to a Tailscale Serve login", async () => {
+  const url = await start("beta@example.test");
+  const serve = { Host: "mini.tail1234.ts.net", "Tailscale-User-Login": "beta@example.test" };
+  expect(await postJson(`${url}/api/open-local-path`, serve, "{}")).toMatchObject(otherMachine);
+  expect(await postJson(`${url}/api/system-clipboard/write`, serve, "{}")).toMatchObject(otherMachine);
+  expect(await readJson(`${url}/api/system-clipboard/read`, serve)).toMatchObject(otherMachine);
+  // The map API stays open to the same login: only the two machine-local actions are closed.
+  expect(await readJson(`${url}/api/mcp/docs?name=glossary`, serve)).toMatchObject({ status: 200 });
+});
+
+it("accepts a change from this machine and refuses one from another host name or another site's page", async () => {
+  const commands = `${await start(undefined)}/api/maps/fixture/commands`;
+  expect((await postJson(commands, {}, "{}")).status).not.toBe(403);
+  expect(await postJson(commands, { Host: "attacker.example:4173" }, "{}")).toMatchObject(otherMachine);
+  expect(await postJson(commands, { Origin: "https://foreign.example" }, "{}")).toMatchObject(otherMachine);
+  // A Tailscale Serve host name means nothing while the login gate is unset.
+  expect(await postJson(commands, { Host: "mini.tail1234.ts.net", "Tailscale-User-Login": "beta@example.test" }, "{}")).toMatchObject(otherMachine);
+});
+
+it("accepts a change through Tailscale Serve from an allowed login and from its own page only", async () => {
+  const commands = `${await start("beta@example.test")}/api/maps/fixture/commands`;
+  const serve = { Host: "mini.tail1234.ts.net", "Tailscale-User-Login": "beta@example.test" };
+  expect((await postJson(commands, serve, "{}")).status).not.toBe(403);
+  expect((await postJson(commands, { ...serve, Origin: "https://mini.tail1234.ts.net" }, "{}")).status).not.toBe(403);
+  expect(await postJson(commands, { ...serve, Origin: "https://foreign.example" }, "{}")).toMatchObject(otherMachine);
 });
 
 describe("movedToRemote", () => {

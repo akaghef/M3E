@@ -1,6 +1,6 @@
 # Brief: distribution（配布を整える）
 
-最終更新: 2026-12-07
+最終更新: 2026-12-24
 
 配布は、Final channel の公開済みタグを、開発用の端末以外の端末で、導入・起動・更新・削除できる形にして渡すことを指す（Glossary の channel と Final、Channel_Release_Policy の「公開済みタグ」で言い換えた）。この brief は、ROOT map の「M3E > Operations > 配布」の分け方（ツール／情報ポリシー／依存関係／承認関係／セキュリティ要件）と「展開」に沿って要件を並べる。
 
@@ -22,7 +22,7 @@
 - EA6 Decision Pool 2026-11-28-001（accepted）：installer は Neo4j と JRE を同梱せず、公式の配布元から取得して管理者権限なしで置く。M3E は設定（`M3E_NEO4J_BOLT` など）だけで接続し、利用者が用意した Neo4j（Enterprise、Aura）にもつなげる。外部通信の無い客先では file で持ち込み、そのとき M3E は GPLv3 の義務を負う。自動取得が GPLv3 の「配布」に当たるかは最初の客先案件の前に弁護士に確かめる。この entry は branch `codex/decision-neo4j-distribution` にだけあり、dev-beta に無い。
 - EA7 MCP の導入：`plugins/m3e`（Codex）と `plugins/m3e-claude`（Claude Code）。導入には M3E の checkout、beta の build、`scripts/mcp/configure-plugin.mjs`、local marketplace の追加が要る。接続先は認証情報を含まない loopback の URL に限る。Skill は含めない。
 - EA8 repository `github.com/akaghef/M3E` は public で、LICENSE は MIT。tracked の約 2,500 file に、`docs/research` の会話記録（raw_conversations）102 件、`docs/daily` 20 件、`projects` 223 件を含む。CI の personal-path-check は、退役した個人識別子と Windows で扱えない file 名だけを拒否する。
-- EA9 待ち受け：beta の viewer の server は `M3E_HOST` が未設定だと host を指定せずに listen する（`beta/src/node/remote_access.ts:7-10`）。つまり全インターフェースで待ち受ける。final/ の server も `server.listen(PORT)`。MCP の HTTP は `127.0.0.1`（`start_mcp.ts:61`）。remote は Tailscale serve の後ろに置き、login gate（`M3E_TAILSCALE_USERS`）で利用者を絞る。
+- EA9 待ち受け：beta の viewer の server は `M3E_HOST` が未設定だと 127.0.0.1 で listen する（`beta/src/node/remote_access.ts` の `viewerListenOptions`）。全インターフェースで待ち受けるとした 2026-10-26 の決定を、akaghef が 2026-12-24 に改めた（Decision Pool 2026-12-24-001）。beta は、状態を変える要求を、この端末からの要求か、Tailscale serve の後ろの許可された login の要求に限る。final/ の server は `server.listen(PORT)` のままで、全インターフェースで待ち受ける。MCP の HTTP は `127.0.0.1`（`start_mcp.ts:61`）。remote は Tailscale serve の後ろに置き、login gate（`M3E_TAILSCALE_USERS`）で利用者を絞る。
 - EA10 Current_Status の S3 で blocked：CSRF、LAN 露出、エージェント偽装、入力バリデーション。
 - EA11 DC18 と agent-orrery-map の R4-4：map を M3E の外へ配布・公開・共有する経路を作るときは、その前にデータの境界を改めて決める。
 - EA12 seed：Final の新規利用の初期 map は tutorial だけ（Glossary 6.2）。新規利用のときだけ既定の workspace に seed を作る（Channel_Release_Policy）。tutorial は save format version 1 で持つ（`229d16b`）。
@@ -79,8 +79,8 @@
 
 ### UE セキュリティ要件
 
-- UE1 server は既定で loopback（127.0.0.1）だけで待ち受ける。外から届く構成（LAN、Tailscale、Cloudflare）は、利用者が明示したときだけにする。【無】EA9。
-- UE2 loopback でも、browser の別 origin からの要求（CSRF、DNS rebinding）は届く。既定の構成で、要求の出どころの確認と入力の検証を持つ。【無】EA10。
+- UE1 server は既定で loopback（127.0.0.1）だけで待ち受ける。外から届く構成（LAN、Tailscale、Cloudflare）は、利用者が明示したときだけにする。【一部】beta は実装済み、final/ は未実装。EA9。
+- UE2 loopback でも、browser の別 origin からの要求（CSRF、DNS rebinding）は届く。既定の構成で、要求の出どころの確認と入力の検証を持つ。【一部】beta は、状態を変える要求の出どころを確かめる。入力の検証は未実装。EA9、EA10。
 - UE3 共有の map では、書き込んだ利用者を偽れない（エージェント偽装）。人と AI agent の書き込みを、どの利用者の権限で行ったかで記録する。【無】EA10。
 - UE4 secrets（Neo4j の password など）は利用者ごとに作り、配布物・log・画面に出さない。【一部】EA5。
 - UE5 利用者が配布物と更新を本物と確かめられる（公開済みタグと配布物の hash、証明書を取るならその署名）。【無】

@@ -844,10 +844,27 @@ function readSystemClipboard(): { ok: true; method: string; text: string } | { o
   return { ok: false, error: xsel.error || xclip.error || wlPaste.error || "No clipboard command available." };
 }
 
+/**
+ * Opening a path and the system clipboard act on the machine this server runs on. Only a page or
+ * process on that machine may ask for them: a Tailscale Serve login or another host never does.
+ */
+function localMachineRequest(req: http.IncomingMessage): boolean {
+  const site = req.headers["sec-fetch-site"];
+  return mcpRequestAllowed(req) && (site === undefined || site === "same-origin" || site === "none");
+}
+
+function refuseOtherMachine(res: http.ServerResponse): void {
+  sendJson(res, 403, { ok: false, code: "LOCAL_ONLY", error: "Only the computer that runs M3E can do this." });
+}
+
 async function handleOpenLocalPathApi(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
   const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
   if (pathname !== "/api/open-local-path") {
     return false;
+  }
+  if (!localMachineRequest(req)) {
+    refuseOtherMachine(res);
+    return true;
   }
   if (req.method !== "POST") {
     sendJson(res, 405, { ok: false, error: "Method not allowed." });
@@ -898,6 +915,10 @@ async function handleSystemClipboardApi(req: http.IncomingMessage, res: http.Ser
   const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
   if (pathname !== "/api/system-clipboard/write" && pathname !== "/api/system-clipboard/read") {
     return false;
+  }
+  if (!localMachineRequest(req)) {
+    refuseOtherMachine(res);
+    return true;
   }
   if (pathname === "/api/system-clipboard/read") {
     if (req.method !== "GET") {
@@ -4463,6 +4484,12 @@ export function createAppServer(): http.Server {
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (!allowedLogin(req.headers["tailscale-user-login"], tailscaleUsers)) {
       sendJson(res, 403, { ok: false, code: "FORBIDDEN", error: "Tailscale login is not allowed." });
+      return;
+    }
+    // A request that changes state comes from this machine, or through Tailscale Serve with an
+    // allowed login: the same check as the MCP endpoint, for every route.
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") && !mcpRequestAllowed(req, tailscaleGateEnabled)) {
+      sendJson(res, 403, { ok: false, code: "LOCAL_ONLY", error: "Changes are accepted from this computer or through Tailscale Serve." });
       return;
     }
     return withVerifiedLogin(connectionFromRequest(req).verifiedLogin, async () => {

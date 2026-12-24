@@ -4,9 +4,13 @@ import net from "node:net";
 import type { Server } from "node:http";
 import path from "node:path";
 
+/**
+ * Without M3E_HOST the viewer listens on loopback only. Another address is a choice the operator
+ * states; other machines otherwise reach the viewer through Tailscale Serve and its login gate.
+ */
 export function viewerListenOptions(port: number, host = process.env.M3E_HOST, socket = process.env.M3E_LISTEN_SOCKET): ListenOptions {
   if (socket) return { path: socket };
-  return host ? { port, host } : { port };
+  return { port, host: host || "127.0.0.1" };
 }
 
 /** The same HTTP server and routes, with exactly one listener. */
