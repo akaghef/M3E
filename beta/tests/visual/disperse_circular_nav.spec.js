@@ -189,3 +189,23 @@ test("A3 arrows move on four axes, stop at the boundary and follow an offscreen 
   await selected(page, "E");
   await expect.poll(inside).toBe(true);
 });
+
+test("Circular keeps tree groups without treating a frame as a visible line", async ({ page }) => {
+  const doc = fixture("circular", true);
+  const { nodes } = doc.state;
+  nodes.root.children = nodes.root.children.filter(id => id !== "F");
+  nodes.D.children = ["F"];
+  nodes.F.parentId = "D";
+  await open(page, doc);
+  const scene = await read(page);
+  const frame = scene.groups.find(g => g.id === "D");
+  expect(frame?.memberIds.sort()).toEqual(["D", "F"]);
+  expect(await page.evaluate(() =>
+    window.__m3eWebGLProjection.getSnapshot().paintScene.commands.some(c => c.groupId === "D"))).toBe(true);
+  await select(page, "D");
+  await page.keyboard.press("ArrowUp");
+  await selected(page, "D");
+  await toolbar(page, "近傍の強調").click();
+  await page.keyboard.press("ArrowUp");
+  await selected(page, "F");
+});

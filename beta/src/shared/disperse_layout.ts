@@ -213,6 +213,18 @@ function boundingBox(pos: Record<string, DispersePosition>): { x: number; y: num
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
+export function disperseGroupBoundaries(
+  pos: Record<string, DispersePosition>, groupMembers: ReadonlyMap<string, string[]>, space: DisperseSpace = "normal",
+): DisperseGroupBoundary[] {
+  const padding = SPACE[space].groupPadding;
+  return [...groupMembers.entries()].flatMap(([id, memberIds]) => {
+    const members = memberIds.filter((memberId) => pos[memberId]);
+    if (members.length < 2) return [];
+    const box = boundingBox(Object.fromEntries(members.map((memberId) => [memberId, pos[memberId]!])));
+    return [{ id, memberIds: members, x: box.x - padding, y: box.y - padding, w: box.w + padding * 2, h: box.h + padding * 2 }];
+  });
+}
+
 export function layoutDisperse(graph: DisperseGraph, metrics: Record<string, DisperseNodeMetric>, options: DisperseLayoutOptions): DisperseLayoutResult {
   const reduced = reduceGraph(graph, metrics, options);
   const space = SPACE[options.space || "normal"];
@@ -266,12 +278,7 @@ export function layoutDisperse(graph: DisperseGraph, metrics: Record<string, Dis
       node.y = Math.round((node.y - rawBox.y + space.groupPadding) * 1000) / 1000;
     });
   }
-  const groups = [...reduced.groupMembers.entries()].flatMap(([id, memberIds]) => {
-    const members = memberIds.filter((memberId) => pos[memberId]);
-    if (members.length < 2) return [];
-    const box = boundingBox(Object.fromEntries(members.map((memberId) => [memberId, pos[memberId]!])));
-    return [{ id, memberIds: members, x: box.x - space.groupPadding, y: box.y - space.groupPadding, w: box.w + space.groupPadding * 2, h: box.h + space.groupPadding * 2 }];
-  });
+  const groups = disperseGroupBoundaries(pos, reduced.groupMembers, options.space);
   const box = boundingBox(pos);
   return { pos, order: nodes.map((node) => node.id), edges: reduced.edges, groups, totalWidth: Math.ceil(box.x + box.w + space.groupPadding), totalHeight: Math.ceil(box.y + box.h + space.groupPadding) };
 }

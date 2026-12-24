@@ -31,7 +31,7 @@ import {
 import { EdgeGraphLinkSelectionAdapter } from "./edge_graphlink_selection_adapter";
 import { dispersePositionFrame, disperseGuideEndpoints } from "./disperse_frame";
 import type { ForceSnapshot } from "../shared/force_seam_interface";
-import { circularCentres, disperseOptions, type DisperseViewOptions } from "../shared/disperse_layout";
+import { circularCentres, disperseGroupBoundaries, disperseOptions, type DisperseViewOptions } from "../shared/disperse_layout";
 import { DisperseForceController } from "./disperse_force_controller";
 import { initializeViewerTheme } from "./viewer_theme";
 import { laneLinkGeometry } from "../shared/lane_layout";
@@ -8222,7 +8222,14 @@ function buildLayout(state: AppState): LayoutResult {
         totalWidth = Math.max(totalWidth, left + metrics.get(id)!.w + 80);
         totalHeight = Math.max(totalHeight, y + pos[id].h / 2 + 80);
       }
-      return { pos, order, totalWidth, totalHeight };
+      // Tree containment is independent of the relation components used for angular order.
+      const members = new Map<string, string[]>();
+      for (const id of order.slice().reverse()) {
+        const children = childrenOf(id).filter(child => pos[child]);
+        if (children.length) members.set(id, [id, ...children.flatMap(child => members.get(child) ?? [child])]);
+      }
+      const groups = disperseGroupBoundaries(pos, members, options.space);
+      return { pos, order, groups, totalWidth, totalHeight };
     }
     const seeds = scatterSeedPositions(state, displayRootId, all, depthOf);
     const nodes = ids.map(id => {
