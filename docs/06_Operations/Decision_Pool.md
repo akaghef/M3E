@@ -17,6 +17,24 @@
 
 Disperse の既存の操作と 2 本のスライダーは常時表示し、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なる場合は折り畳まず報告する。
 
+## 2026-12-25-003
+
+- Date: 2026-12-25（001・002 は別の session の記録と重なるので 003 にした）
+- Topic: ORRERY Telemetry（OT）の NETWORK と比べて M3E に足りないもののうち、agent の見た目を先に作る
+- Status: accepted（Open の項目を除く）
+- Decision:
+  - **agent の見た目を、生きたデータへの接続より先に作る。** 対象は、系統の輪と凡例、状態の描き分け、残りの作業メモリの円弧、provider の印、詳しい情報の表示の 5 つ。
+  - **すべて node type `m3e:nodeType:agent-icon` の欄と描画で作る（[Database_Spec](../03_Spec/Database_Spec.md) 10.11）。** viewer に agent 用の分岐を足さない。凡例と、判断待ちの agent を最前面に出す描画の順は、共通の側が持つ。
+  - **系統は保存せず、relation edge から求める。** 起動した親子を relationType `m3e:spawned`（source が起動した側）の relation edge で持ち、輪の色は共通の側が求めて node type に渡す。同じ事実を attribute と edge に二重に持たない。
+  - **色と状態の分け方は OT に合わせる（rule b）。** 系統の輪は親が橙 `#ff9d2e`、子が紫 `#9d7bff`、両方が緑 `#3fd6a0`。
+  - **実装と検証は、引き続き Codex（model gpt-6.3-astra）に任せる。** 合格条件は Claude が持つ。
+- Open:
+  - 線の太さを件数で変えること（OT の FK6）と、起動の線を種類から自動で描き分けること（FK7）。推奨: agent の見た目の次に、relationType ごとの線の描き方として作る。
+  - provider の印に OT のロゴ画像を使うか。推奨: 使わず、頭文字と色の円で描く。ロゴは各社の商標で、OT も第三者の部品として扱っている。
+  - 作業中・待機中の動き（OT のアニメーション）。推奨: 最初の版は静止した印にし、動きは描画の再描画の仕組みを決めてから足す。
+- Source: 2026-12-25 akaghef「Agent appearance first」（M3E に足りないものの一覧 FK1〜FK14 と、「agent の見た目を先に」「生きたデータを先に」の選択肢への答え）
+- Promoted: [Database_Spec.md](../03_Spec/Database_Spec.md) 10.11
+
 ## 2026-12-24-004
 
 - Date: 2026-12-24（001〜003 は main checkout の別の session の記録と重なるので 004 にした）

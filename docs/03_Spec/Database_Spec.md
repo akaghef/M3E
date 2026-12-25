@@ -708,6 +708,39 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
 - 描画の宣言は上の欄すべてを読む。大きさは `width`・`height` と `text` から決まる（`size: "attribute"`）。
 - format 2 の間は、描画器の選択子として nodeType の値 `image`（3.2）も持つ。
 
+### 10.11 `m3e:nodeType:agent-icon`【決定】（akaghef、2026-12-19・2026-12-25）
+
+agent（AI agent と human）1 人を、円い肖像と名前で描く node。ORRERY Telemetry（OT）の NETWORK の node にならう。決定は [Decision_Pool 2026-12-19-001](../06_Operations/Decision_Pool.md) と [2026-12-25-003](../06_Operations/Decision_Pool.md#2026-12-25-003)。
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `avatar` | string | 肖像の画像。`https:` か `data:image/` の URL（実装済み） |
+| `state` | enum: `running`・`finished`・`gone`・`retired` | 稼働の状態。無いときは描き分けない |
+| `activity` | enum: `working`・`waiting`・`ask`・`question` | `running` のときの活動。`ask` は承認待ち、`question` は人への問い |
+| `contextRemaining` | int（0〜100） | 残りの作業メモリの割合 |
+| `provider` | string | 動かしている model の提供元。`anthropic`・`openai`・`google`・`local` などの小文字の名前 |
+| `model` | string | model の名前 |
+| `role` | string | 役割の短い説明 |
+| `task` | string | 今の仕事の短い説明 |
+| `lastActive` | time | 最後に活動した時刻 |
+
+- 描画の宣言は上の欄すべてを読む。大きさは固定の円と `text` の幅から決まる（今の実装のまま）。
+- 系統（起動した親子）は欄に持たない。relationType `m3e:spawned` の relation edge で持つ（source が起動した側、target が起動された側）。共通の側が、表示中の `m3e:spawned` の edge から、node ごとの系統（`parent`・`child`・`both`・`none`）を求め、描画の入力の derived として node type に渡す。
+- node type が描くもの（node の矩形の内側。10.6）:
+  - 系統の輪: 肖像の円の縁を、`parent` は `#ff9d2e`、`child` は `#9d7bff`、`both` は `#3fd6a0` で描く。`none` は今の縁のまま。
+  - 状態: `gone` と `retired` は肖像を薄くする（不透明度の目安 0.45）。`finished` はそのまま。
+  - 活動: `working` と `waiting` は、肖像の外側の小さな印で見分ける（動きは付けない）。`ask` は「!」、`question` は「?」を肖像の右上に描く。
+  - 作業メモリ: `contextRemaining` があれば、肖像の外側に最大 270° の円弧を描き、長さを残量に比例させる。20 未満は警告の色にする。
+  - provider: `provider` があれば、肖像の右下に、頭文字と色の小さな円を描く。各社のロゴ画像は使わない。
+- 共通の側が持つもの（node type は触れない）:
+  - 凡例: 表示中の scope に agent-icon の node があるとき、系統の色・状態・活動・作業メモリの読み方を示す凡例を出す。開け閉めでき、既定は閉じる。
+  - 描画の順: `activity` が `ask`・`question` の node を最前面、`running` の node をその次に描く。重なった node に印が隠れないため。
+  - 詳しい情報: hover と Inspector で、`text` と上の欄（`role`・`model`・`provider`・`state`・`activity`・`contextRemaining`・`task`・`lastActive`）を読める形で出す。ID は出さない。
+- 合格の観点:
+  - 正常系: 欄の各値で、上の印がその通りに描かれる。`m3e:spawned` の edge を足すと、両端の輪の色が変わる。
+  - 境界系: 欄が一つも無い agent-icon は、今の描画と同じになる。`contextRemaining` が 0 と 100 で円弧の長さが 0 と 270° になる。
+  - 失敗系: 範囲外の値（`contextRemaining` が 101、未知の `state`）は検査で拒否し、描画は値が無いときと同じになる。
+
 ## 11. 保存しないもの
 
 - 計算で求まる値: 子の配列、node と relation edge の scope への所属、`label` が無い scope の名前、9 節の値（減衰する量の累積を除く）
