@@ -796,12 +796,14 @@ displayScripts.subscribe(() => {
   applyViewFilter();
   if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
 });
-let paintedFilterSelection = viewerFilter.getSnapshot().selection;
+let paintedFilter = viewerFilter.getSnapshot();
 viewerFilter.subscribe(() => {
-  const { selection } = viewerFilter.getSnapshot();
-  if (selection === paintedFilterSelection) return;
-  paintedFilterSelection = selection;
-  if (!lastLayout || !map) return;
+  const previous = paintedFilter;
+  paintedFilter = viewerFilter.getSnapshot();
+  if (paintedFilter.selection === previous.selection || !lastLayout || !map) return;
+  // enterMap publishes synchronously inside the first render. Re-entering
+  // collection there registers every relation twice in the selection index.
+  if (paintedFilter.mapId !== previous.mapId) return;
   // The SVG path mutates opacity before the click returns and does not bump
   // the render revision. A deferred render would leave the paint scene bright
   // and would change that revision, so Tree and Disperse repaint in place.
@@ -1891,6 +1893,9 @@ function syncPaintHover(event: PointerEvent): void {
   const nodeId = paintNodeId(event);
   if (nodeId === directHoverNodeId) return;
   directHoverNodeId = nodeId;
+  board.dispatchEvent(new CustomEvent("m3e:node-hover", {
+    detail: nodeId ? { nodeId, x: event.clientX, y: event.clientY } : null,
+  }));
   cancelMarkdownHoverOpen();
   if (!nodeId) {
     if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
@@ -8676,6 +8681,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     canvas.dataset.svgSceneBuilt = "1";
     directSnapshot = null;
     directRequest = null;
+    Object.assign(board, { nodePresentation: undefined });
     directSelection = null;
     directCollapseHits = [];
     directRowHits = [];
@@ -8722,7 +8728,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     collapsedCount: directCollapsedCount,
     styleAttributes: directStyleAttributes,
     scriptNode: (id) => scriptPaint.node(id),
-    scriptEdge: (source, target, linkId) => scriptPaint.edge(source, target, linkId),
+    scriptEdge: (source, target, linkId) => {
+      const { result } = viewerFilter.getSnapshot();
+      return (!linkId || !result.active || result.links.has(linkId)) && scriptPaint.edge(source, target, linkId);
+    },
     dimmed: (id) => {
       const { result } = viewerFilter.getSnapshot();
       return result.active && !result.nodes.has(id);
@@ -8774,6 +8783,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
+  Object.assign(board, { nodePresentation: built.presentation });
   directSnapshot = built.snapshot;
   directSceneGeneration += 1;
   directRequest = request;
@@ -17839,6 +17849,11 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
   };
   board.classList.add("panning");
   board.setPointerCapture(event.pointerId);
+});
+
+board.addEventListener("pointerleave", () => {
+  directHoverNodeId = null;
+  board.dispatchEvent(new CustomEvent("m3e:node-hover"));
 });
 
 board.addEventListener("pointermove", (event: PointerEvent) => {

@@ -1,3 +1,5 @@
+import type { NodePresentation } from "../rendering/node_presentation";
+import { NodeDetailsCard, NodeOverlay } from "./node_details";
 import { ViewerFilterBar, ViewerFilterCount } from "./viewer-filter-bar";
 import { RENDER_UPDATE_KEYS, renderUpdateMetrics, renderUpdateRate } from "../rendering/render_update_metrics";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -164,6 +166,7 @@ type ProgressiveNode = {
 };
 
 type UiSnapshot = {
+  presentation?: NodePresentation;
   mode: string;
   keyboardMode: string;
   surface: string;
@@ -306,6 +309,7 @@ function readSnapshot(): UiSnapshot {
     surface: modeMeta.match(/\/\s*(.+)$/)?.[1]?.trim() || "Tree",
     scope: metaEl?.dataset.scopeId?.trim() || parseField(meta, "scope"),
     mapId: metaEl?.dataset.mapId?.trim() || meta.match(/map:\s*[^|]*\(([^)]+)\)/)?.[1]?.trim() || "local-map",
+    presentation: byId<HTMLElement & { nodePresentation?: NodePresentation }>("board")?.nodePresentation,
     selected: parseField(meta, "selected"),
     selectedNodeId,
     selectedNodeLabel,
@@ -750,6 +754,7 @@ function RightPanel({
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
 }): React.ReactElement {
+  const info = snapshot.presentation?.detailsFor(snapshot.selectedNodeId);
   if (collapsed) {
     return (
       <button
@@ -784,8 +789,10 @@ function RightPanel({
       <section className="wb-panel-section">
         <div className="wb-section-title">Selected node</div>
         <div className="wb-selected-card">
-          <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
-          <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          {info ? <NodeDetailsCard info={info} hidden={[snapshot.mapId, snapshot.scope, snapshot.selectedNodeId]} /> : <>
+            <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
+            <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          </>}
         </div>
         {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
           onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
@@ -1496,6 +1503,7 @@ function WorkbenchApp(): React.ReactElement {
       <BottomControls snapshot={snapshot} openModal={setModal} />
       <div className="wb-toast">{snapshot.status}</div>
       <ViewerFilterCount />
+      {snapshot.presentation && <NodeOverlay key={snapshot.scope} presentation={snapshot.presentation} hidden={[snapshot.mapId, snapshot.scope]} />}
       {modalContent}
     </div>
   );
