@@ -54,3 +54,19 @@ bug: 単体試験の全体再実行では比較元と同じ 3 件が失敗した
 仕様には Rank-flow があるが、比較元の Beta に選べる実装は見当たらない。移動は Disperse の描画済み中心を使うため配置規則への依存はない。Rank-flow 自体の追加と実動確認は範囲外。trackpad 相当の入力は Chromium の二軸 wheel で検証し、物理デバイスによる操作は未確認。親子の group が複数の連結成分にまたがる場合は、円周上の連続性を relation edge で決めるため矩形の枠が重なることがある。
 
 todo: 次の検証では既存の Tree の folder 化後の表示と保存応答、断続的なクリック判定を個別に切り分ける。今回の検証では既存試験の期待値を維持した。
+
+## 2026-12-25 レビュー修正
+
+bug[fixed 2026-12-25]: IB1 `10262cc` — Disperse の設定を連続保存すると、同じクライアントの直前の保存と競合した。[差分生成](../../../beta/src/shared/map_changes.ts)で、キーを指定した保存でも、読み込み時に viewer が補った全コレクションの有無を送信していた。初回にサーバーで scopes が作成されても、SaveStateTracker が保存済みとして反映するのは指定した surfaces だけだった。次回も scopes の作成を送り、実サーバーで 2 回目に HTTP 409（scopes の present）を再現した。コレクションの有無と annotations の形式の差分も保存対象に限定し、送信範囲と保存済みの基準を一致させた。全体保存、競合判定とダイアログは変更していない。
+
+bug[fixed 2026-12-25]: IB2 `23d0bfa` — 前回、フィルタとの重なりを避けるため依頼範囲を越えて既存ツールを折り畳んだ。[操作欄](../../../beta/src/browser/workbench-ui.tsx)から「ツール」を除き、既存の操作とスライダーを新しい 3 ボタンとともに常時表示した。横に広げると既存の edge 編集の接続先を覆ったため、[左下の欄](../../../beta/src/browser/workbench-ui.css)の最大幅を 380 px にした。Circular で Force 専用の操作は表示したまま無効。[決定記録](../../../docs/06_Operations/Decision_Pool.md#2026-12-25-001)に反映した。
+
+| ID | 確認経路 | 結果 |
+|---|---|---|
+| VB1 | [実サーバーの回帰試験](../../../beta/tests/e2e/disperse_options.spec.js) の import-file と surface=scatter | relation edge があり scopes と surfaces が未保存の map を POST /api/maps/import-file で取り込み、近傍の強調をオン → Circular → Force の順に再読み込みなしで操作。各保存後の GET が選択した値と一致し、競合表示も 409 もなし。再読み込み後の画面と保存値は Force、強調オン。書き込みの置き換えなし。 |
+| VB2 | 実サーバーでの追加確認と[保存の単体試験](../../../beta/tests/unit/save_state_tracker.test.ts) | 3 秒間隔で VB1 と Circular → Force の両手順が成功。別の書き手が古い値から変更すると HTTP 409 を維持した。送信中に次の編集が入った場合も、応答後の基準は送信済みの状態と一致した。 |
+| VB3 | [WebGL の操作欄と A1〜A5](../../../beta/tests/visual/disperse_circular_nav.spec.js)、[既存の編集試験](../../../beta/tests/visual/scatter_surface.spec.js) | 両配置でボタン 11 個とスライダー 2 本が表示され、node 追加と edge 編集も成功。1280×720、1366×830、1600×1000 でフィルタとの重なりや他の要素による操作欄の遮りはなかった。 |
+
+今回の再実行は上記の Playwright、保存・差分関連の単体試験、build、typecheck、lint:deps、lint:copy、docs index。A6 と A7 の全体比較はレビュー対象が連続保存と操作欄のため再実行しておらず、前節の既存失敗は未解決。追加の仕様矛盾や判断待ちはない。既存試験の期待値は変更せず、この作業ブランチにのみコミットした。push と統合はしていない。
+
+todo: 監督側で修正版の連続保存と操作欄を再判定する。
