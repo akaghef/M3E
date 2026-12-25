@@ -39,3 +39,38 @@ test("Disperse saves only the options on this map and reloads them through the s
   expect(await positions()).toEqual(force);
   expect(await stored(url + "-other")).toEqual(other);
 });
+
+test("import-file with surface=scatter saves three consecutive options without a conflict", async ({ page, request }) => {
+  const doc = fixture();
+  delete doc.state.scopes;
+  delete doc.state.surfaces;
+  const response = await request.post("/api/maps/import-file", {
+    data: { filename: "relations.json", content: JSON.stringify(doc) },
+  });
+  expect(response.ok()).toBe(true);
+  const { id } = await response.json();
+  const url = "/api/maps/" + id;
+  const stored = async () => (await (await request.get(url)).json()).state;
+  const options = async () => (await stored()).surfaces?.[surfaceId]?.surfaceView?.disperse;
+  const panel = page.getByTestId("workbench-scatter-panel");
+  const control = name => panel.getByRole("button", { name, exact: true });
+  const conflicts = [];
+  page.on("response", res => {
+    if (res.url().includes(url) && res.status() === 409) conflicts.push(res.url());
+  });
+  await page.goto("/viewer.html?map=" + id + "&surface=scatter&renderer=webgl");
+  await ready(page);
+  for (const [name, placement] of [["近傍の強調", "force"], ["Circular", "circular"], ["Force", "force"]]) {
+    await control(name).click();
+    await expect.poll(async () => ({
+      conflicts, dialog: await page.locator("#conflict-panel").isVisible(), saved: await options(),
+    })).toEqual({ conflicts: [], dialog: false, saved: { placement, neighbourEmphasis: true } });
+  }
+  await page.reload();
+  await ready(page);
+  await expect(control("近傍の強調")).toHaveAttribute("aria-pressed", "true");
+  await expect(control("Force")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#conflict-panel")).toBeHidden();
+  expect(await options()).toEqual({ placement: "force", neighbourEmphasis: true });
+  expect(conflicts).toEqual([]);
+});

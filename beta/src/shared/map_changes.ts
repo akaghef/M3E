@@ -352,6 +352,7 @@ function diffSurfaces(before: Bag, after: Bag, changes: RecordChange[], entries?
 }
 
 function diffAnnotations(before: Bag, after: Bag, changes: RecordChange[], entries?: DiffEntries): void {
+  if (entries && !entries.has("annotations")) return;
   if (before.annotations === after.annotations) return;
   const leftShape = annotationShape(before.annotations);
   const rightShape = annotationShape(after.annotations);
@@ -373,9 +374,11 @@ function annotationShape(value: unknown): "array" | "record" | "absent" {
   return "absent";
 }
 
-function diffPresence(before: Bag, after: Bag, changes: RecordChange[]): void {
+function diffPresence(before: Bag, after: Bag, changes: RecordChange[], entries?: DiffEntries): void {
+  // A keyed save acknowledges only the marked collections. The viewer may
+  // supply extra collections on read which are absent from the stored map.
   for (const field of STRUCTURED) {
-    if (field === "annotations") continue;
+    if (field === "annotations" || (entries && !entries.has(field))) continue;
     const left = has(before, field);
     const right = has(after, field);
     if (left === right) continue;
@@ -408,7 +411,7 @@ export function diffState(before: object, after: object, entries?: DiffEntries):
   const from = before as Bag;
   const to = after as Bag;
   const changes: RecordChange[] = [];
-  diffPresence(from, to, changes);
+  diffPresence(from, to, changes, entries);
   diffNodes(from, to, changes, entries);
   diffLinks(from, to, changes, entries);
   diffKeyed("linear-text", "linearNotesByScope", from, to, changes, true, entries);
