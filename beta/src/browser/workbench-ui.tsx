@@ -866,7 +866,6 @@ function setScatterRange(id: string, value: string): void {
 }
 
 function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement | null {
-  const [expanded, setExpanded] = useState(false);
   if (!visible) return null;
   const pressed = (id: string) => byId(id)?.getAttribute("aria-pressed") === "true";
   const circular = pressed("scatter-circular");
@@ -876,16 +875,15 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
         <button type="button" aria-pressed={!circular} onClick={() => clickLegacy("scatter-force")}>Force</button>
         <button type="button" aria-pressed={circular} onClick={() => clickLegacy("scatter-circular")}>Circular</button>
         <button type="button" aria-pressed={pressed("scatter-neighbours")} onClick={() => clickLegacy("scatter-neighbours")}>近傍の強調</button>
-        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>ツール <ChevronDown size={14} /></button>
       </div>
-      {expanded && <div className="wb-scatter-modes">
+      <div className="wb-scatter-modes">
         <button type="button" onClick={() => clickLegacy("scatter-normal")}>Normal</button>
         <button type="button" onClick={() => clickLegacy("scatter-add-node")}>Add Node</button>
         <button type="button" onClick={() => clickLegacy("scatter-add-edge")}>Add Edge</button>
         <button type="button" onClick={() => clickLegacy("scatter-colorize")}>Colorize</button>
         <button type="button" onClick={() => clickLegacy("scatter-delete")}>Delete</button>
-      </div>}
-      {expanded && <div className="wb-scatter-sim">
+      </div>
+      <div className="wb-scatter-sim">
         <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-animate")}>Animate</button>
         <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
         <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-reflow")}>
@@ -913,7 +911,7 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
             onChange={(event) => setScatterRange("scatter-edge-length", event.currentTarget.value)}
           />
         </label>
-      </div>}
+      </div>
     </div>
   );
 }

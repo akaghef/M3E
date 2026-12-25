@@ -439,10 +439,10 @@
   bottom: 76px;
   left: 76px;
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  max-width: min(440px, calc(100vw - 100px));
+  max-width: min(380px, calc(100vw - 100px));
   border-radius: 8px;
   padding: 7px;
 }

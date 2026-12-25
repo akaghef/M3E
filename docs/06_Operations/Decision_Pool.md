@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-25-001
+
+あかげふ（2026-12-25、Disperse のレビュー）「Restore the existing tools to always visible as before; keep the three new buttons (Force, Circular, 近傍の強調) in that panel.」
+
+Disperse の既存の操作と 2 本のスライダーは常時表示し、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なる場合は折り畳まず報告する。
+
 ## 2026-12-24-004
 
 - Date: 2026-12-24（001〜003 は main checkout の別の session の記録と重なるので 004 にした）
