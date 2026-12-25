@@ -585,7 +585,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 
 - key は `name` と `version` の組である。同じ名前の複数の版が並んで存在できる。
 - 【実装済み】同じ `name`・`version` で中身が違う定義は CONFLICT にする。`misc:` も例外にしない。
-- 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、いまは `m3e:nodeType:image@1` だけ）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
+- 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、`m3e:nodeType:image@1` と `m3e:nodeType:agent-icon@1`）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
 - 【決定】`fields[].default`: 拡張を付ける Command の中で、required の欄の値が無ければ、server が `default` の値で埋めてから検査する。埋めた値は、その Command の ops に入る。
 - 【決定】`fields[].ref`（型が `nodeRef` の欄）: 参照先の node が、`ref` に書いた拡張を `extensions` に持つことを求める。参照先が無いときは broken として扱い、保存は許す。
 - 拡張は、agent を含む誰でも定義できる。権限の検査は後で足す。

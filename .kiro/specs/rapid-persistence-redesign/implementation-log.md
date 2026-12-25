@@ -49,6 +49,10 @@
 
 ## 記録
 
+### 2026-12-25 agent-icon の欄が commit 時の検査対象に入っていなかった
+
+bug[fixed 2026-12-25]: agent-icon の実装担当が Database_Spec §10.2・§10.4・§10.11 を照合した。描画側にだけ定義があり、workspace に定義がない場合は不変条件 10 の検査を通らなかった。定義を `beta/src/shared/record_model/agent_icon.ts` に移し、`builtin_defs.ts` に登録した。残量には整数の検査に加えて 0〜100 の制約を適用した。§10.2 の組み込み一覧に反映し、`beta/tests/unit/agent_icon_store.test.ts` でテスト用 Neo4j への commit と拒否を確認した。
+
 ### 2026-12-22 空に近い database で作られた plan のまま、大きい確定が record 数の 2 乗の時間かかっていた
 
 - 種類: 性能
