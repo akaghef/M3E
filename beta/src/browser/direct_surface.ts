@@ -38,7 +38,7 @@ export interface DirectCollectHooks {
   styleAttributes(node: TreeNode): Record<string, string | undefined>;
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
-  dimmed(id: string): boolean;
+  dimmed(id: string, kind?: "node" | "link"): boolean;
   parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number; sourceSide?: string; targetSide?: string };
   linkEnds(source: LayoutNodePosition, target: LayoutNodePosition, link: GraphLink): {
     source: { x: number; y: number; side?: string };
@@ -217,7 +217,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     if ((!hooks.runtime(source.id) && !hooks.inScope(source.id)) || (!hooks.runtime(target.id) && !hooks.inScope(target.id))) continue;
     if (sourceId === targetId) continue;
     const linkShown = hooks.scriptEdge(sourceId, targetId, link.id);
-    const visibleLink = linkShown && !hooks.dimmed(sourceId) && !hooks.dimmed(targetId);
+    // A filtered link stays selectable, but contributes no visible relationship.
+    const visibleLink = linkShown && !hooks.dimmed(link.id, "link") && !hooks.dimmed(sourceId) && !hooks.dimmed(targetId);
     const surfaceKey = link.id;
     if (linkShown) hooks.onGraph?.(surfaceKey, link, sourceId, targetId);
     if (seenLinks.has(surfaceKey)) continue;

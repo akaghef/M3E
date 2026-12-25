@@ -8728,13 +8728,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     collapsedCount: directCollapsedCount,
     styleAttributes: directStyleAttributes,
     scriptNode: (id) => scriptPaint.node(id),
-    scriptEdge: (source, target, linkId) => {
+    scriptEdge: (source, target, linkId) => scriptPaint.edge(source, target, linkId),
+    dimmed: (id, kind = "node") => {
       const { result } = viewerFilter.getSnapshot();
-      return (!linkId || !result.active || result.links.has(linkId)) && scriptPaint.edge(source, target, linkId);
-    },
-    dimmed: (id) => {
-      const { result } = viewerFilter.getSnapshot();
-      return result.active && !result.nodes.has(id);
+      return result.active && !(kind === "link" ? result.links : result.nodes).has(id);
     },
     parentPath: (parent, child) => {
       const routed = layoutEdgePath(structuredMode, parent, child);
