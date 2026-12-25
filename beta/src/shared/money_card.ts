@@ -149,7 +149,7 @@ function groupValue(value: SigmaValue | undefined, freq: MoneyFreq): number | un
 }
 
 /** The card's content from its own attributes and its own Σ values. */
-export function moneyCardContent(attrs: Attrs, sigma: Record<string, SigmaValue> = {}): MoneyCardContent {
+export function moneyCardContent(attrs: Attrs, sigma: Record<`${string}:derived:${string}`, SigmaValue> = {}): MoneyCardContent {
   const moneyKind = moneyKindOf(attrs);
   const freq = freqOf(attrs);
   const lo = sigma[MONEY_SIGMA.min];

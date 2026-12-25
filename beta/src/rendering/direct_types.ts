@@ -1,6 +1,6 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
-import type { DirectSurface, NodeDerivedValue } from "./node_draw_registry";
+import type { DirectSurface, NodeDerivedValues } from "./node_draw_registry";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export interface DirectBox { x: number; y: number; w: number; h: number }
@@ -8,6 +8,8 @@ export interface DirectBox { x: number; y: number; w: number; h: number }
 export interface DirectNode {
   id: string;
   text: string;
+  /** Original text when the displayed label has decorations. */
+  rawText?: string;
   body: string;
   nodeType: string;
   extensions: string[];
@@ -34,13 +36,14 @@ export interface DirectNode {
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;
-  derived?: Record<string, NodeDerivedValue>;
+  derived?: NodeDerivedValues;
   theme: DirectTheme;
 }
 
 export interface DirectEdge {
   id: string;
   kind: "edge" | "graph-link";
+  relationType?: string;
   d: string;
   sourceNodeId: string;
   targetNodeId: string;

@@ -1,3 +1,4 @@
+import { prepareNodePresentation, type NodePresentation } from "./node_presentation";
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
 import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
@@ -163,6 +164,7 @@ export function paintDirectNodes(request: DirectSceneRequest, ids: ReadonlySet<s
 }
 
 export interface BuiltDirectScene {
+  presentation?: NodePresentation;
   snapshot: RenderSnapshot;
   collapseHits: CollapseHit[];
   rowHits: RowHit[];
@@ -187,6 +189,7 @@ function tableExtras(node: DirectNode): { commands: PaintCommand[]; hits: RowHit
 }
 
 export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene {
+  const presentation = prepareNodePresentation(request);
   const commands: PaintCommand[] = [];
   const collapseHits: CollapseHit[] = [];
   const rowHits: RowHit[] = [];
@@ -298,5 +301,5 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     bounds: { minX, minY, maxX, maxY },
     paintScene: { commands },
   };
-  return { snapshot, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
+  return { snapshot, presentation, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
 }
