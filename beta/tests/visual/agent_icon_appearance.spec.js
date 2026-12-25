@@ -16,7 +16,7 @@ function agents() {
       attributes: Object.fromEntries(Object.entries(fields).map(([k, v]) => [name + "/" + k, v])) });
   }
   icon("A", "Ada", { state: "running", activity: "ask", role: "設計", task: "仕様を確認",
-    model: "Sonnet", provider: "anthropic", contextRemaining: 19, lastActive: "2026-12-25T01:02:03.000Z" });
+    model: "claude-sonnet-4-5", provider: "anthropic", contextRemaining: 19, lastActive: "2026-12-25T01:02:03.000Z" });
   icon("C", "Carol", { state: "running", activity: "waiting" });
   icon("E", "Eli", { state: "finished" });
   links.EA.relationType = links.AC.relationType = "m3e:spawned";
@@ -59,7 +59,7 @@ test("legend and readable details follow the displayed nodes", async ({ page }) 
   await page.keyboard.press("Meta+0");
   const tip = page.getByRole("tooltip");
   const inspector = page.locator(".wb-selected-card");
-  const fields = ["Ada", "設計", "Sonnet", "anthropic", "稼働中", "承認待ち", "19%", "仕様を確認", "2026-12-25 01:02:03 UTC"];
+  const fields = ["Ada", "設計", "claude-sonnet-4-5", "anthropic", "稼働中", "承認待ち", "19%", "仕様を確認", "2026-12-25 01:02:03 UTC"];
   await hoverNode(page, "A");
   for (const field of fields) await expect(tip).toContainText(field);
   await clickNode(page, "A");
@@ -104,6 +104,7 @@ test("Tree details suppress raw identifiers from text and fields", async ({ page
   doc.state.surfaces = {};
   const node = doc.state.nodes.A;
   node.text = "acct_private";
+  node.attributes["m3e:nodeType:agent-icon/role"] = "codex-bj5nil788";
   node.attributes["m3e:nodeType:agent-icon/task"] = "確認 4388d692-677d-49a4-90a0-9343dad45174";
   await open(page, doc, options);
   await expect.poll(() => page.evaluate(() => window.m3eRenderDiagnostics())).toMatchObject({
@@ -115,6 +116,6 @@ test("Tree details suppress raw identifiers from text and fields", async ({ page
   await clickNode(page, "A");
   for (const card of [page.getByRole("tooltip"), page.locator(".wb-selected-card")]) {
     await expect(card).toContainText("承認待ち");
-    await expect(card).not.toContainText(/acct_|4388d692|scope:|lane-/);
+    await expect(card).not.toContainText(/acct_|4388d692|bj5nil788|scope:|lane-/);
   }
 });

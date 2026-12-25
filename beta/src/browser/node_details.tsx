@@ -2,9 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { NodeDetails, NodePresentation } from "../rendering/node_presentation";
 import { RAW_ID } from "./node_attribution_view";
 
+const embeddedId = /\b(?:acct|sess|scope|thread|run|node|map|cmd|n|s|c|v|a)_[a-z0-9_-]+\b|\b[0-9a-f]{20,}\b/i;
+// A generated session suffix is a single opaque token. Keep versioned model names readable.
+const sessionId = /\b(?:observed|session|thread|run|node|map)-[a-z0-9_-]{6,}\b|\b(?:codex|claude)-(?=[a-z0-9]*\d)[a-z0-9]{6,}(?![a-z0-9-])/i;
+
 export function NodeDetailsCard({ info, hidden }: { info: NodeDetails; hidden: string[] }) {
   const readable = (value: string) => !hidden.includes(value) && !RAW_ID.test(value)
-    && !/\b(?:acct|sess|scope|thread|run|node|map|cmd|n|s|c|v|a)_[a-z0-9_-]+\b|\b(?:codex|claude|observed|session|thread|run|node|map)-[a-z0-9_-]{6,}\b|\b[0-9a-f]{20,}\b/i.test(value);
+    && !embeddedId.test(value) && !sessionId.test(value);
   return <>
     <strong>{readable(info.title) && info.title || "Agent"}</strong>
     <dl className="wb-node-fields">
