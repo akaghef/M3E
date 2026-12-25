@@ -225,3 +225,22 @@ test("the Disperse panel keeps the editing and Force tools visible in both place
     }
   }
 });
+
+test("§3.5 R previews and enters the first drawn child before following visible edges", async ({ page }) => {
+  const storage = await open(page, fixture("force", true));
+  const scene = await read(page);
+  expect(scene.nodes.some(node => node.id === "root")).toBe(false);
+  expect(scene.primarySelectedNodeId).toBe("root");
+  await page.locator("#board").hover();
+  const before = await paint(page);
+  await page.keyboard.down("r");
+  await page.mouse.wheel(24, 0);
+  await expect.poll(async () => differences(before, await paint(page))).toEqual(["A"]);
+  await selected(page, "root");
+  await page.mouse.wheel(24, 0);
+  await selected(page, "A");
+  await page.mouse.wheel(48, 0);
+  await selected(page, "C");
+  await page.keyboard.up("r");
+  expect(storage.writes).toEqual([]);
+});

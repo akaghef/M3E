@@ -6,6 +6,11 @@ export const arrowVectors: Readonly<Record<string, Point>> = {
   ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
 };
 
+/** Without a painted origin, enter the drawing in sibling order (§3.5). */
+export function firstDrawnTarget(children: readonly string[], drawn: ReadonlyMap<string, unknown>): string | null {
+  return children.find(id => drawn.has(id)) ?? drawn.keys().next().value ?? null;
+}
+
 /** Uniform camera scale multiplies all scores equally. Use world centres
  * and keep the gesture threshold in screen pixels. */
 export function directionalTarget(origin: Candidate | undefined, candidates: Iterable<Candidate>,

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { advanceGesture, arrowVectors, directionalTarget } from "../../src/shared/selection_navigation";
+import { advanceGesture, arrowVectors, directionalTarget, firstDrawnTarget } from "../../src/shared/selection_navigation";
 
 const node = (id: string, x: number, y: number, w = 10) => ({ id, visual: { x: x - w / 2, y: y - 5, w, h: 10 } });
 const origin = node("start", 0, 0);
@@ -25,4 +25,12 @@ test("gesture sums vectors, cancels reversals and carries the remainder across m
   expect(next.steps).toBe(2);
   expect(next.carry.x).toBeCloseTo(2.4);
   expect(next.carry.y).toBeCloseTo(-3.2);
+});
+
+test("§3.5 an undrawn selection prefers drawn children in sibling order, then drawing order", () => {
+  const drawn = new Map([["other", 1], ["second", 2], ["first", 3]]);
+  expect(firstDrawnTarget(["hidden", "first", "second"], drawn)).toBe("first");
+  expect(firstDrawnTarget(["hidden"], drawn)).toBe("other");
+  expect(firstDrawnTarget([], drawn)).toBe("other");
+  expect(firstDrawnTarget(["hidden"], new Map())).toBeNull();
 });

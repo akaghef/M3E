@@ -109,7 +109,7 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 import type { PaintCommand } from "../rendering/webgl_scene_tiles";
-import { advanceGesture, arrowVectors, directionalTarget } from "../shared/selection_navigation";
+import { advanceGesture, arrowVectors, directionalTarget, firstDrawnTarget } from "../shared/selection_navigation";
 import { DirectSelection } from "../rendering/direct_selection";
 import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands } from "../rendering/direct_scene";
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, type NodePaintInput } from "../rendering/node_draw_registry";
@@ -8920,10 +8920,6 @@ function renderScene(incremental: boolean): void {
   nodeDrawInputs.clear();
   nodeAuxMarkup.clear();
   visibleOrder = layout.order.filter((id) => !orreryNetwork.isRuntimeNode(id));
-  // Disperse omits the scope root. Keyboard navigation needs a painted origin.
-  if (currentSurfaceIsScatterMode() && visibleOrder.length && viewState.selectedNodeId === currentScopeRootId()) {
-    setSingleSelection(visibleOrder[0]!, false);
-  }
   _linearPanelLayoutDirty = true;
   const displayRootId = laneView.displayRootId();
   const displayRootNode = state.nodes[displayRootId];
@@ -15775,9 +15771,11 @@ function routePanMoveRoutingScope(deltaX: number, deltaY: number): void {
 }
 
 function selectionTarget(direction: { x: number; y: number }, cone: number): string | null {
-  if (!directSelection) return null;
+  if (!directSelection || (!direction.x && !direction.y)) return null;
   const id = viewState.selectedNodeId;
-  return directionalTarget(directSelection.nodes.get(id), directSelection.candidates(id),
+  const origin = directSelection.nodes.get(id);
+  if (!origin) return firstDrawnTarget(map?.state.nodes[id]?.children ?? [], directSelection.nodes);
+  return directionalTarget(origin, directSelection.candidates(id),
     direction, cone, VIEWER_TUNING.navigation.weight);
 }
 

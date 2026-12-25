@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-25-002
+
+あかげふ（2026-12-25、Disperse の再レビュー）「When the selected node is not drawn, arrows and the first R-held step go to its first drawn child; with no drawn child, to the first drawn node.」
+
+[選択の移動 §3.5](../03_Spec/Selection_Navigation.md#35-選択中の-node-が描かれていないとき)に従う。描画時には選択を変えず、描かれた node に移ってから画面上の向きで選ぶ。
+
 ## 2026-12-25-001
 
 あかげふ（2026-12-25、Disperse のレビュー）「Restore the existing tools to always visible as before; keep the three new buttons (Force, Circular, 近傍の強調) in that panel.」
