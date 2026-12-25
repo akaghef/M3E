@@ -5,17 +5,23 @@
 
 ---
 
-## 2026-12-25-002
+## 2026-12-25-005
 
-あかげふ（2026-12-25、Disperse の再レビュー）「When the selected node is not drawn, arrows and the first R-held step go to its first drawn child; with no drawn child, to the first drawn node.」
+- Date: 2026-12-25（Codex が 002 として書いた記録を直した。001・002 は別の session の記録と重なる）
+- Topic: 選択中の node が描かれていないときの移動
+- Status: accepted
+- Decision: [選択の移動 §3.5](../03_Spec/Selection_Navigation.md#35-選択中の-node-が描かれていないとき)に従う。描画時には選択を変えず、矢印と `R` held の 1 歩目で、描かれている最初の子へ移る。
+- Why: 既存の実装とテスト（`edge_graphlink_selection.spec.js` の scatter）がこの動きを持っていた（rule a）。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
 
-[選択の移動 §3.5](../03_Spec/Selection_Navigation.md#35-選択中の-node-が描かれていないとき)に従う。描画時には選択を変えず、描かれた node に移ってから画面上の向きで選ぶ。
+## 2026-12-25-004
 
-## 2026-12-25-001
-
-あかげふ（2026-12-25、Disperse のレビュー）「Restore the existing tools to always visible as before; keep the three new buttons (Force, Circular, 近傍の強調) in that panel.」
-
-Disperse の既存の操作と 2 本のスライダーは常時表示し、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なる場合は折り畳まず報告する。
+- Date: 2026-12-25（Codex が 001 として書いた記録を直した）
+- Topic: Disperse の操作欄
+- Status: accepted
+- Decision: Disperse の既存の操作と 2 本のスライダーは常に見せ、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なるときは、折り畳まずに報告する。
+- Why: 依頼の範囲は新しい 3 つのボタンを足すことだけで、既存の道具を畳むのは範囲の外だった。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
 
 ## 2026-12-25-003
 
