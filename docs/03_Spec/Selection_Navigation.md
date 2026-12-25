@@ -53,7 +53,13 @@
 
 `R` を押している間は、1 歩に達する前でも、今たまっている移動の向きで選ばれる node を、移る先の候補として強調して見せる。強調は描画の共通の側が描き、node type は触れない（[Database_Spec](./Database_Spec.md) 10.6、[Render_Pipeline.md](./Render_Pipeline.md)）。`R` を離すと強調を消す。
 
-### 3.5 画面の追従
+### 3.5 選択中の node が描かれていないとき
+
+Disperse では root が描かれない。選択中の node が描かれていないときは、画面上の起点がないので、3.2 節の規則を使わない。矢印キーと `R` held の 1 歩目は、選択中の node の最初の子のうち描かれているものへ移る。描かれている子がなければ、描かれている最初の node へ移る。
+
+- 決め方: 今の実装とテスト（`beta/tests/visual/edge_graphlink_selection.spec.js` の scatter で、root から右で最初の子「計画」へ移る）がこの動きを持っている（rule a、2026-12-24 Claude）。
+
+### 3.6 画面の追従
 
 移った先の node が画面の外にあるときは、画面がその node を追いかける。
 
