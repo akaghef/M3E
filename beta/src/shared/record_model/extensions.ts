@@ -5,6 +5,7 @@
 // `fields[].ref` is checked for nodeRef values. A ref that is not an extension name is stored
 // and not checked: the spec does not say what a ref such as "node" means.
 
+import { AGENT_ICON_REF, isContextRemaining } from "./agent_icon";
 import { isBlobRef } from "../blob_ref";
 import { compareStrings, type ExtensionDefRecord, type ExtensionField, type ExtensionTarget, type JsonValue } from "./types";
 
@@ -253,6 +254,10 @@ export function extensionValueErrors(
       if (error !== undefined) {
         problems.push({ message: `extension ${entry} field ${field.name} ${error}` });
         continue;
+      }
+      // §10.11 constrains this integer further than the general int type.
+      if (entry === AGENT_ICON_REF && field.name === "contextRemaining" && !isContextRemaining(attributes![key])) {
+        problems.push({ message: `extension ${entry} field ${field.name} must be in 0..100.` });
       }
       if (nodes && field.ref !== undefined && refIsCheckable(field.ref) && (field.type === "nodeRef" || field.type === "list<nodeRef>")) {
         const ids = field.type === "nodeRef" ? [attributes![key] as string] : (attributes![key] as string[]);

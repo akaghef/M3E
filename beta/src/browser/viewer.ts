@@ -1,3 +1,5 @@
+import { NetworkProjection } from "./orrery_projection";
+import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
 import { AliasIndex } from "./viewer_delta_alias";
 const aliasIndex = new AliasIndex();
 import { cameraViewport } from "../rendering/svg_viewport";
@@ -33,6 +35,7 @@ import {
 import { EdgeGraphLinkSelectionAdapter } from "./edge_graphlink_selection_adapter";
 import { dispersePositionFrame, disperseGuideEndpoints } from "./disperse_frame";
 import type { ForceSnapshot } from "../shared/force_seam_interface";
+import { circularCentres, disperseGroupBoundaries, disperseOptions, type DisperseViewOptions } from "../shared/disperse_layout";
 import { DisperseForceController } from "./disperse_force_controller";
 import { initializeViewerTheme } from "./viewer_theme";
 import { laneLinkGeometry } from "../shared/lane_layout";
@@ -58,7 +61,7 @@ import {
   TreeSpanCache,
   type LayoutSpace,
   type LayoutMode,
-  type LayoutNodeMetric,
+  type LayoutNodeMetric, type LayoutNodePosition,
   type LayoutOptions,
   type LayoutResult,
   type StructuredLayoutMode,
@@ -109,10 +112,15 @@ import {
   worldToScreen,
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
-import { buildDirectScene, paintDirectNodes } from "../rendering/direct_scene";
+
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownDrawing, ownLabelBox, ownNodeMeasure, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { paintSvg } from "../rendering/paint_svg";
 import { SvgPictures } from "../rendering/svg_pictures";
+import type { PaintCommand } from "../rendering/webgl_scene_tiles";
+import { advanceGesture, arrowVectors, directionalTarget, firstDrawnTarget } from "../shared/selection_navigation";
+import { DirectSelection } from "../rendering/direct_selection";
+import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands } from "../rendering/direct_scene";
+
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
@@ -527,7 +535,8 @@ const REQUESTED_SURFACE = (queryParams.get("surface") || "").trim().toLowerCase(
 const LOCAL_FS_VIEW_ROOT = firstQueryParam(queryParams, ["localFsRoot", "localFsPath"]) || "";
 const LOCAL_FS_VIEW_MODE = Boolean(LOCAL_FS_VIEW_ROOT.trim());
 const LINK_ACCESS_MODE = (firstQueryParam(queryParams, ["access", "mode", "linkMode"]) || "edit").toLowerCase();
-const READ_ONLY_LINK = LOCAL_FS_VIEW_MODE || ["view", "readonly", "read-only", "viewer"].includes(LINK_ACCESS_MODE);
+const liveNetwork = REQUESTED_SURFACE === "agent-network" ? new NetworkProjection() : null;
+const READ_ONLY_LINK = !!liveNetwork || LOCAL_FS_VIEW_MODE || ["view", "readonly", "read-only", "viewer"].includes(LINK_ACCESS_MODE);
 const DEFAULT_WORKSPACE_ID = "ws_REMH1Z5TFA7S93R3HA0XK58JNR";
 const DEFAULT_WORKSPACE_LABEL = "Akaghef-personal";
 const DEFAULT_MAP_ID = "map_BG9BZP6NRDTEH1JYNDFGS6S3T5";
@@ -542,7 +551,7 @@ const WORKSPACE_ID = normalizeDocId(firstQueryParam(queryParams, ["ws", "workspa
 const WORKSPACE_LABEL = DEFAULT_WORKSPACE_LABEL;
 const REQUESTED_MAP_ID = firstQueryParam(queryParams, ["map", "localMapId"]);
 const HAS_EXPLICIT_MAP_ID = REQUESTED_MAP_ID !== null;
-const LOCAL_MAP_ID = normalizeDocId(REQUESTED_MAP_ID, DEFAULT_MAP_ID);
+const LOCAL_MAP_ID = liveNetwork ? "agent-network" : normalizeDocId(REQUESTED_MAP_ID, DEFAULT_MAP_ID);
 const CLOUD_MAP_ID = normalizeDocId(firstQueryParam(queryParams, ["cloud", "cloudMapId"]), LOCAL_MAP_ID);
 const MAP_LABEL = LOCAL_FS_VIEW_MODE ? `Local: ${basenameFromPath(LOCAL_FS_VIEW_ROOT)}` : (MAP_META[LOCAL_MAP_ID]?.label ?? LOCAL_MAP_ID);
 const MAP_SLUG = LOCAL_FS_VIEW_MODE ? "local-fs" : (MAP_META[LOCAL_MAP_ID]?.slug ?? LOCAL_MAP_ID);
@@ -592,7 +601,7 @@ function isReadOnlyAllowedKey(event: KeyboardEvent): boolean {
   if (event.key.startsWith("Arrow")) return true;
   if (["[", "]", "-", "=", "+", "0", "?", " "].includes(event.key)) return true;
   if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    return ["i", "j", "k"].includes(event.key.toLowerCase());
+    return (currentSurfaceIsScatterMode() && event.key.toLowerCase() === "r") || ["i", "j", "k"].includes(event.key.toLowerCase());
   }
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     return ["h", "v", "d"].includes(event.key.toLowerCase());
@@ -797,12 +806,14 @@ displayScripts.subscribe(() => {
   applyViewFilter();
   if (webglSurfaceSupported()) scheduleWebGLProjectionActivation();
 });
-let paintedFilterSelection = viewerFilter.getSnapshot().selection;
+let paintedFilter = viewerFilter.getSnapshot();
 viewerFilter.subscribe(() => {
-  const { selection } = viewerFilter.getSnapshot();
-  if (selection === paintedFilterSelection) return;
-  paintedFilterSelection = selection;
-  if (!lastLayout || !map) return;
+  const previous = paintedFilter;
+  paintedFilter = viewerFilter.getSnapshot();
+  if (paintedFilter.selection === previous.selection || !lastLayout || !map) return;
+  // enterMap publishes synchronously inside the first render. Re-entering
+  // collection there registers every relation twice in the selection index.
+  if (paintedFilter.mapId !== previous.mapId) return;
   // The SVG path mutates opacity before the click returns and does not bump
   // the render revision. A deferred render would leave the paint scene bright
   // and would change that revision, so Tree and Disperse repaint in place.
@@ -843,6 +854,8 @@ let webglHoverFrame: number | null = null;
 let webglLastSnapshot: RenderSnapshot | null = null;
 let directSnapshot: RenderSnapshot | null = null;
 let directRequest: DirectSceneRequest | null = null;
+let directSelection: DirectSelection | null = null;
+let navigationTarget: string | null = null;
 let directCollapseHits: CollapseHit[] = [];
 let directRowHits: RowHit[] = [];
 let paintedAgentBand = "";
@@ -1406,6 +1419,54 @@ function setPublicLayoutOptions(options: Partial<PublicLayoutOptions>): void {
   setStatus("Layout options updated.");
 }
 
+function disperseSurface(): MapSurface | undefined {
+  const primary = currentMapSurface();
+  return primary?.kind === "scatter" ? primary : map?.state.surfaces?.[inferredSurfaceId(currentScopeRootId(), "scatter")];
+}
+
+let networkLayout: DisperseViewOptions = { placement: "circular", neighbourEmphasis: true };
+function currentDisperseOptions(): DisperseViewOptions {
+  if (liveNetwork) return networkLayout;
+  return disperseOptions(disperseSurface()?.surfaceView?.disperse);
+}
+
+function circularPlacement(): boolean {
+  return currentSurfaceIsScatterMode() && currentDisperseOptions().placement === "circular";
+}
+
+function setDisperseOptions(patch: Partial<DisperseViewOptions>): void {
+  if (liveNetwork) {
+    if (patch.placement) stopScatterAnimation(false);
+    networkLayout = { ...networkLayout, ...patch };
+    render();
+    if (patch.placement) fitDocument({ animate: false });
+    return;
+  }
+  if (!map || !currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  const before = currentDisperseOptions();
+  const disperse = { ...before, ...patch };
+  const placing = before.placement !== disperse.placement;
+  if (!placing && before.neighbourEmphasis === disperse.neighbourEmphasis) return;
+  if (placing) stopScatterAnimation(false);
+  // A URL override may have no saved Disperse surface. Leave the primary
+  // surface alone and touch only the option-owning surface.
+  const root = currentScopeRootId();
+  const id = inferredSurfaceId(root, "scatter");
+  const surfaces = map.state.surfaces ??= {};
+  const surface = disperseSurface() ?? (surfaces[id] = {
+    id, scopeId: inferredScopeId(root), kind: "scatter", layout: surfaceLayoutForKind("scatter"), nodeViews: {},
+  });
+  trackSurface(surface);
+  surface.surfaceView = { direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace, disperse };
+  markSaveChanges({ surfaces: [surface.id] });
+  preparedSaveState = map.state;
+  preparedSaveView = saveViewKey();
+  scheduleAutosave(true);
+  render();
+  if (placing) fitDocument({ animate: false });
+  focusBoard(board);
+}
+
 function syncScatterToolbarUi(): void {
   if (scatterToolbarEl) {
     scatterToolbarEl.hidden = viewState.surfaceViewMode !== "scatter";
@@ -1421,8 +1482,19 @@ function syncScatterToolbarUi(): void {
     btn?.classList.toggle("is-active", scatterToolMode === mode);
     btn?.setAttribute("aria-pressed", scatterToolMode === mode ? "true" : "false");
   });
-  scatterAnimateBtn?.classList.toggle("is-active", scatterAnimationEnabled);
-  scatterAnimateBtn?.setAttribute("aria-pressed", scatterAnimationEnabled ? "true" : "false");
+  const { placement, neighbourEmphasis } = currentDisperseOptions();
+  for (const [id, pressed] of [["scatter-force", placement === "force"], ["scatter-circular", placement === "circular"], ["scatter-neighbours", neighbourEmphasis]] as const) {
+    const button = document.getElementById(id) as HTMLButtonElement | null;
+    if (!button) continue;
+    button.disabled = isReadOnlyLink() && !liveNetwork;
+    button.classList.toggle("is-active", pressed);
+    button.setAttribute("aria-pressed", String(pressed));
+  }
+  for (const control of [scatterAnimateBtn, scatterReflowBtn, scatterRepulsionInput, scatterEdgeLengthInput]) {
+    if (control) control.disabled = placement === "circular";
+  }
+  scatterAnimateBtn?.classList.toggle("is-active", scatterAnimationEnabled && placement === "force");
+  scatterAnimateBtn?.setAttribute("aria-pressed", scatterAnimationEnabled && placement === "force" ? "true" : "false");
   if (scatterRepulsionInput && document.activeElement !== scatterRepulsionInput) {
     scatterRepulsionInput.value = String(Math.round(scatterRepulsion));
   }
@@ -1442,6 +1514,7 @@ function setScatterToolMode(mode: ScatterToolMode): void {
 }
 
 function toggleScatterAnimation(): void {
+  if (circularPlacement()) return;
   setScatterAnimationEnabled(!scatterAnimationEnabled);
 }
 
@@ -1839,6 +1912,9 @@ function syncPaintHover(event: PointerEvent): void {
   const nodeId = paintNodeId(event);
   if (nodeId === directHoverNodeId) return;
   directHoverNodeId = nodeId;
+  board.dispatchEvent(new CustomEvent("m3e:node-hover", {
+    detail: nodeId ? { nodeId, x: event.clientX, y: event.clientY } : null,
+  }));
   cancelMarkdownHoverOpen();
   if (!nodeId) {
     if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
@@ -2832,7 +2908,7 @@ function syncMapModelStateFromRuntime(touches?: SaveTouches): void {
   surface.scopeId = modelScopeId;
   surface.kind = surfaceKind;
   surface.layout = surfaceLayoutForKind(surfaceKind);
-  surface.surfaceView = { direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace };
+  surface.surfaceView = { ...surface.surfaceView, direction: viewState.surfaceLayoutDirection, space: viewState.surfaceSpace };
   if (!surface.nodeViews) {
     surface.nodeViews = {};
   }
@@ -6022,6 +6098,12 @@ function activeSafeViewport(): { left: number; right: number; top: number; botto
     if (side === "right") safe.right = Math.min(safe.right, r.left - boardRect.left - 20);
     if (side === "top") safe.top = Math.max(safe.top, r.bottom - boardRect.top + 20);
   }
+  if (currentSurfaceIsScatterMode()) {
+    const tools = document.querySelector(".wb-scatter-panel")?.getBoundingClientRect();
+    const filters = document.querySelector(".viewer-filter-bar")?.getBoundingClientRect();
+    if (tools) safe.bottom = Math.min(safe.bottom, tools.top - boardRect.top - 12);
+    if (filters) safe.top = Math.max(safe.top, filters.bottom - boardRect.top + 12);
+  }
   safe.right = Math.max(safe.left + 80, safe.right);
   safe.bottom = Math.max(safe.top + 80, safe.bottom);
   return safe;
@@ -7835,13 +7917,14 @@ function commitDispersePositions(): void {
 
 function runScatterReflow(_iterations = 160, opts: { withUndo?: boolean; withTouch?: boolean } = {}): void {
   if (!map || !currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  if (circularPlacement()) { render(); return; }
   if (opts.withUndo !== false) disperseForceUndoPending = true;
   scatterAnimationEnabled = true; disperseFitAfterSettle = true;
   render(); disperseForce.reheat(); startScatterAnimation(); syncScatterToolbarUi();
 }
 
 function startScatterAnimation(): void {
-  if (scatterAnimationFrame !== null || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || document.hidden || isReadOnlyLink()) return;
+  if (scatterAnimationFrame !== null || circularPlacement() || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || document.hidden || isReadOnlyLink()) return;
   if (disperseForce.snapshot()?.status !== "running") return;
   scatterAnimationFrame = requestAnimationFrame(tickScatterAnimation);
 }
@@ -7887,7 +7970,7 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
 
 function tickScatterAnimation(): void {
   scatterAnimationFrame = null;
-  if (!scatterAnimationEnabled || !currentSurfaceIsScatterMode() || !map || document.hidden || isReadOnlyLink()) return;
+  if (circularPlacement() || !scatterAnimationEnabled || !currentSurfaceIsScatterMode() || !map || document.hidden || isReadOnlyLink()) return;
   const frameStarted = performance.now();
   const next = disperseForce.step();
   if (!next) return;
@@ -8134,7 +8217,7 @@ function buildLayout(state: AppState): LayoutResult {
   };
 
   if (mode === "scatter" && displayRootNode) {
-    const surface = currentMapSurface();
+    const surface = disperseSurface() ?? currentMapSurface();
     const all: string[] = [], collected = new Set<string>(), depthOf: Record<string, number> = {};
     const visit = (id: string, depth: number): void => {
       const node = state.nodes[id]; if (!node || collected.has(id)) return;
@@ -8144,7 +8227,6 @@ function buildLayout(state: AppState): LayoutResult {
     };
     visit(displayRootId, 0);
     const ids = all.filter(id => id !== displayRootId), idSet = new Set(ids);
-    const seeds = scatterSeedPositions(state, displayRootId, all, depthOf);
     const metrics = new Map(ids.map(id => {
       const radius = scatterRadiusFor(id, depthOf[id], ids.length), fontSize = scatterFontSizeFor(radius);
       const agent = readAgentNode(state.nodes[id]);
@@ -8156,6 +8238,44 @@ function buildLayout(state: AppState): LayoutResult {
       const w = cardSize ? cardSize.w : radius * 2 + 7 + textWidth(label.replace(/\n/g, " "), fontSize) + 8;
       return [id, { radius, fontSize, w, h: cardSize ? cardSize.h : Math.max(radius * 2, fontSize * 1.4), cardSize, localConnection }];
     }));
+    const position = (id: string, x: number, y: number, collapsed: boolean): LayoutNodePosition => {
+      const m = metrics.get(id)!;
+      const h = m.cardSize ? m.h : m.radius * 2;
+      return { x, y, w: m.cardSize ? m.w : m.radius * 2, h,
+        depth: depthOf[id], fontSize: m.fontSize, scatterCollapsedGroup: collapsed,
+        ...(m.localConnection ? { connection: {
+          cx: x + m.localConnection.cx, cy: y - h / 2 + m.localConnection.cy, r: m.localConnection.r,
+        } } : {}),
+      };
+    };
+    if (circularPlacement()) {
+      const order = ids.filter(id => visibleNodeIds.has(id));
+      const pos: LayoutResult["pos"] = {};
+      for (const id of order) pos[id] = position(id, 0, 0, viewState.collapsedIds.has(id));
+      const relations = graphLinks.flatMap(link => {
+        const sourceNodeId = scatterRenderNodeIdFor(state, link.sourceNodeId, pos);
+        const targetNodeId = scatterRenderNodeIdFor(state, link.targetNodeId, pos);
+        return sourceNodeId && targetNodeId && !isParentChildPair(state.nodes[sourceNodeId], state.nodes[targetNodeId])
+          ? [{ sourceNodeId, targetNodeId }] : [];
+      });
+      const centres = circularCentres(order.map(id => ({ id, ...metrics.get(id)! })), relations, options.space);
+      let totalWidth = 800, totalHeight = 600;
+      for (const [id, { x, y }] of centres) {
+        const left = x - pos[id].w / 2;
+        pos[id] = position(id, left, y, viewState.collapsedIds.has(id));
+        totalWidth = Math.max(totalWidth, left + metrics.get(id)!.w + 80);
+        totalHeight = Math.max(totalHeight, y + pos[id].h / 2 + 80);
+      }
+      // Tree containment is independent of the relation components used for angular order.
+      const members = new Map<string, string[]>();
+      for (const id of order.slice().reverse()) {
+        const children = childrenOf(id).filter(child => pos[child]);
+        if (children.length) members.set(id, [id, ...children.flatMap(child => members.get(child) ?? [child])]);
+      }
+      const groups = disperseGroupBoundaries(pos, members, options.space);
+      return { pos, order, groups, totalWidth, totalHeight };
+    }
+    const seeds = scatterSeedPositions(state, displayRootId, all, depthOf);
     const nodes = ids.map(id => {
       const m = metrics.get(id)!, saved = surface?.nodeViews?.[id], seed = seeds[id];
       const x = Number.isFinite(saved?.x) ? Number(saved!.x) : seed.x - m.radius;
@@ -8177,16 +8297,7 @@ function buildLayout(state: AppState): LayoutResult {
     if (changed) { disperseForceUndoPending = false; }
     const pos: LayoutResult["pos"] = {};
     for (const n of snapshot.nodes) {
-      const m = metrics.get(n.id)!;
-      const visualLeft = n.x - n.w / 2;
-      const visualH = m.cardSize ? m.h : m.radius * 2;
-      const visualTop = n.y - visualH / 2;
-      pos[n.id] = { x: visualLeft, y: n.y, w: m.cardSize ? m.w : m.radius * 2, h: visualH,
-        depth: depthOf[n.id], fontSize: m.fontSize, scatterCollapsedGroup: n.collapsed,
-        ...(m.localConnection ? { connection: {
-          cx: visualLeft + m.localConnection.cx, cy: visualTop + m.localConnection.cy, r: m.localConnection.r,
-        } } : {}),
-      };
+      pos[n.id] = position(n.id, n.x - n.w / 2, n.y, n.collapsed);
     }
     visibleNodeIds.clear(); snapshot.nodes.forEach(n => visibleNodeIds.add(n.id));
     const result: LayoutResult = { pos, order: snapshot.nodes.map(n => n.id), groups: snapshot.groups.map(g => ({ ...g, memberIds: g.members })),
@@ -8503,7 +8614,11 @@ function agentLodBand(zoom: number): string {
 
 function repaintDirectIds(ids: Set<string>): void {
   if (!directRequest || !directSnapshot || ids.size === 0) return;
-  const paint = paintDirectNodes(directRequest, ids);
+  updateDirectPaint(paintDirectNodes(directRequest, ids), ids);
+}
+
+function updateDirectPaint(paint: NonNullable<RenderSnapshot["paintScene"]>, ids: Set<string>): void {
+  if (!directSnapshot) return;
   if (isWebGLRendererActive() && webglProjection && webglLastSnapshot) {
     const scene = webglProjection.updateNodePaint(paint, ids);
     if (scene) {
@@ -8616,6 +8731,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     canvas.dataset.svgSceneBuilt = "1";
     directSnapshot = null;
     directRequest = null;
+    Object.assign(board, { nodePresentation: undefined });
+    directSelection = null;
     directCollapseHits = [];
     directRowHits = [];
     if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
@@ -8661,9 +8778,9 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     styleAttributes: directStyleAttributes,
     scriptNode: (id) => scriptPaint.node(id),
     scriptEdge: (source, target, linkId) => scriptPaint.edge(source, target, linkId),
-    dimmed: (id) => {
+    dimmed: (id, kind = "node") => {
       const { result } = viewerFilter.getSnapshot();
-      return result.active && !result.nodes.has(id);
+      return result.active && !(kind === "link" ? result.links : result.nodes).has(id);
     },
     parentPath: (parent, child) => {
       const routed = layoutEdgePath(structuredMode, parent, child);
@@ -8708,8 +8825,22 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     if (edge) edge.selected = true;
   }
   if (scatter) request.guide = lineSelection.guideLine();
+  directSelection = scatter ? new DirectSelection(request, currentDisperseOptions().neighbourEmphasis) : null;
+  directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
+  const presentation = built.presentation;
+  if (liveNetwork && presentation) {
+    const describe = presentation.detailsFor.bind(presentation);
+    presentation.detailsFor = id => {
+      const info = describe(id);
+      if (!info) return undefined;
+      const lines = liveNetwork.entries(id);
+      return { ...info, fields: [...info.fields, ...lines.map((line, i): [string,string] =>
+        [i === 0 ? "最新" : "履歴 " + i, line])] };
+    };
+  }
+  Object.assign(board, { nodePresentation: presentation });
   directSnapshot = built.snapshot;
   directSceneGeneration += 1;
   directRequest = request;
@@ -10471,6 +10602,32 @@ const dragOverlayFrame = new FrameInvalidation(() => {
   syncSelectionMetadata();
 });
 
+/** Selection and preview replace only changed owners in the retained tiles.
+ * A Force frame can have moved the endpoints since the last scene collection. */
+function refreshDisperseSelection(request: DirectSceneRequest, selection: DirectSelection, changed: Set<string>): void {
+  const edges = selection.update(viewState.selectedNodeId, navigationTarget, changed);
+  if (!changed.size && !edges.size) return;
+  const commands: PaintCommand[] = [];
+  for (const id of changed) {
+    const node = selection.nodes.get(id);
+    if (!node) continue;
+    node.selected = viewState.selectedNodeIds.has(id);
+    node.primary = viewState.selectedNodeId === id;
+    commands.push(...nodePaintCommands(node));
+  }
+  for (const edge of edges) {
+    const source = lastLayout?.pos[edge.sourceNodeId], target = lastLayout?.pos[edge.targetNodeId];
+    if (!source || !target) continue;
+    const line = scatterLineEndpoints(source, target);
+    edge.d = `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`;
+    edge.labelX = line.mx;
+    edge.labelY = line.my - 10;
+    changed.add(edgePaintOwner(edge));
+    commands.push(...edgeCommands(edge, request.surface, request.theme));
+  }
+  updateDirectPaint({ commands }, changed);
+}
+
 function scheduleSelectionRefresh(): void {
   if (!lastLayout || webglPaintedLink !== selectedGraphLinkId) {
     scheduleRender();
@@ -10488,7 +10645,9 @@ function scheduleSelectionRefresh(): void {
       changed.add(webglPaintedPrimary); changed.add(viewState.selectedNodeId);
     }
     changed.delete("");
-    if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
+    if (directSelection && directRequest) {
+      refreshDisperseSelection(directRequest, directSelection, changed);
+    } else if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
       for (const id of changed) {
         const node = directRequest.nodes.find((item) => item.id === id);
         if (!node) continue;
@@ -10502,8 +10661,7 @@ function scheduleSelectionRefresh(): void {
       showCanvasPaint();
     } else if (changed.size && !webgl) {
       changed.forEach(refreshSvgNodeInteraction);
-    }
-    if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
+    } else if (changed.size && webgl && canvas.dataset.directPaint === "1" && directRequest) {
       for (const id of changed) {
         const node = directRequest.nodes.find((item) => item.id === id);
         if (!node) continue;
@@ -10544,6 +10702,7 @@ function setSingleSelection(nodeId: string, renderNow = true): void {
   viewState.selectedLinkId = "";
   selectedGraphLinkId = null;
   lineSelection.node(nodeId);
+  if (liveNetwork) setStatus(liveNetwork.describe(nodeId), false, Infinity);
   viewState.selectedNodeId = nodeId;
   viewState.selectedNodeIds = new Set([nodeId]);
   viewState.selectionAnchorId = null;
@@ -10615,6 +10774,7 @@ function selectNode(nodeId: string): void {
 
 function selectGraphLink(linkId: string, renderNow = true): void {
   lineSelection.click(linkId);
+  if (liveNetwork) setStatus(liveNetwork.describe(linkId), false, Infinity);
 }
 
 function selectByPointerModifiers(nodeId: string, options: { toggle: boolean; range: boolean }): void {
@@ -14725,7 +14885,86 @@ async function loadDefaultSample(): Promise<void> {
   loadPayload(payload);
 }
 
+const networkReturn = "m3e:network-return";
+function toggleNetwork(): void {
+  if (liveNetwork) {
+    if (history.state?.returnToViewer) history.back();
+    else {
+      const url = new URL(location.href);
+      url.searchParams.delete("surface");
+      location.replace(url);
+    }
+    return;
+  }
+  if (!map) return;
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set("surface", "agent-network");
+  sessionStorage.setItem(networkReturn, JSON.stringify({ url: location.href,
+    selected: viewState.selectedNodeId, zoom: viewState.zoom, cameraX: viewState.cameraX, cameraY: viewState.cameraY }));
+  location.assign(url);
+}
+window.addEventListener("m3e:toggle-agent-network", toggleNetwork);
+if (liveNetwork) window.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !document.querySelector("dialog[open], :popover-open")) {
+    event.stopImmediatePropagation();
+    toggleNetwork();
+  }
+}, true);
+
+function startNetworkProjection(network: NetworkProjection): void {
+  const saved = sessionStorage.getItem(networkReturn);
+  if (saved && JSON.parse(saved).url === document.referrer) history.replaceState({ returnToViewer: true }, "");
+  const doc = createEmptyDoc();
+  doc.state.nodes[doc.state.rootId]!.text = "Agent Network";
+  loadPayload(doc);
+  document.title = "M3E · Agent Network";
+  viewState.surfaceViewMode = "scatter";
+  viewState.surfaceSpace = inferSurfaceSpaceForScope(doc.state.rootId, "scatter");
+  syncThinkingModeUi();
+  render();
+  board.dataset.ready = "true";
+  setStatus("接続中", false, Infinity);
+  const controller = new AbortController();
+  let frame = 0;
+  const animate = () => {
+    frame = 0;
+    const request = directRequest;
+    if (!request || !network.pulses.size) return;
+    const changed = new Set<string>();
+    const commands: PaintCommand[] = [];
+    const now = performance.now();
+    for (const edge of request.edges) {
+      const start = network.pulses.get(edge.id);
+      if (start == null) continue;
+      const t = (now - start) / 1500;
+      edge.progress = t >= 1 ? undefined : t;
+      changed.add(edgePaintOwner(edge));
+      commands.push(...edgeCommands(edge, request.surface, request.theme));
+    }
+    for (const [id, start] of network.pulses) if (now - start >= 1500) network.pulses.delete(id);
+    if (changed.size) updateDirectPaint({ commands }, changed);
+    if (network.pulses.size) frame = requestAnimationFrame(animate);
+  };
+  const receive = (snapshot: OrrerySnapshot | null, connected: boolean) => {
+    if (!map) return;
+    const state = map.state;
+    const root = state.nodes[state.rootId]!;
+    const previous = root.children.join("\n");
+    const status = network.update(state, snapshot, connected, createNodeRecord);
+    if (!state.nodes[viewState.selectedNodeId]) {
+      viewState.selectedNodeId = state.rootId;
+      viewState.selectedNodeIds = new Set([state.rootId]);
+    }
+    render();
+    if (previous !== root.children.join("\n")) fitDocument({ animate: false });
+    setStatus(status, !connected, Infinity);
+    if (network.pulses.size && !frame) frame = requestAnimationFrame(animate);
+  };
+  window.dispatchEvent(new CustomEvent("m3e:observe-network", { detail: { render: receive, signal: controller.signal } }));
+}
+
 async function initializeDocument(): Promise<void> {
+  if (liveNetwork) return startNetworkProjection(liveNetwork);
   await fetchLinearTransformStatus();
 
   if (LOCAL_FS_VIEW_MODE) {
@@ -15716,8 +15955,50 @@ function routePanMoveRoutingScope(deltaX: number, deltaY: number): void {
   }
 }
 
+function selectionTarget(direction: { x: number; y: number }, cone: number): string | null {
+  if (!directSelection || (!direction.x && !direction.y)) return null;
+  const id = viewState.selectedNodeId;
+  const origin = directSelection.nodes.get(id);
+  if (!origin) return firstDrawnTarget(map?.state.nodes[id]?.children ?? [], directSelection.nodes);
+  return directionalTarget(origin, directSelection.candidates(id),
+    direction, cone, VIEWER_TUNING.navigation.weight);
+}
+
+function moveSelection(direction: { x: number; y: number }, cone: number): boolean {
+  const target = selectionTarget(direction, cone);
+  if (!target) return false;
+  selectNode(target);
+  nudgeNodeIntoView(target, { animate: false });
+  return true;
+}
+
+function previewSelection(id: string | null): void {
+  if (navigationTarget === id) return;
+  navigationTarget = id;
+  scheduleSelectionRefresh();
+}
+
+function moveByGesture(x: number, y: number): void {
+  const { step, gestureCone } = VIEWER_TUNING.navigation;
+  const movement = advanceGesture({ x: routingWheelCarryX, y: routingWheelCarryY }, { x, y }, step);
+  routingWheelCarryX = movement.carry.x;
+  routingWheelCarryY = movement.carry.y;
+  for (let i = 0; i < movement.steps; i++) {
+    if (!moveSelection(movement.direction, gestureCone)) break;
+  }
+  previewSelection(selectionTarget(movement.carry, gestureCone));
+}
+
+document.addEventListener("pointermove", (event: PointerEvent) => {
+  if (!routingPanKeyDown || !directSelection || event.pointerType !== "mouse" || event.buttons ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || viewerKeyboardMode() === "edit") return;
+  moveByGesture(event.movementX, event.movementY);
+});
+
 function routePanMoveActiveNode(deltaX: number, deltaY: number): void {
-  const threshold = 48;
+  // The existing Tree gesture maps positive wheel deltas to left and up.
+  if (directSelection) return moveByGesture(-deltaX, -deltaY);
+  const threshold = VIEWER_TUNING.navigation.step;
   routingWheelCarryX += deltaX;
   routingWheelCarryY += deltaY;
 
@@ -16488,6 +16769,10 @@ window.addEventListener("m3e:set-layout-options", (event: Event) => {
   });
 });
 
+document.getElementById("scatter-force")?.addEventListener("click", () => setDisperseOptions({ placement: "force" }));
+document.getElementById("scatter-circular")?.addEventListener("click", () => setDisperseOptions({ placement: "circular" }));
+document.getElementById("scatter-neighbours")?.addEventListener("click", () =>
+  setDisperseOptions({ neighbourEmphasis: !currentDisperseOptions().neighbourEmphasis }));
 scatterNormalBtn?.addEventListener("click", () => setScatterToolMode("normal"));
 scatterAddNodeBtn?.addEventListener("click", () => setScatterToolMode("add-node"));
 scatterAddEdgeBtn?.addEventListener("click", () => setScatterToolMode("add-edge"));
@@ -16921,7 +17206,7 @@ document.addEventListener("click", () => {
   closeToolbarMenus();
 });
 
-function performScatterNodeAction(nodeId: string): boolean {
+function performScatterNodeAction(nodeId: string, event: PointerEvent): boolean {
   if (!map || isReadOnlyLink()) return false;
     if (scatterToolMode === "normal" && viewState.collapsedIds.has(nodeId)) {
       const node = map.state.nodes[nodeId];
@@ -16962,6 +17247,11 @@ function performScatterNodeAction(nodeId: string): boolean {
       focusBoard(board);
       return true;
     }
+  if (circularPlacement()) {
+    selectByPointerModifiers(nodeId, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+    focusBoard(board);
+    return true;
+  }
   return false;
 }
 
@@ -16997,12 +17287,12 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
   event.preventDefault();
   event.stopPropagation();
   if (hit.kind === "node") {
-    if (currentSurfaceIsScatterMode() && performScatterNodeAction(hit.nodeId)) return;
+    if (currentSurfaceIsScatterMode() && performScatterNodeAction(hit.nodeId, event)) return;
     if (!currentSurfaceIsScatterMode() && !isReadOnlyLink()) {
       beginStructureNodeDrag(hit.nodeId, event, webglCanvas);
       return;
     }
-    const canStartScatterDrag = currentSurfaceIsScatterMode() && scatterToolMode === "normal" && !isReadOnlyLink();
+    const canStartScatterDrag = currentSurfaceIsScatterMode() && !circularPlacement() && scatterToolMode === "normal" && !isReadOnlyLink();
     if (canStartScatterDrag && webglLastSnapshot) {
       const wasSelected = viewState.selectedNodeIds.has(hit.nodeId);
       const sourceRootIds = wasSelected
@@ -17265,7 +17555,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   if (currentSurfaceIsScatterMode()) {
-    if (performScatterNodeAction(nodeId)) { event.preventDefault(); return; }
+    if (performScatterNodeAction(nodeId, event)) { event.preventDefault(); return; }
     const rootIds = viewState.selectedNodeIds.has(nodeId)
       ? getMovableSelectionRoots(viewState.selectedNodeIds)
       : getMovableSelectionRoots(new Set([nodeId]));
@@ -17656,7 +17946,7 @@ function handleDirectBoardPointer(event: PointerEvent): boolean {
   }
   if (!map || !nodeId) return false;
   if (currentSurfaceIsScatterMode()) {
-    if (performScatterNodeAction(nodeId)) {
+    if (performScatterNodeAction(nodeId, event)) {
       event.preventDefault();
       event.stopPropagation();
       return true;
@@ -17734,6 +18024,11 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
   };
   board.classList.add("panning");
   board.setPointerCapture(event.pointerId);
+});
+
+board.addEventListener("pointerleave", () => {
+  directHoverNodeId = null;
+  board.dispatchEvent(new CustomEvent("m3e:node-hover"));
 });
 
 board.addEventListener("pointermove", (event: PointerEvent) => {
@@ -18496,6 +18791,12 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     return;
   }
 
+  if (directSelection && arrowVectors[event.key] && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault();
+    moveSelection(arrowVectors[event.key], VIEWER_TUNING.navigation.arrowCone);
+    return;
+  }
+
   if (event.key.startsWith("Arrow") && !event.ctrlKey && !event.metaKey && !event.altKey && currentLaneGrid()) {
     event.preventDefault();
     laneArrow(event.key, event.shiftKey);
@@ -18584,6 +18885,7 @@ document.addEventListener("keyup", (event: KeyboardEvent) => {
     return;
   }
   if (key === "r" && routingPanKeyDown) {
+    previewSelection(null);
     routingPanKeyDown = false;
     routingWheelCarryX = 0;
     routingWheelCarryY = 0;
@@ -18593,6 +18895,7 @@ document.addEventListener("keyup", (event: KeyboardEvent) => {
 window.addEventListener("blur", () => {
   finishGrab(true);
   routingPanKeyDown = false;
+  previewSelection(null);
   routingScopeHoldDown = false;
   routingWheelCarryX = 0;
   routingWheelCarryY = 0;
@@ -18693,6 +18996,7 @@ if (toolbarEl && !LOCAL_FS_VIEW_MODE) {
 
 void initializeDocument().then(async () => {
   startupSequenceDone = true;
+  if (liveNetwork) return;
   if (fatalLoadError || !map) {
     return;
   }
@@ -18746,6 +19050,14 @@ void initializeDocument().then(async () => {
   }
   fitDocument({ animate: false }) || applyZoom();
 
+  const savedReturn = sessionStorage.getItem(networkReturn);
+  if (savedReturn && JSON.parse(savedReturn).url === location.href) {
+    sessionStorage.removeItem(networkReturn);
+    const { selected, zoom, cameraX, cameraY } = JSON.parse(savedReturn);
+    if (map.state.nodes[selected]) selectNode(selected);
+    cancelCameraMotion();
+    applyCameraTarget({ zoom, cameraX, cameraY });
+  }
   // Skip home screen — go straight to map root
   // To open home screen, user can press the toggle shortcut
   board.dataset.ready = "true";
@@ -18849,6 +19161,7 @@ function m3ePaintRead(): Record<string, unknown> | null {
     sourceNodeId: edge.sourceNodeId,
     targetNodeId: edge.targetNodeId,
     d: edge.d,
+    progress: edge.progress,
     color: edge.color,
     width: edge.width,
     opacity: edge.opacity ?? 1,
@@ -18954,9 +19267,10 @@ function m3ePaintRead(): Record<string, unknown> | null {
 }
 
 // Read-only diagnostics for acceptance and profiling; no mutation API.
-function m3eRenderDiagnostics(): { surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
+function m3eRenderDiagnostics(): { webglActive: boolean; surface: string; directPaint: boolean; svgSceneBuilt: boolean; sceneElementCount: number } {
   return {
     surface: viewState.surfaceViewMode,
+    webglActive: isWebGLRendererActive(),
     directPaint: canvas.dataset.directPaint === "1",
     svgSceneBuilt: canvas.dataset.svgSceneBuilt === "1",
     sceneElementCount: canvas.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline, text, image, foreignObject, use").length,

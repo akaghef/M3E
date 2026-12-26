@@ -74,7 +74,7 @@ export interface SurfaceNodeView {
 }
 
 export interface MapSurface {
-  surfaceView?: { direction: "left/right" | "left" | "right" | "up/down" | "up" | "down"; space: "tight" | "normal" | "loose" };
+  surfaceView?: { direction: "left/right" | "left" | "right" | "up/down" | "up" | "down"; space: "tight" | "normal" | "loose"; disperse?: import("./disperse_layout").DisperseViewOptions };
   id: string;
   scopeId: string;
   kind: SurfaceKind;

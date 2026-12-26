@@ -13,7 +13,20 @@ export interface DisperseGraph {
   childrenOf: (id: string) => string[];
   graphLinks: DisperseGraphLink[];
 }
-export interface DisperseLayoutOptions {
+export interface DisperseViewOptions {
+  placement: "force" | "circular";
+  neighbourEmphasis: boolean;
+}
+
+export function disperseOptions(raw?: unknown): DisperseViewOptions {
+  const value = raw as Partial<DisperseViewOptions> | null;
+  return {
+    placement: value?.placement === "circular" ? "circular" : "force",
+    neighbourEmphasis: value?.neighbourEmphasis === true,
+  };
+}
+
+export interface DisperseLayoutOptions extends Partial<DisperseViewOptions> {
   displayRootId?: string;
   subtype: DisperseSubtype;
   space?: DisperseSpace;
@@ -35,7 +48,7 @@ export interface DisperseLayoutResult {
 }
 
 interface ReducedNode extends DisperseNodeMetric { id: string; depth: number; sourceNodeId?: string; }
-interface ReducedGraph { nodes: ReducedNode[]; edges: DisperseEdge[]; groups: cola.Group[]; groupMembers: Map<string, string[]>; }
+interface ReducedGraph { representative: Map<string, string>; nodes: ReducedNode[]; edges: DisperseEdge[]; groups: cola.Group[]; groupMembers: Map<string, string[]>; }
 
 // Fixed rather than time-bound: enough constraint passes to finish the rectangular
 // collision projection on the 100-node lab corpus without a live simulation loop.
@@ -45,6 +58,30 @@ const SPACE = {
   normal: { edgeLength: 180, groupPadding: 52, nodeGap: 16, canvas: 2400 },
   loose: { edgeLength: 280, groupPadding: 108, nodeGap: 40, canvas: 3400 },
 } as const;
+
+/** World centres, independent of saved positions. WebCola partitions the
+ * visible relation graph without regard to direction, including singletons. */
+export function circularCentres(
+  nodes: readonly ({ id: string } & DisperseNodeMetric)[],
+  relations: readonly Pick<DisperseGraphLink, "sourceNodeId" | "targetNodeId">[],
+  space: DisperseSpace = "normal",
+): Map<string, { x: number; y: number }> {
+  const vertices = nodes.map(({ id }, index) => ({ id, index }));
+  const byId = new Map(vertices.map(node => [node.id, node]));
+  const links = relations.flatMap(link => {
+    const source = byId.get(link.sourceNodeId), target = byId.get(link.targetNodeId);
+    return source && target && source !== target ? [{ source, target }] : [];
+  });
+  const order = cola.separateGraphs(vertices, links).flatMap(group => group.array);
+  const spacing = SPACE[space];
+  const chord = nodes.reduce<number>((max, node) => Math.max(max, Math.hypot(node.w, node.h) + spacing.nodeGap), spacing.edgeLength);
+  const radius = order.length > 1 ? chord / (2 * Math.sin(Math.PI / order.length)) : 0;
+  const center = radius + chord / 2 + spacing.groupPadding;
+  return new Map(order.map(({ id }, index) => {
+    const angle = 2 * Math.PI * index / order.length - Math.PI / 2;
+    return [id, { x: center + radius * Math.cos(angle), y: center + radius * Math.sin(angle) }];
+  }));
+}
 
 function stableSeed(id: string): number {
   let hash = 2166136261;
@@ -163,7 +200,7 @@ function reduceGraph(graph: DisperseGraph, metrics: Record<string, DisperseNodeM
   };
   const groups: cola.Group[] = [];
   if (rootId) makeGroup(rootId);
-  return { nodes, edges, groups, groupMembers };
+  return { representative, nodes, edges, groups, groupMembers };
 }
 
 function boundingBox(pos: Record<string, DispersePosition>): { x: number; y: number; w: number; h: number } {
@@ -174,6 +211,18 @@ function boundingBox(pos: Record<string, DispersePosition>): { x: number; y: num
   const right = Math.max(...values.map((node) => node.x + node.w));
   const bottom = Math.max(...values.map((node) => node.y + node.h / 2));
   return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+export function disperseGroupBoundaries(
+  pos: Record<string, DispersePosition>, groupMembers: ReadonlyMap<string, string[]>, space: DisperseSpace = "normal",
+): DisperseGroupBoundary[] {
+  const padding = SPACE[space].groupPadding;
+  return [...groupMembers.entries()].flatMap(([id, memberIds]) => {
+    const members = memberIds.filter((memberId) => pos[memberId]);
+    if (members.length < 2) return [];
+    const box = boundingBox(Object.fromEntries(members.map((memberId) => [memberId, pos[memberId]!])));
+    return [{ id, memberIds: members, x: box.x - padding, y: box.y - padding, w: box.w + padding * 2, h: box.h + padding * 2 }];
+  });
 }
 
 export function layoutDisperse(graph: DisperseGraph, metrics: Record<string, DisperseNodeMetric>, options: DisperseLayoutOptions): DisperseLayoutResult {
@@ -192,7 +241,13 @@ export function layoutDisperse(graph: DisperseGraph, metrics: Record<string, Dis
     height: node.h + collisionGap,
     ...(clusterPositions?.get(node.id) || deterministicInitialPosition(node.id, index)),
   }));
-  if (options.subtype === "scatter") {
+  if (options.placement === "circular") {
+    const centres = circularCentres(nodes, graph.graphLinks.map(link => ({
+      sourceNodeId: reduced.representative.get(link.sourceNodeId) ?? link.sourceNodeId,
+      targetNodeId: reduced.representative.get(link.targetNodeId) ?? link.targetNodeId,
+    })), options.space);
+    nodes.forEach(node => Object.assign(node, centres.get(node.id)));
+  } else if (options.subtype === "scatter") {
     nodes.forEach((node) => {
       const saved = options.savedPositions?.[node.sourceNodeId || node.id];
       if (saved) { node.x = saved.x + node.w / 2; node.y = saved.y; }
@@ -223,12 +278,7 @@ export function layoutDisperse(graph: DisperseGraph, metrics: Record<string, Dis
       node.y = Math.round((node.y - rawBox.y + space.groupPadding) * 1000) / 1000;
     });
   }
-  const groups = [...reduced.groupMembers.entries()].flatMap(([id, memberIds]) => {
-    const members = memberIds.filter((memberId) => pos[memberId]);
-    if (members.length < 2) return [];
-    const box = boundingBox(Object.fromEntries(members.map((memberId) => [memberId, pos[memberId]!])));
-    return [{ id, memberIds: members, x: box.x - space.groupPadding, y: box.y - space.groupPadding, w: box.w + space.groupPadding * 2, h: box.h + space.groupPadding * 2 }];
-  });
+  const groups = disperseGroupBoundaries(pos, reduced.groupMembers, options.space);
   const box = boundingBox(pos);
   return { pos, order: nodes.map((node) => node.id), edges: reduced.edges, groups, totalWidth: Math.ceil(box.x + box.w + space.groupPadding), totalHeight: Math.ceil(box.y + box.h + space.groupPadding) };
 }

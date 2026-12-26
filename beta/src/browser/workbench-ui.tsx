@@ -1,3 +1,5 @@
+import type { NodePresentation } from "../rendering/node_presentation";
+import { NodeDetailsCard, NodeOverlay } from "./node_details";
 import { ViewerFilterBar, ViewerFilterCount } from "./viewer-filter-bar";
 import { RENDER_UPDATE_KEYS, renderUpdateMetrics, renderUpdateRate } from "../rendering/render_update_metrics";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -45,9 +47,12 @@ import "./workbench-ui.css";
 import { NodeAttributionPanel } from "./node_attribution_panel";
 
 type ToolId = "select" | "nodes" | "pen" | "highlighter" | "date" | "eraser" | "note";
-const AgentNetworkView = React.lazy(() => import("./orrery_live_view"));
+const observingNetwork = new URLSearchParams(location.search).get("surface") === "agent-network";
+function toggleNetwork() {
+  window.dispatchEvent(new Event("m3e:toggle-agent-network"));
+}
 
-type ModalId = "agent-network" | "settings" | "share" | "help" | "ai" | null;
+type ModalId = "settings" | "share" | "help" | "ai" | null;
 type ProgressiveSurfaceMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane";
 type ProgressiveLayoutDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 type ProgressiveDepthAlign = "aligned" | "packed";
@@ -147,6 +152,7 @@ type ProgressiveNodeId =
   | "agent-network"
   | "scatter-surface"
   | "scatter-normal"
+  | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
   | "pen"
@@ -166,6 +172,7 @@ type ProgressiveNode = {
 };
 
 type UiSnapshot = {
+  presentation?: NodePresentation;
   mode: string;
   keyboardMode: string;
   surface: string;
@@ -308,6 +315,7 @@ function readSnapshot(): UiSnapshot {
     surface: modeMeta.match(/\/\s*(.+)$/)?.[1]?.trim() || "Tree",
     scope: metaEl?.dataset.scopeId?.trim() || parseField(meta, "scope"),
     mapId: metaEl?.dataset.mapId?.trim() || meta.match(/map:\s*[^|]*\(([^)]+)\)/)?.[1]?.trim() || "local-map",
+    presentation: byId<HTMLElement & { nodePresentation?: NodePresentation }>("board")?.nodePresentation,
     selected: parseField(meta, "selected"),
     selectedNodeId,
     selectedNodeLabel,
@@ -439,7 +447,7 @@ function TopBar({
           {snapshot.keyboardMode === "grab" ? "Grab" : snapshot.keyboardMode === "edit" ? "Edit" : "Navigate"}
         </span>
         <button className="wb-board-title" type="button" aria-label="View" popoverTarget="wb-view-menu">
-          <small>{snapshot.surface}</small>
+          <small>{observingNetwork ? "Agent Network" : snapshot.surface}</small>
           <ChevronDown size={14} />
         </button>
         <div id="wb-view-menu" popover="auto" onClick={event => event.currentTarget.hidePopover()}>
@@ -451,14 +459,11 @@ function TopBar({
             </button>)}
           <button type="button" aria-pressed={document.documentElement.dataset.surfaceViewMode === "lane"}
             onClick={() => setSurfaceLayout("lane", currentLayoutSpace(), laneDirectionForNavigation())}>Lane</button>
-          <button type="button" onClick={() => openModal("agent-network")}><Waypoints size={16} /> Agent Network</button>
+          <button type="button" onClick={toggleNetwork}><Waypoints size={16} /> {observingNetwork ? "マップに戻る" : "Agent Network"}</button>
         </div>
       </div>
       <div className="wb-top-actions">
-        <button className="wb-pill wb-network" type="button" aria-label="Agent Network" onClick={() => openModal("agent-network")} title="Agent Network · 通信をライブで見る">
-          <Waypoints size={17} /><span>Agent Network</span>
-        </button>
-        <span id="orrery-network-control-slot" />
+        <span id="orrery-network-control-slot" hidden={observingNetwork} />
         <span id="local-sync-control-slot" />
         <div className="wb-status-chip" title={snapshot.status}>
           <Cloud size={14} />
@@ -766,6 +771,7 @@ function RightPanel({
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
 }): React.ReactElement {
+  const info = snapshot.presentation?.detailsFor(snapshot.selectedNodeId);
   if (collapsed) {
     return (
       <button
@@ -800,12 +806,14 @@ function RightPanel({
       <section className="wb-panel-section">
         <div className="wb-section-title">Selected node</div>
         <div className="wb-selected-card">
-          <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
-          <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          {info ? <NodeDetailsCard info={info} hidden={[snapshot.mapId, snapshot.scope, snapshot.selectedNodeId]} /> : <>
+            <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
+            <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          </>}
         </div>
         {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
           onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
-        <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
+        {!observingNetwork && <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />}
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>
           <span>{snapshot.links} links</span>
@@ -882,11 +890,16 @@ function setScatterRange(id: string, value: string): void {
 }
 
 function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement | null {
-  if (!visible) {
-    return null;
-  }
+  if (!visible) return null;
+  const pressed = (id: string) => byId(id)?.getAttribute("aria-pressed") === "true";
+  const circular = pressed("scatter-circular");
   return (
     <div className="wb-scatter-panel" data-testid="workbench-scatter-panel">
+      <div className="wb-scatter-modes">
+        <button type="button" aria-pressed={!circular} onClick={() => clickLegacy("scatter-force")}>Force</button>
+        <button type="button" aria-pressed={circular} onClick={() => clickLegacy("scatter-circular")}>Circular</button>
+        <button type="button" aria-pressed={pressed("scatter-neighbours")} onClick={() => clickLegacy("scatter-neighbours")}>近傍の強調</button>
+      </div>
       <div className="wb-scatter-modes">
         <button type="button" onClick={() => clickLegacy("scatter-normal")}>Normal</button>
         <button type="button" onClick={() => clickLegacy("scatter-add-node")}>Add Node</button>
@@ -895,9 +908,9 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
         <button type="button" onClick={() => clickLegacy("scatter-delete")}>Delete</button>
       </div>
       <div className="wb-scatter-sim">
-        <button type="button" onClick={() => clickLegacy("scatter-animate")}>Animate</button>
+        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-animate")}>Animate</button>
         <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
-        <button type="button" onClick={() => clickLegacy("scatter-reflow")}>
+        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-reflow")}>
           <RefreshCw size={15} /> Reflow
         </button>
         <label>
@@ -907,7 +920,7 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
             min="20000"
             max="600000"
             step="10000"
-            defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
+            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
             onChange={(event) => setScatterRange("scatter-repulsion", event.currentTarget.value)}
           />
         </label>
@@ -918,7 +931,7 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
             min="80"
             max="320"
             step="10"
-            defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
+            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
             onChange={(event) => setScatterRange("scatter-edge-length", event.currentTarget.value)}
           />
         </label>
@@ -940,7 +953,7 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "export-json", label: "Export JSON", hint: "download map JSON", parentId: "board", action: () => clickLegacy("download-btn") },
     { id: "export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "board", action: () => clickLegacy("download-mm-btn") },
     { id: "export-vault", label: "Export to Vault", hint: "write linear notes", parentId: "board", action: () => clickLegacy("export-vault-btn") },
-    { id: "agent-network", label: "Agent Network", hint: "通信をライブで見る", parentId: "view", action: () => openModal("agent-network") },
+    { id: "agent-network", label: "Agent Network", hint: "通信をライブで見る", parentId: "view", action: toggleNetwork },
     { id: "tree", label: "Tree surface", hint: "classic right tree", parentId: "view", action: () => clickLegacy("view-tree") },
     { id: "logic-chart-surface", label: "Logic Chart", hint: "logic templates", parentId: "view", action: () => setSurfaceLayout("logic-chart", "tight", "right") },
     { id: "logic-chart-direction", label: "Direction", hint: "layout growth axis", parentId: "logic-chart-surface" },
@@ -994,6 +1007,9 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "layout-link-orthogonal", label: "Orthogonal", hint: "right-angle GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "orthogonal" }), active: () => currentLinkRoute() === "orthogonal" },
     { id: "layout-link-straight", label: "Straight", hint: "direct GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "straight" }), active: () => currentLinkRoute() === "straight" },
     { id: "scatter-normal", label: "Normal", hint: "select scatter objects", parentId: "scatter", action: () => clickLegacy("scatter-normal") },
+    { id: "scatter-force", label: "Force", hint: "force layout", parentId: "scatter", action: () => clickLegacy("scatter-force") },
+    { id: "scatter-circular", label: "Circular", hint: "円形配置", parentId: "scatter", action: () => clickLegacy("scatter-circular") },
+    { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },
     { id: "scatter-animate", label: "Animate", hint: "run force layout", parentId: "scatter", action: () => clickLegacy("scatter-animate") },
     { id: "scatter-reflow", label: "Reflow", hint: "settle force layout", parentId: "scatter", action: () => clickLegacy("scatter-reflow") },
     { id: "pen", label: "Pen", hint: "freehand draw", parentId: "annotation", action: () => clickLegacy("draw-pen") },
@@ -1447,8 +1463,7 @@ function WorkbenchApp(): React.ReactElement {
   const snapshot = useViewerSnapshot();
   const [theme, setViewerTheme] = useViewerTheme();
   const [tool, setTool] = useState<ToolId>("select");
-  const [modal, setModal] = useState<ModalId>(() =>
-    new URLSearchParams(location.search).get("surface") === "agent-network" ? "agent-network" : null);
+  const [modal, setModal] = useState<ModalId>(null);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [progressiveOpen, setProgressiveOpen] = useState(false);
   const [progressiveMode, setProgressiveMode] = useState<ProgressiveMode>("gui");
@@ -1470,24 +1485,13 @@ function WorkbenchApp(): React.ReactElement {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [progressiveMode, progressiveOpen]);
-  const closeNetwork = useCallback(() => {
-    const url = new URL(location.href);
-    if (url.searchParams.get("surface") === "agent-network") {
-      url.searchParams.delete("surface");
-      history.replaceState(history.state, "", url);
-    }
-    setModal(null);
-  }, []);
   const modalContent = useMemo(() => {
-    if (modal === "agent-network") return (
-      <React.Suspense fallback={null}><AgentNetworkView close={closeNetwork} /></React.Suspense>
-    );
     if (modal === "settings") return <SettingsModal snapshot={snapshot} theme={theme} toggleTheme={toggleTheme} close={() => setModal(null)} />;
     if (modal === "share") return <ShareModal snapshot={snapshot} close={() => setModal(null)} />;
     if (modal === "help") return <HelpModal close={() => setModal(null)} />;
     if (modal === "ai") return <AiSidekickPanel snapshot={snapshot} close={() => setModal(null)} />;
     return null;
-  }, [modal, snapshot, theme, toggleTheme, closeNetwork]);
+  }, [modal, snapshot, theme, toggleTheme]);
   return (
     <div className="wb-shell">
       <TopBar snapshot={snapshot} theme={theme} toggleTheme={toggleTheme} openModal={setModal} />
@@ -1506,7 +1510,7 @@ function WorkbenchApp(): React.ReactElement {
         mode={progressiveMode}
         activeRootLabel={activeRootLabel}
       />
-      <ScatterToolbar visible={snapshot.surface === "Scatter"} />
+      <ScatterToolbar visible={document.documentElement.dataset.surfaceViewMode === "scatter" && !byId<HTMLButtonElement>("scatter-force")?.disabled} />
       <RightPanel
         snapshot={snapshot}
         tool={tool}
@@ -1517,6 +1521,7 @@ function WorkbenchApp(): React.ReactElement {
       <BottomControls snapshot={snapshot} openModal={setModal} />
       <div className="wb-toast">{snapshot.status}</div>
       <ViewerFilterCount />
+      {snapshot.presentation && <NodeOverlay key={snapshot.scope} presentation={snapshot.presentation} hidden={[snapshot.mapId, snapshot.scope]} />}
       {modalContent}
     </div>
   );

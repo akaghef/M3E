@@ -1,3 +1,4 @@
+import type { Lineage } from "./agent_appearance";
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
 import { DEFAULT_THEME } from "./paint_factory";
@@ -12,6 +13,11 @@ export interface NodeDerivedValue {
   n: number;
   /** Of those, nodes that held no number. */
   missing: number;
+}
+
+export interface NodeDerivedValues {
+  [name: `${string}:derived:${string}`]: NodeDerivedValue;
+  lineage?: Lineage;
 }
 
 /**
@@ -45,8 +51,8 @@ export interface NodePaintInput {
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;
-  /** Σ values of this node, keyed by Σ name. Absent when its types define none. */
-  derived?: Record<string, NodeDerivedValue>;
+  /** Σ values by name and facts derived from the visible scene. */
+  derived?: NodeDerivedValues;
   theme: DirectTheme;
 }
 

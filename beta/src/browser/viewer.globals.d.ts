@@ -92,6 +92,7 @@ interface MapSurface {
 interface SurfaceView {
   direction: SurfaceLayoutDirection;
   space: SurfaceSpace;
+  disperse?: { placement: "force" | "circular"; neighbourEmphasis: boolean };
 }
 
 interface MapScope {

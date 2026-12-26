@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-27-003
+
+- あかげふ「icon表示でコミュニケーショングラフとか作ったやんな」「完璧に作れ　お前のゴミUIは求めていない」
+- 決定。Agent Network は既存の agent-icon と M3E の共通描画、操作を使う。専用の画面を作らない。
+- 実装判断。観測を一時的な Disperse の node と relation edge に投影する。Circular は配置の選択肢にとどめる。
+
 ## 2026-12-27-002
 
 - Date: 2026-12-27
@@ -27,6 +33,75 @@
   - 認証情報の扱い。推奨: 公開・非公開のどちらの repository にも入れない。
 - Source: 2026-12-27 あかげふ「clientの絡む情報とか私個人のデータとか、営業情報とか、公開しないものをそこに置く」「M3E本体側 agents.md にもその旨を書く」
 - Promoted: [../../AGENTS.md](../../AGENTS.md)、[../protocols/repository-canon-values.md](../protocols/repository-canon-values.md)
+## 2026-12-25-006
+
+- Date: 2026-12-25
+- Topic: agent と会話のグラフを読むための pane を多種用意し、改善策を考える
+- Status: open（設計の提案まで）
+- Decision:
+  - **グラフのまわりに、多種多様な pane を用意する。** 改善策を合わせて考える。
+- Open（Claude の推奨）:
+  - 推奨: 最初に pane の置き場を決める仕組み（右と下の dock、タブ、浮かせるのは一時的なものだけ）を作る。今の pane はそれぞれが自分で位置を決めていて、Disperse の操作欄・Agent Pane・NETWORK・絞り込みの欄が互いに重なる（2026-12-25、4177 の検証用 viewer で確認）。
+  - 推奨: pane も node type と同じく、登録表に 1 行で登録する拡張点にする（置き場・開く合図・読むデータを宣言する）。viewer に pane ごとの分岐を足さない。
+  - 推奨: 選択と hover を全 pane で共有し、グラフで選んだ node や線に合わせて pane の中身が変わるようにする。
+  - 推奨の順: 置き場の仕組み → agent の詳細と 2 者間の pane → 名簿と判断待ちの pane → 時間の pane（線に時刻を持たせる仕組みが要る）→ 集計の pane。
+  - Agent Pane（ORRERY の実行時の状態を読む）と、map の agent-icon の node は、別々の情報源から agent を出している。名簿の pane でどちらを正にするかは、あかげふの判断が要る。
+- Source: 2026-12-25 akaghef「多種多様なpaneを用意して、改善する策について考えて」
+- Promoted: なし
+
+## 2026-12-25-005
+
+- Date: 2026-12-25（Codex が 002 として書いた記録を直した。001・002 は別の session の記録と重なる）
+- Topic: 選択中の node が描かれていないときの移動
+- Status: accepted
+- Decision: [選択の移動 §3.5](../03_Spec/Selection_Navigation.md#35-選択中の-node-が描かれていないとき)に従う。描画時には選択を変えず、矢印と `R` held の 1 歩目で、描かれている最初の子へ移る。
+- Why: 既存の実装とテスト（`edge_graphlink_selection.spec.js` の scatter）がこの動きを持っていた（rule a）。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
+
+## 2026-12-25-004
+
+- Date: 2026-12-25（Codex が 001 として書いた記録を直した）
+- Topic: Disperse の操作欄
+- Status: accepted
+- Decision: Disperse の既存の操作と 2 本のスライダーは常に見せ、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なるときは、折り畳まずに報告する。
+- Why: 依頼の範囲は新しい 3 つのボタンを足すことだけで、既存の道具を畳むのは範囲の外だった。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
+
+## 2026-12-25-003
+
+- Date: 2026-12-25（001・002 は別の session の記録と重なるので 003 にした）
+- Topic: ORRERY Telemetry（OT）の NETWORK と比べて M3E に足りないもののうち、agent の見た目を先に作る
+- Status: accepted（Open の項目を除く）
+- Decision:
+  - **agent の見た目を、生きたデータへの接続より先に作る。** 対象は、系統の輪と凡例、状態の描き分け、残りの作業メモリの円弧、provider の印、詳しい情報の表示の 5 つ。
+  - **すべて node type `m3e:nodeType:agent-icon` の欄と描画で作る（[Database_Spec](../03_Spec/Database_Spec.md) 10.11）。** viewer に agent 用の分岐を足さない。凡例と、判断待ちの agent を最前面に出す描画の順は、共通の側が持つ。
+  - **系統は保存せず、relation edge から求める。** 起動した親子を relationType `m3e:spawned`（source が起動した側）の relation edge で持ち、輪の色は共通の側が求めて node type に渡す。同じ事実を attribute と edge に二重に持たない。
+  - **色と状態の分け方は OT に合わせる（rule b）。** 系統の輪は親が橙 `#ff9d2e`、子が紫 `#9d7bff`、両方が緑 `#3fd6a0`。
+  - **実装と検証は、引き続き Codex（model gpt-6.3-astra）に任せる。** 合格条件は Claude が持つ。
+- Open:
+  - 線の太さを件数で変えること（OT の FK6）と、起動の線を種類から自動で描き分けること（FK7）。推奨: agent の見た目の次に、relationType ごとの線の描き方として作る。
+  - provider の印に OT のロゴ画像を使うか。推奨: 使わず、頭文字と色の円で描く。ロゴは各社の商標で、OT も第三者の部品として扱っている。
+  - 作業中・待機中の動き（OT のアニメーション）。推奨: 最初の版は静止した印にし、動きは描画の再描画の仕組みを決めてから足す。
+- Source: 2026-12-25 akaghef「Agent appearance first」（M3E に足りないものの一覧 FK1〜FK14 と、「agent の見た目を先に」「生きたデータを先に」の選択肢への答え）
+- Promoted: [Database_Spec.md](../03_Spec/Database_Spec.md) 10.11
+
+## 2026-12-24-004
+
+- Date: 2026-12-24（001〜003 は main checkout の別の session の記録と重なるので 004 にした）
+- Topic: 円形配置と近傍の強調の要件に、キーボードと trackpad の操作を含める。選択は画面上の向きで移す
+- Status: accepted
+- Decision:
+  - **円形配置と近傍の強調の要件には、キーボードと trackpad の操作を含める。** 描画と配置だけを要件にしない。
+  - **選択の移動は、どの表示でも画面上の向きで決める。** 配置の規則ごとに操作を変えない（円形配置は配置の規則にすぎない、2026-12-23-003）。Tree では親が左、子が右、兄弟が上下にあるので、今の動きと変わらない。
+  - **矢印キーは上下左右の 4 方向で移す。**
+  - **trackpad とマウスでは、4 方向に丸めず、指やポインタを動かした向きそのもので移す先を選ぶ。** `R` を押しながらの 2 本指の移動（`R` held mode）がこれに当たる。
+  - **移る先の選び方:** 1 歩ぶん（48 px）たまった移動のベクトルの向きを使う。選択中の node から見て、その向きの半直線に沿った距離と、半直線からの横のずれの重み付きの和が最小の node を選ぶ。向きから約 60° より外れた node は候補にしない。1 回ごとの wheel event の向きは使わない。
+  - **マウスでは、`R` を押している間のポインタの移動を向きとして使う。** wheel は縦の 1 軸しか出さないため。
+  - **近傍の強調が on のときは、候補を選択中の node と edge でつながる node に限り、edge をたどって移る。**
+  - **移る前に、狙っている移る先の候補を強調して見せる。**
+  - **実装と検証は Codex（model gpt-6.3-astra）に任せる。**
+- Source: 2026-12-24 akaghef「例えばキーボード操作に関する要件が含まれていないんだけど R+２本指移動でどうなるべき？」「矢印はそうなんだけど、マウス、トラックパッド操作はもっと正確な方向に移れるでしょ？」「推奨どおりで」「実装、検証までCodex astra使ってやれ」
+- Promoted: [Selection_Navigation.md](../03_Spec/Selection_Navigation.md)、[Scope_Routing_Shortcuts.md](../03_Spec/Scope_Routing_Shortcuts.md)（方向）
 
 ## 2026-12-23-003
 

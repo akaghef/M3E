@@ -57,6 +57,9 @@
 - 中身: 制約と index は 1 文ずつ `session.run` で作る。auto-commit の実行を driver はやり直さないので、label の lock で deadlock と判定された側は例外で終わり、store が開かない。もう一度開けば通る。起きるのは、同じ Neo4j を使う二つの server（たとえば Beta と Final）が、制約の無い database を同時に開いたときである。
 - 根拠: 新しい試験用の Neo4j で、store を作る二つの process を同時に起動したら、片方が `can't acquire EXCLUSIVE LABEL(0) because it would form this deadlock wait cycle` で終わった。単独で起動し直すと通った。制約がすでにある database で起きるかは未確認。
 - 扱い: 未対応。直すなら、deadlock の error のときだけやり直す（`IF NOT EXISTS` なので、やり直しても結果は同じ）。
+### 2026-12-25 agent-icon の欄が commit 時の検査対象に入っていなかった
+
+bug[fixed 2026-12-25]: agent-icon の実装担当が Database_Spec §10.2・§10.4・§10.11 を照合した。描画側にだけ定義があり、workspace に定義がない場合は不変条件 10 の検査を通らなかった。定義を `beta/src/shared/record_model/agent_icon.ts` に移し、`builtin_defs.ts` に登録した。残量には整数の検査に加えて 0〜100 の制約を適用した。§10.2 の組み込み一覧に反映し、`beta/tests/unit/agent_icon_store.test.ts` でテスト用 Neo4j への commit と拒否を確認した。
 
 ### 2026-12-22 空に近い database で作られた plan のまま、大きい確定が record 数の 2 乗の時間かかっていた
 

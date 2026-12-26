@@ -2,7 +2,7 @@
 
 ## 通信をライブで見る
 
-通常 Viewer の View で **Agent Network** を選ぶ。上部の同名のボタンや [通常 Beta への直接リンク](http://localhost:4173/viewer.html?surface=agent-network) からも開ける。通信した参加者が表示され、新着が送信元から宛先へ流れる。光点は方向を示し、移動時間は配送に要した時間を表さない。履歴を選ぶとその通信を表示したまま新着を受け取れる。「最新に戻る」で追従を再開する。「マップに戻る」または Escape で閉じる。[観測仕様](../../../.kiro/specs/agent-orrery-map/agent-network.md) を参照。
+通常 Viewer の View で **Agent Network** を選ぶ。[通常 Beta の直接リンク](http://localhost:4173/viewer.html?surface=agent-network) でも開ける。一時的な Disperse に、参加者を agent-icon、通信を relation edge として表示する。同じ二者の線は最新の向きを示す。新着の光点は方向を示し、移動時間は配送時間を表さない。参加者を選ぶと Inspector で履歴を読める。View の「マップに戻る」または Escape で閉じる。[観測仕様](../../../.kiro/specs/agent-orrery-map/agent-network.md) を参照。
 
 ## マップと一緒に見る
 

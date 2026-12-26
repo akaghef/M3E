@@ -44,7 +44,7 @@
 
 ### 方向
 
-`R` の左右方向は、既存 viewer の node navigation と同じ直感に合わせる。
+移る先は画面上の向きで決める（[Selection_Navigation.md](./Selection_Navigation.md)、2026-12-24）。trackpad では 4 方向に丸めず、移動のベクトルの向きそのもので選ぶ。Tree では次の表と同じ結果になる。
 
 | 入力方向 | 意味 |
 |---|---|

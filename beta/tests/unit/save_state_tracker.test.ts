@@ -184,3 +184,28 @@ test("a full capture cannot overwrite keys assigned by the next move", () => {
   const second = tracker.capture(); expect(second.changes).toEqual(diffState(submitted, latest));
   second.accept(); expect(base).toEqual(latest);
 });
+
+test("a surface-only save acknowledges exactly its command even with viewer-inferred collections", () => {
+  const base = fixture(), live = copy(base);
+  live.scopes = { root: { id: "root", rootNodeIds: ["root"] } };
+  live.annotations = {};
+  const tracker = new SaveStateTracker(base, live);
+  live.surfaces = { scatter: { id: "scatter", surfaceView: { disperse: { placement: "force" } } } };
+  tracker.mark({ surfaces: ["scatter"] });
+  const first = tracker.capture();
+  expect(first.changes).toEqual(diffState(base, { ...base, surfaces: live.surfaces }));
+  const submitted = first.materialize();
+  live.surfaces.scatter.surfaceView.disperse.placement = "circular";
+  tracker.mark({ surfaces: ["scatter"] });
+  first.accept();
+  expect(base).toEqual(submitted);
+  const second = tracker.capture();
+  expect(second.changes.map(c => c.kind)).toEqual(["surface"]);
+  expect(second.changes[0].before).toEqual({ surfaceView: { disperse: { placement: "force" } } });
+  second.accept();
+  tracker.mark({ scopes: ["root"], annotations: [] });
+  const explicit = tracker.capture();
+  expect(explicit.changes).toEqual(diffState(base, live));
+  explicit.accept();
+  expect(base).toEqual(live);
+});

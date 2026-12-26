@@ -38,7 +38,7 @@ export interface DirectCollectHooks {
   styleAttributes(node: TreeNode): Record<string, string | undefined>;
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
-  dimmed(id: string): boolean;
+  dimmed(id: string, kind?: "node" | "link"): boolean;
   parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number; sourceSide?: string; targetSide?: string };
   linkEnds(source: LayoutNodePosition, target: LayoutNodePosition, link: GraphLink): {
     source: { x: number; y: number; side?: string };
@@ -130,6 +130,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     nodes.push({
       id,
       text,
+      rawText,
       body: node.details || "",
       nodeType: node.nodeType || "text",
       extensions: node.extensions ? [...node.extensions] : [],
@@ -217,6 +218,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     if ((!hooks.runtime(source.id) && !hooks.inScope(source.id)) || (!hooks.runtime(target.id) && !hooks.inScope(target.id))) continue;
     if (sourceId === targetId) continue;
     const linkShown = hooks.scriptEdge(sourceId, targetId, link.id);
+    // A filtered link stays selectable, but contributes no visible relationship.
+    const visibleLink = linkShown && !hooks.dimmed(link.id, "link") && !hooks.dimmed(sourceId) && !hooks.dimmed(targetId);
     const surfaceKey = link.id;
     if (linkShown) hooks.onGraph?.(surfaceKey, link, sourceId, targetId);
     if (seenLinks.has(surfaceKey)) continue;
@@ -225,7 +228,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       const line = hooks.scatterLine(sourcePos, targetPos);
       const label = (link.label || link.relationType || "").trim();
       edges.push({
-        id: link.id, kind: "graph-link",
+        id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink,
         d: `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`,
         sourceNodeId: sourceId, targetNodeId: targetId,
         color: link.color || hooks.theme.edgeOverride || "#555555",
@@ -234,7 +237,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         labelX: line.mx, labelY: line.my - 10,
         direction: link.direction || "forward",
         dash: link.style === "dashed" ? [8, 6] : [],
-        opacity: (link.style === "soft" ? 0.7 : 0.95) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
+        opacity: (link.style === "soft" ? 0.7 : 0.95) * (visibleLink ? 1 : 0.18),
         selected: hooks.selectedLinkId === link.id,
       });
       continue;
@@ -260,13 +263,13 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     const color = link.color || hooks.theme.edgeOverride || hooks.palette[Math.abs(Math.round(depth * 31 + (targetPos.depth || 0) * 17 + sourcePos.y + targetPos.y)) % hooks.palette.length] || hooks.theme.accent;
     const label = (link.label || link.relationType || "").trim();
     edges.push({
-      id: link.id, kind: "graph-link", d,
+      id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink, d,
       sourceNodeId: sourceId, targetNodeId: targetId, color, width: 3,
       label: label || undefined,
       labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35 - 10,
       direction: link.direction || "forward",
       dash: link.style === "dashed" ? [8, 6] : [],
-      opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
+      opacity: (link.style === "soft" ? 0.7 : 1) * (visibleLink ? 1 : 0.18),
       selected: hooks.selectedLinkId === link.id,
     });
   }

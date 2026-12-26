@@ -1,4 +1,5 @@
 interface ViewerTuning {
+  navigation: { weight: number; arrowCone: number; gestureCone: number; step: number };
   palette: {
     edgeColors: string[];
   };
@@ -48,6 +49,7 @@ interface ViewerTuning {
 // Centralized viewer constants. Keep these values behavior-focused so layout/zoom
 // tuning can change without scattering magic numbers through the renderer.
 const VIEWER_TUNING: ViewerTuning = {
+  navigation: { weight: 2, arrowCone: 45, gestureCone: 60, step: 48 },
   palette: {
     // Ordered edge colors by depth to keep branch separation visually obvious.
     edgeColors: ["#7a35ff", "#e34ad7", "#5d3cff", "#a146ff", "#6d5dff"],

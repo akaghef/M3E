@@ -65,7 +65,7 @@ const EXACT = new Set([
 const OWNED: Readonly<Record<string, ReadonlySet<string>>> = {
   links: new Set(["id", "sourceNodeId", "targetNodeId", "relationType", "label", "direction", "style", "color", "sourcePort", "targetPort", "attributes"]),
   scopes: new Set(["id", "label", "rootNodeIds", "relationIds", "primarySurfaceId"]),
-  surfaces: new Set(["id", "scopeId", "kind", "layout", "surfaceView", "nodeViews", "direction", "space", "x", "y", "flowCol", "flowRow", "shape"]),
+  surfaces: new Set(["id", "scopeId", "kind", "layout", "surfaceView", "nodeViews", "direction", "space", "disperse", "placement", "neighbourEmphasis", "x", "y", "flowCol", "flowRow", "shape"]),
   annotations: new Set(["id", "kind", "scopeId", "d", "points", "stroke", "strokeWidth", "opacity", "createdAt", "x", "y", "text", "fill", "fontSize", "fontWeight", "variant"]),
 };
 
