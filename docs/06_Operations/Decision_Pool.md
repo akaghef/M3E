@@ -5,6 +5,20 @@
 
 ---
 
+## 2026-12-27-001
+
+- Date: 2026-12-27
+- Topic: 公開しないものの置き場
+- Status: あかげふが指定
+- Decision:
+  - 公開しないものは、この repository に入れず、非公開の repository `M3E-private`（checkout は `$HOME/dev/M3E-private/`）に置く。対象は、client の絡む情報、あかげふ個人のデータ、営業情報である。
+  - `M3E-private` は Git の管理に入れ、非公開の repository にする。これまでは Git の管理に入っていないフォルダだった。
+  - この規則を `AGENTS.md` にも書く。
+- Open（agent の推奨を併記）:
+  - 認証情報の扱い。推奨: 公開・非公開のどちらの repository にも入れない。
+- Source: 2026-12-27 あかげふ「clientの絡む情報とか私個人のデータとか、営業情報とか、公開しないものをそこに置く」「M3E本体側 agents.md にもその旨を書く」
+- Promoted: [../../AGENTS.md](../../AGENTS.md)、[../protocols/repository-canon-values.md](../protocols/repository-canon-values.md)
+
 ## 2026-12-23-003
 
 - Date: 2026-12-23（001・002 は別の session の記録と重なったので 003 にした）

@@ -106,6 +106,10 @@ For M3E / Akaghef-System work, do not duplicate detailed rules in this file.
 
 Consult Map Manager guidance when a map task leaves scope purpose, layouting, path resolution, parent edge / relation edge / alias choice, or worker ownership undecided. A fully specified operation uses MCP directly, including an explicitly specified scopen / unscopen or cross-scope move. A guidance reference does not require a separate agent or skill invocation.
 
+## Private Material
+
+This repository is public. Material that must not be published is never committed here: client-related information, akaghef's personal data, and sales or business information. It belongs in the private repository checked out at `$HOME/dev/M3E-private/` (akaghef, 2026-12-27). When a task produces or receives such material, put it there and reference it from this repository by path only, without copying its content. Allocation detail: `docs/protocols/repository-canon-values.md`.
+
 ## Scope and Persistent Rule Gate
 
 Default to the local task. Widen only when the request itself implies it, and say so before acting.

@@ -40,7 +40,9 @@ Do not commit:
 - private business materials, credentials, meeting audio/transcripts, or public-danger artifacts,
 - large binaries that are not intentionally source assets.
 
-Use `.gitignore` for local rebuildable noise. Move private/public-danger material outside the repo, usually under `$HOME/dev/M3E-private/`.
+Use `.gitignore` for local rebuildable noise. Move private/public-danger material outside the repo, into the private repository checked out at `$HOME/dev/M3E-private/`.
+
+`M3E-private` is a private Git repository (akaghef, 2026-12-27). It holds what this public repository must not publish: client-related information, akaghef's personal data, and sales or business information. Credentials stay out of both repositories.
 
 ## Artifact and projection policy
 
@@ -59,7 +61,7 @@ $HOME/dev/
   M3E/                 # primary checkout on dev-beta
   M3E-worktrees/       # task worktrees: one subdir per Codex task
     <task>/
-  M3E-private/         # repo-external private/public-danger material
+  M3E-private/         # private Git repository: client-related, personal, sales and other unpublished material
 ```
 
 Integration and runtime delivery follow `docs/06_Operations/Worktree_Separation_Rules.md`. Generated assets from an unmerged branch must never replace normal Beta assets.
