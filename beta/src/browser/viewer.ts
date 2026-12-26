@@ -14958,6 +14958,7 @@ function startNetworkProjection(network: NetworkProjection): void {
     if (changed.size) updateDirectPaint({ commands }, changed);
     if (network.pulses.size) frame = requestAnimationFrame(animate);
   };
+  let fitFrame = 0;
   const receive = (snapshot: OrrerySnapshot | null, connected: boolean) => {
     if (!map) return;
     const state = map.state;
@@ -14969,7 +14970,18 @@ function startNetworkProjection(network: NetworkProjection): void {
       viewState.selectedNodeIds = new Set([state.rootId]);
     }
     render();
-    if (previous !== root.children.join("\n")) fitDocument({ animate: false });
+    if (previous !== root.children.join("\n")) {
+      // On a warm start the first observation can precede the Workbench
+      // filter bar. Fit after its layout so the top portrait stays exposed.
+      cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = requestAnimationFrame(() => {
+          const message = statusEl.textContent ?? "";
+          fitDocument({ animate: false });
+          setStatus(message, !connected, Infinity);
+        });
+      });
+    }
     setStatus(status, !connected, Infinity);
     if (network.pulses.size && !frame) frame = requestAnimationFrame(animate);
   };
