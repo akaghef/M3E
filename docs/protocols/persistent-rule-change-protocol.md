@@ -45,7 +45,7 @@ Do not create fixture, test, or temporary maps in the active beta personal works
 
 Do not infer that every repository write requires a new task worktree. Classify the write first:
 
-- implementation, existing-file edits, canon promotion, or concurrent/conflict-prone work: task worktree required;
-- new public-safe append-only bundle under a unique `docs/ideas/` subtree: primary-checkout stow is allowed when only the parent idea README and generated docs index are touched adjacently.
+- code changes: task worktree required; documents that accompany a code change go in the same worktree;
+- documentation-only changes, including edits to existing documents, canon and rules: no worktree and no task branch; edit and commit directly on `dev-beta` in the primary checkout (akaghef, 2026-12-27).
 
 If placement, overwrite risk, or public/private classification is unclear, stop and resolve it before writing.

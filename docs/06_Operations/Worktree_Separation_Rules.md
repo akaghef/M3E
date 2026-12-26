@@ -1,6 +1,6 @@
 # Worktree Separation Rules
 
-最終更新: 2026-10-09
+最終更新: 2026-12-27
 
 ## 適用と責任
 
@@ -11,14 +11,17 @@ Akaghef の単独開発を前提とする。複数の AI が作業しても、Pu
 ## 作業の分離
 
 - 通常の checkout は `$HOME/dev/M3E`、本流は `dev-beta`。
-- コード変更・競合し得る文書変更は `$HOME/dev/M3E-worktrees/<task>`、`codex/<task>` で行う。
+- コード変更は `$HOME/dev/M3E-worktrees/<task>`、`codex/<task>` で行う。
+- **文書だけの変更では worktree も作業枝も作らない**（2026-12-27 あかげふ）。既存文書、正典、規則の改定を含め、`$HOME/dev/M3E` の `dev-beta` で直接編集し、対象ファイルだけをその場で commit して push する。同じファイルに他者の未コミット変更がある時は、worktree を作らず、その変更の commit を待つか担当と調整する。コード変更に伴う文書は、そのコードの worktree で一緒に直す。
 - `scripts/ops/worktree.sh new/list/clean/rm` を使う。既存の適切な作業ツリーは再利用できる。
 - 書く前に `pwd`、`git branch --show-current`、`git worktree list --porcelain` と既存差分を確認する。各書き込みに作業ディレクトリを明示する。
 - 統合・通常 Beta の build/restart は一担当だけが行い、下記のタスク有効化条件に従って直列化する。
-- primary への直接実装は行わない。新規の public-safe な `docs/ideas/` への append-only stow、隣接 index 更新、競合しない運用文書保守は従来どおり許容する。
+- primary でコードを直接実装しない。
 - 他者の未コミット変更を stage、stash、上書き、削除しない。移行前からある未統合枝も消さない。
 
 ## 統合手順
+
+文書だけの変更は primary で直接 commit するので、手順 2 の作業枝と手順 4 の枝の取り込みを省く。
 
 1. 元の症状・期待動作・通常起動先を定義する。文書だけの変更は稼働反映を不要と記録できる。
 2. 作業枝で最小の変更と関連試験を行い、対象ファイルだけを commit する。`git add -A` や定期処理で他の作業を一括回収しない。
