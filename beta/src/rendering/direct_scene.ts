@@ -93,7 +93,7 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
   if (direction === "backward" || direction === "both") heads.push("start");
   for (const end of heads) {
     if (edge.kind !== "graph-link") continue;
-    const marker = scatterMarker(points, end, color, width, scatterLink);
+    const marker = scatterMarker(points, end, color, edge.markerWidth ?? width, scatterLink);
     if (marker) commands.push(marker);
   }
   if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {

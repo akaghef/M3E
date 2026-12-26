@@ -8831,6 +8831,9 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   if (liveNetwork) {
     for (const edge of request.edges) {
+      // Keep the arrowhead within the 16px clearance of a portrait name,
+      // even when neighbour emphasis widens the line.
+      edge.markerWidth = Math.min(edge.width, 2.4);
       if (!edge.label || edge.labelY == null) continue;
       edge.labelBackground = true;
       edge.labelY -= 10;
