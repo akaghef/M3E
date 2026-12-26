@@ -1,8 +1,12 @@
 # NETWORK と通常 Viewer の接続
 
-## 実装
+## 通信をライブで見る
 
-`codex/pj08-network-integration` は、通常 Viewer の NETWORK ボタンまたは `?network=1` から観測カードを同じ canvas / camera に表示する。保存正本の `map.state`、undo、通常レイアウトを runtime 更新に渡さない。観測用の表示状態だけを `projectOrreryMap` で作る。
+通常 Viewer の View で **Agent Network** を選ぶ。上部の同名のボタンや [通常 Beta への直接リンク](http://localhost:4173/viewer.html?surface=agent-network) からも開ける。通信した参加者が表示され、新着が送信元から宛先へ流れる。光点は方向を示し、移動時間は配送に要した時間を表さない。履歴を選ぶとその通信を表示したまま新着を受け取れる。「最新に戻る」で追従を再開する。「マップに戻る」または Escape で閉じる。[観測仕様](../../../.kiro/specs/agent-orrery-map/agent-network.md) を参照。
+
+## マップと一緒に見る
+
+通常 Viewer の **Map + Network** ボタンまたは `?network=1` から観測カードを同じ canvas / camera に表示する。保存正本の `map.state`、undo、通常レイアウトを runtime 更新に渡さない。観測用の表示状態だけを `projectOrreryMap` で作る。
 
 - source / host / external ID で identity を決め、表示名から統合しない。
 - バージョン付き snapshot と Codex App の既存 sanitized snapshot を読む。session 原本や Mail database を再収集しない。
@@ -21,7 +25,17 @@
 [{"id":"telemetry","hostId":"host-a","path":"/absolute/private/snapshot.json","format":"codex-app-v1"}]
 ```
 
-`format` は `codex-app-v1` または `orrery-v1`。最大 32 source、各ファイル 8 MiB、1 ファイルは設定した source / host と一致する単一 source。`M3E_ORRERY_POLL_MS` は既定 2000、`M3E_ORRERY_STALE_MS` は既定 120000。
+ファイルの場合の `format` は `codex-app-v1` または `orrery-v1`。最大 32 source、各ファイル 8 MiB。`M3E_ORRERY_POLL_MS` は既定 2000、`M3E_ORRERY_STALE_MS` は既定 120000。
+
+ORRERY Mail の場合は、観測対象のプロジェクト専用の Dashboard と通知ディレクトリを指定する。既存のファイル設定がある場合は同じ配列に次の要素を足し、Beta を再起動する。値は例である。
+
+```json
+{"id":"mail","hostId":"local","format":"orrery-mail","port":18080,"path":"/absolute/private/signals/projects/example/agents"}
+```
+
+`port` はループバック上の Dashboard のポート。対象プロジェクトは Dashboard の設定で決まる。`path` はそのプロジェクトで通知を受け取るディレクトリの絶対パス。起動時とファイル変更通知の受信時に `GET /api/messages-since` で送信先ごとの記録を取得する。Dashboard が返せる範囲は直近5分、最大200件。本文は先頭行の抜粋で、着信・既読を推測しない。取得した直近200件は Beta のプロセス内に保持し、マップへは保存しない。Viewer から本文の抜粋が読めるため、閲覧者に共有できるプロジェクトだけを指定する。
+
+## Viewer への配信
 
 - `GET /api/orrery/runtime`: `m3e.orrery.v1` snapshot。
 - `GET /api/orrery/events`: `snapshot` event、接続直後の状態と以後の変更。

@@ -45,7 +45,9 @@ import "./workbench-ui.css";
 import { NodeAttributionPanel } from "./node_attribution_panel";
 
 type ToolId = "select" | "nodes" | "pen" | "highlighter" | "date" | "eraser" | "note";
-type ModalId = "menu" | "settings" | "share" | "help" | "ai" | null;
+const AgentNetworkView = React.lazy(() => import("./orrery_live_view"));
+
+type ModalId = "agent-network" | "settings" | "share" | "help" | "ai" | null;
 type ProgressiveSurfaceMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane";
 type ProgressiveLayoutDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 type ProgressiveDepthAlign = "aligned" | "packed";
@@ -142,6 +144,7 @@ type ProgressiveNodeId =
   | "timeline-space-loose"
   | "system"
   | "radial-surface"
+  | "agent-network"
   | "scatter-surface"
   | "scatter-normal"
   | "scatter-animate"
@@ -435,12 +438,26 @@ function TopBar({
         <span className="wb-operation-mode" aria-label="Node operation mode" aria-live="polite">
           {snapshot.keyboardMode === "grab" ? "Grab" : snapshot.keyboardMode === "edit" ? "Edit" : "Navigate"}
         </span>
-        <button className="wb-board-title" type="button" onClick={() => openModal("menu")}>
+        <button className="wb-board-title" type="button" aria-label="View" popoverTarget="wb-view-menu">
           <small>{snapshot.surface}</small>
           <ChevronDown size={14} />
         </button>
+        <div id="wb-view-menu" popover="auto" onClick={event => event.currentTarget.hidePopover()}>
+          <strong>View</strong>
+          {(["tree", "logic-chart", "radial", "timeline", "system", "scatter"] as const).map(mode =>
+            <button key={mode} type="button" onClick={() => clickLegacy("view-" + mode)}
+              aria-pressed={document.documentElement.dataset.surfaceViewMode === mode}>
+              {byId("view-" + mode)?.textContent}
+            </button>)}
+          <button type="button" aria-pressed={document.documentElement.dataset.surfaceViewMode === "lane"}
+            onClick={() => setSurfaceLayout("lane", currentLayoutSpace(), laneDirectionForNavigation())}>Lane</button>
+          <button type="button" onClick={() => openModal("agent-network")}><Waypoints size={16} /> Agent Network</button>
+        </div>
       </div>
       <div className="wb-top-actions">
+        <button className="wb-pill wb-network" type="button" aria-label="Agent Network" onClick={() => openModal("agent-network")} title="Agent Network · 通信をライブで見る">
+          <Waypoints size={17} /><span>Agent Network</span>
+        </button>
         <span id="orrery-network-control-slot" />
         <span id="local-sync-control-slot" />
         <div className="wb-status-chip" title={snapshot.status}>
@@ -923,6 +940,7 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "export-json", label: "Export JSON", hint: "download map JSON", parentId: "board", action: () => clickLegacy("download-btn") },
     { id: "export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "board", action: () => clickLegacy("download-mm-btn") },
     { id: "export-vault", label: "Export to Vault", hint: "write linear notes", parentId: "board", action: () => clickLegacy("export-vault-btn") },
+    { id: "agent-network", label: "Agent Network", hint: "通信をライブで見る", parentId: "view", action: () => openModal("agent-network") },
     { id: "tree", label: "Tree surface", hint: "classic right tree", parentId: "view", action: () => clickLegacy("view-tree") },
     { id: "logic-chart-surface", label: "Logic Chart", hint: "logic templates", parentId: "view", action: () => setSurfaceLayout("logic-chart", "tight", "right") },
     { id: "logic-chart-direction", label: "Direction", hint: "layout growth axis", parentId: "logic-chart-surface" },
@@ -1429,7 +1447,8 @@ function WorkbenchApp(): React.ReactElement {
   const snapshot = useViewerSnapshot();
   const [theme, setViewerTheme] = useViewerTheme();
   const [tool, setTool] = useState<ToolId>("select");
-  const [modal, setModal] = useState<ModalId>(null);
+  const [modal, setModal] = useState<ModalId>(() =>
+    new URLSearchParams(location.search).get("surface") === "agent-network" ? "agent-network" : null);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [progressiveOpen, setProgressiveOpen] = useState(false);
   const [progressiveMode, setProgressiveMode] = useState<ProgressiveMode>("gui");
@@ -1451,13 +1470,24 @@ function WorkbenchApp(): React.ReactElement {
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [progressiveMode, progressiveOpen]);
+  const closeNetwork = useCallback(() => {
+    const url = new URL(location.href);
+    if (url.searchParams.get("surface") === "agent-network") {
+      url.searchParams.delete("surface");
+      history.replaceState(history.state, "", url);
+    }
+    setModal(null);
+  }, []);
   const modalContent = useMemo(() => {
+    if (modal === "agent-network") return (
+      <React.Suspense fallback={null}><AgentNetworkView close={closeNetwork} /></React.Suspense>
+    );
     if (modal === "settings") return <SettingsModal snapshot={snapshot} theme={theme} toggleTheme={toggleTheme} close={() => setModal(null)} />;
     if (modal === "share") return <ShareModal snapshot={snapshot} close={() => setModal(null)} />;
     if (modal === "help") return <HelpModal close={() => setModal(null)} />;
     if (modal === "ai") return <AiSidekickPanel snapshot={snapshot} close={() => setModal(null)} />;
     return null;
-  }, [modal, snapshot, theme, toggleTheme]);
+  }, [modal, snapshot, theme, toggleTheme, closeNetwork]);
   return (
     <div className="wb-shell">
       <TopBar snapshot={snapshot} theme={theme} toggleTheme={toggleTheme} openModal={setModal} />

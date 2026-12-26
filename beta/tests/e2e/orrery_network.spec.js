@@ -15,7 +15,7 @@ function observation(revision = '1') {
   return { schema: 'm3e.orrery.v1', revision, generatedAt: observedAt, sources: [{ id: 'synthetic', hostId: 'test-host', state: 'connected', observedAt, revision }], actors: [actor('alpha', 'Test Alpha'), actor('beta', 'Test Beta')], relations: [{ id: 'relation', sourceActorId: 'orrery:synthetic:test-host:alpha', targetActorId: 'orrery:synthetic:test-host:beta', type: 'handoff', evidenceIds: ['mail'], provenance }], evidence: [{ id: 'mail', sourceActorId: 'orrery:synthetic:test-host:alpha', targetActorId: 'orrery:synthetic:test-host:beta', sentAt: observedAt, subject: 'Synthetic evidence', body: 'Delivery is not completion.', deliveryState: 'submitted', provenance }], attention: [] };
 }
 
-async function setup(page, request) {
+async function isolatedMap(page, request) {
   const id = `orrery-${Date.now()}`;
   const node = (id, parentId, children, text) => ({ id, parentId, children, text, nodeType: 'text', collapsed: false, details: '', note: '', link: '', attributes: {} });
   const state = { rootId: 'root', nodes: { root: node('root', null, ['task'], 'Authoring root'), task: node('task', 'root', [], 'Human task') } };
@@ -33,6 +33,11 @@ async function setup(page, request) {
       close() { this.closed = true; }
     };
   });
+  return id;
+}
+
+async function setup(page, request) {
+  const id = await isolatedMap(page, request);
   await page.goto(`/viewer.html?localMapId=${id}&network=1`);
   await expect.poll(async () => {
     const cards = await runtimeCards(page);
@@ -191,4 +196,97 @@ test('configured live observation reaches the isolated Viewer without transport 
   expect(errors).toEqual([]);
   // Private local artifact only; real observation labels must never enter Git.
   await page.screenshot({ path: info.outputPath('live-network-private.png'), fullPage: true });
+});
+
+test('Agent Network shows only new traffic in motion, retains history on disconnect and returns to the original map', async ({ page, request }) => {
+  const id = await isolatedMap(page, request);
+  const before = (await (await request.get(`/api/maps/${id}`)).json()).state;
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(`/viewer.html?localMapId=${id}`);
+  await expect(page.locator('#meta')).toHaveAttribute('data-selected-node-id', 'root');
+  const camera = () => page.locator('#canvas').evaluate(el => el.style.transform);
+  const initial = await camera();
+  await page.locator('.wb-board-title').click();
+  await page.locator('#wb-view-menu').getByRole('button', { name: 'Agent Network' }).click();
+  const view = page.getByRole('dialog', { name: 'Agent Network' });
+  await expect(view).toBeVisible();
+  const publish = snapshot => page.evaluate(data => {
+    window.__orreryTestStream.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) }));
+  }, snapshot);
+  await publish(observation());
+  await expect(view.locator('.an-speech')).toHaveText('Delivery is not completion.');
+  await expect(view.locator('.an-packet')).toHaveCount(0);
+  const next = observation('2');
+  next.evidence[0].sentAt = observation().evidence[0].sentAt;
+  next.evidence.push({ ...next.evidence[0], id: 'new', body: '折り返し', sentAt: next.generatedAt,
+    sourceActorId: next.actors[1].id, targetActorId: next.actors[0].id });
+  next.relations.push({ ...next.relations[0], id: 'reply', evidenceIds: ['new'],
+    sourceActorId: next.actors[1].id, targetActorId: next.actors[0].id });
+  await publish(next);
+  await expect(view.locator('[data-role="送信元"] strong')).toHaveText('Test Beta');
+  await expect(view.locator('[data-role="宛先"] strong')).toHaveText('Test Alpha');
+  const packet = view.locator('.an-packet');
+  await expect(packet).toBeVisible();
+  const progress = await packet.evaluate(async el => {
+    const animation = el.getAnimations()[0];
+    await animation.finished;
+    return [el.isConnected, getComputedStyle(el).offsetDistance];
+  });
+  expect(progress).toEqual([true, '100%']);
+  await expect(packet).toHaveCount(0);
+  await publish(next);
+  await expect(view.locator('.an-message')).toHaveCount(2);
+  await expect(packet).toHaveCount(0);
+  await view.locator('.an-message').last().click();
+  await expect(view.locator('.an-speech')).toHaveText('Delivery is not completion.');
+  await page.evaluate(() => window.__orreryTestStream.onerror());
+  await expect(view.getByRole('status')).toContainText('接続が切れました');
+  await expect(view.locator('.an-message')).toHaveCount(2);
+  await publish(next);
+  await expect(view.getByRole('status')).toHaveText('LIVE');
+  await expect(packet).toHaveCount(0);
+  await view.getByText('最新に戻る').click();
+  await expect(view.locator('.an-speech')).toHaveText('折り返し');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  expect(await page.evaluate(() => window.__orreryTestStream.closed)).toBe(true);
+  await expect(page.locator('#meta')).toHaveAttribute('data-selected-node-id', 'root');
+  expect(await camera()).toEqual(initial);
+  expect((await (await request.get(`/api/maps/${id}`)).json()).state).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('Agent Network deep link follows all recipients, lets a reader inspect one and closes without editing the map', async ({ page, request }) => {
+  const id = await isolatedMap(page, request);
+  await page.goto(`/viewer.html?localMapId=${id}&surface=agent-network`);
+  const dialog = page.getByRole('dialog', { name: 'Agent Network' });
+  await expect(dialog).toBeVisible();
+  await page.waitForFunction(() => !!window.__orreryTestStream);
+  const send = snapshot => page.evaluate(data => {
+    window.__orreryTestStream.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) }));
+  }, snapshot);
+  const blank = { ...observation(), actors: [], evidence: [], relations: [], sources: [] };
+  await send(blank);
+  await expect(dialog.getByRole('status')).toHaveText('観測元が未設定です');
+  await send({ ...blank, sources: observation().sources });
+  await expect(dialog.locator('.an-empty')).toContainText('最初の通信を待っています');
+  const multicast = observation('2');
+  const other = { ...multicast.actors[1], externalId: 'other', id: 'orrery:synthetic:test-host:other', name: 'codex-bj5nil788' };
+  multicast.actors.push(other);
+  multicast.evidence.push({ ...multicast.evidence[0], id: 'also', targetActorId: other.id });
+  multicast.relations.push({ ...multicast.relations[0], id: 'copy', evidenceIds: ['also'], targetActorId: other.id });
+  await send(multicast);
+  await expect(dialog.locator('.an-packet')).toHaveCount(2);
+  await expect(dialog.locator('[data-role="宛先"]')).toHaveCount(2);
+  await expect(dialog).not.toContainText(other.name);
+  await dialog.locator('.an-message').last().click();
+  await expect(dialog.locator('[data-role="宛先"]')).toHaveCount(1);
+  await expect(dialog.locator('[data-role="宛先"] strong')).toHaveText('Test Beta');
+  await dialog.getByRole('button', { name: 'マップに戻る' }).click();
+  await expect(dialog).toHaveCount(0);
+  const params = new URL(page.url()).searchParams;
+  expect(params.get('surface')).toBeNull();
+  expect(params.get('localMapId')).toBe(id);
 });

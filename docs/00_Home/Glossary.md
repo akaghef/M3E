@@ -3,7 +3,7 @@
 M3E プロジェクト固有の語、および揺れがちな語を正規化する辞書。
 **新しい語を skill / map / code に持ち込む前にここへ登録する**。揺れを見つけたら正規語を決めて記載する。
 
-最終更新: 2026-12-14
+最終更新: 2026-12-27
 
 ---
 
@@ -35,6 +35,7 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | **edge port** | ノード矩形上の**接続点**。`side = left / right / top / bottom` と座標を持つ幾何要素 | edge, EdgeStyle, LinkPort | 実装 `beta/src/shared/edge_port.ts` の `EdgePortSide` / `EdgePortPoint` / `EdgePorts`。`selectPorts(srcRect, dstRect, branchDirection)` が選ぶ対象。**seam port とは無関係の別概念** |
 | **LinkPort** | relation edge に保存される端点指定。`auto / left / right / top / bottom` | edge port, relation edge | `edge port` をデータとして持つもの。`auto` の意味が fixed-side sanitize と齟齬あり（reconcile 対象）|
 | **EdgeStyle** | parent edge の**描画スタイル**。`orthogonal / line / curve / force-link` | parent edge, LinkStyle, Surface View | `LinkStyle` は relation edge の描画スタイル（default/dashed/soft/emphasis）。[map_layout_modes.md](../03_Spec/map_layout_modes.md) の Surface View の `edge` option（型名 `SurfaceViewEdge`）は parent edge に適用する。Lane は parent edge を線として描かず、この option を持たない。Lane の relation edge は既存の経路設定に従う。実装正本は `beta/src/shared/edge_route.ts`（型名 `EdgeRouteStyle`、canon 値と一致）。`layout_port.ts` の `LayoutEdgeRoute`(elbow/bezier/straight) と `LayoutLinkRoute`(simple-bezier/orthogonal/straight) は drift で reconcile 対象 |
+| **Agent Network** | 通信を観測する間だけ開く View。参加者、向き、新しい通信と履歴を表示する | Viewer, Surface View, Topology | 開閉や新着でマップの内容・配置を変更しない。[観測仕様](../../.kiro/specs/agent-orrery-map/agent-network.md) |
 | **Surface View** | 同じ Topology を表示・配置する方式 | Layout, Topology, Tree, Axial, Radial, Disperse, System, Lane | 正本は `Tree / Axial / Radial / Disperse / System / Lane`。View の切替だけでは永続 Topology を変えない。`Lane` は root 直下の子 node を並行するレーンとして並べ、孫 node 間の relation edge を主線として表示する。詳細は [map_layout_modes.md](../03_Spec/map_layout_modes.md) を参照 |
 | **先祖 (ancestor)** | ある node からparent edge を親方向へ辿って到達する node。親、祖父母、root を含むが、起点 node 自身は含まない | node, parent edge, 子孫, パンくず | パンくず表示は、現在位置の node に至る**先祖 chain**を root から順に表示する |
 | **子孫 (descendant)** | ある node からparent edge を子方向へ1段以上辿って到達する node。起点 node 自身は含まない | node, parent edge, 先祖, 部分木 | node copy は、選択 node を根とする部分木、すなわち選択 node とその**全子孫**を複製する仕様 |

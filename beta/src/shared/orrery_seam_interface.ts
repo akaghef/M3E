@@ -141,9 +141,8 @@ export interface OrrerySnapshotReader {
   close(): void;
 }
 
-export interface OrrerySourceConfig {
+export type OrrerySourceConfig = {
   id: string;
   hostId: string;
   path: string;
-  format: "codex-app-v1" | "orrery-v1";
-}
+} & ({ format: "codex-app-v1" | "orrery-v1" } | { format: "orrery-mail"; port: number });

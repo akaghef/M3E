@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { watchOrreryMail } from "./orrery_mail";
 import { emptyOrrerySnapshot, markOrrerySourceUnavailable, mergeOrrerySnapshots, normalizeCodexAppSnapshot, reconcileOrrerySnapshot, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrreryActor, OrreryActorFocus, OrrerySnapshot, OrrerySnapshotReader, OrrerySourceConfig } from "../shared/orrery_seam_interface";
 
@@ -34,23 +35,25 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
     const identities = new Set<string>();
     options.sources = values.map((value) => {
       if (!value || typeof value !== "object" || typeof value.id !== "string" || typeof value.hostId !== "string" || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.id) || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.hostId)
-        || typeof value.path !== "string" || !path.isAbsolute(value.path) || !["codex-app-v1", "orrery-v1"].includes(value.format)) throw new Error();
+        || typeof value.path !== "string" || !path.isAbsolute(value.path) || !["codex-app-v1", "orrery-v1", "orrery-mail"].includes(value.format)) throw new Error();
+      if (value.format === "orrery-mail" && (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)) throw new Error();
       const key = JSON.stringify([value.id, value.hostId]);
       if (identities.has(key)) throw new Error();
       identities.add(key);
-      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format };
+      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.format === "orrery-mail" ? { port: value.port } : {}) };
     });
   } catch { options.sources = []; options.configurationProblem = "configuration_invalid"; }
   return options;
 }
 
-/** One server-owned, bounded file poller. Never discovers paths or reads raw session/mail stores. */
+/** Only explicitly configured observation sources. No raw session or mailbox access. */
 export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntimeOptionsFromEnv()): OrrerySnapshotReader & {
   refresh(): void;
   setMcpFocus(actorId: string, contextId: string, focus: OrreryActorFocus | null): void;
 } {
   const now = options.now ?? Date.now;
-  const configs = options.sources ?? [];
+  const configs = (options.sources ?? []).filter(source => source.format !== "orrery-mail");
+  const mail = new Map<OrrerySourceConfig, OrrerySnapshot>();
   const listeners = new Set<(snapshot: OrrerySnapshot) => void>();
   const lastGood = new Map<string, OrrerySnapshot>();
   const mcpFocus = new Map<string, { contextId: string; focus: OrreryActorFocus }>();
@@ -69,10 +72,11 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
     };
     for (const listener of listeners) { try { listener(structuredClone(snapshot)); } catch { /* isolate disconnected subscribers */ } }
   }
+  let fileInputs: OrrerySnapshot[] = [];
   function refresh(): void {
     if (closed) return;
     const timestamp = new Date(now()).toISOString();
-    const inputs: OrrerySnapshot[] = configs.map((config): OrrerySnapshot => {
+    fileInputs = configs.map((config): OrrerySnapshot => {
       const key = keyFor(config), previous = lastGood.get(key);
       let value: OrrerySnapshot;
       let problem = "source_invalid";
@@ -102,7 +106,7 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
         }
         if (previous && Date.parse(value.generatedAt) < Date.parse(previous.generatedAt)) { problem = "source_out_of_order"; throw new Error(); }
         // Reject cross-source identity collisions before changing the accepted value.
-        mergeOrrerySnapshots([...lastGood.entries()].filter(([other]) => other !== key).map(([, item]) => item).concat(value), timestamp);
+        mergeOrrerySnapshots([...lastGood.entries()].filter(([other]) => other !== key).map(([, item]) => item).concat(value, ...mail.values()), timestamp);
         lastGood.set(key, value);
       } catch (error) {
         if ((error as Error).message === "orrery_stale_snapshot") problem = "source_out_of_order";
@@ -116,6 +120,11 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       // This backend never advertises execution capability, even if a producer does.
       return { ...value, actors: value.actors.map((actor) => ({ ...actor, capabilities: [] })) };
     });
+    combine();
+  }
+  function combine(): void {
+    const timestamp = new Date(now()).toISOString();
+    const inputs = fileInputs.concat([...mail.values()]);
     if (!inputs.length) inputs.push({ ...emptyOrrerySnapshot(timestamp), sources: [{ id: "orrery", hostId: "local", state: "disabled", observedAt: null, revision: null, ...(options.configurationProblem ? { problem: options.configurationProblem } : {}) }] });
     const next = mergeOrrerySnapshots(inputs, timestamp);
     const nextSignature = JSON.stringify({ ...next, generatedAt: "" });
@@ -123,6 +132,26 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
     signature = nextSignature;
     baseRevision = next.revision;
     publish({ ...next, actors: next.actors.map(actor => projectFocus(actor, mcpFocus.get(actor.id)?.focus)) });
+  }
+  const stopMail: Array<() => void> = [];
+  for (const config of options.sources ?? []) {
+    if (config.format !== "orrery-mail") continue;
+    const unavailable: OrrerySnapshot = {
+      ...emptyOrrerySnapshot(new Date(now()).toISOString()),
+      sources: [{ id: config.id, hostId: config.hostId, state: "unobservable", observedAt: null, revision: null, problem: "mail_unavailable" }],
+    };
+    mail.set(config, unavailable);
+    stopMail.push(watchOrreryMail(config, observation => {
+      if (closed) return;
+      const last = mail.get(config)!;
+      mail.set(config, observation ?? markOrrerySourceUnavailable(last, "mail_unavailable"));
+      try { combine(); }
+      catch {
+        // A conflicting source must not poison future file updates.
+        mail.set(config, markOrrerySourceUnavailable(last, "mail_invalid"));
+        combine();
+      }
+    }));
   }
   refresh();
   const timer = configs.length ? setInterval(refresh, bounded(options.pollMs, 2000, 10, 60000)) : undefined;
@@ -145,6 +174,6 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       focusRevision++;
       publish({ ...snapshot, generatedAt: new Date(now()).toISOString(), actors });
     },
-    close() { closed = true; if (timer) clearInterval(timer); listeners.clear(); mcpFocus.clear(); },
+    close() { closed = true; stopMail.forEach(stop => stop()); if (timer) clearInterval(timer); listeners.clear(); mcpFocus.clear(); },
   };
 }

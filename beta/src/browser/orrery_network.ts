@@ -38,6 +38,7 @@ export class OrreryNetwork {
   private frame = 0;
   private stream: EventSource | null = null;
   private canvasObservation = false;
+  private liveView?: (snapshot: OrrerySnapshot | null, connected: boolean) => void;
   private observationAvailable = false;
   private abort: AbortController | null = null;
   private generation = 0;
@@ -57,7 +58,8 @@ export class OrreryNetwork {
 
   constructor(private readonly host: NetworkHost) {
     this.toggle.id = "orrery-network-toggle";
-    this.toggle.textContent = "NETWORK";
+    this.toggle.textContent = "Map + Network";
+    this.toggle.title = "マップに通信を重ねて表示";
     this.toggle.type = "button";
     this.toggle.className = "wb-pill";
     this.toggle.setAttribute("aria-pressed", "false");
@@ -152,7 +154,7 @@ export class OrreryNetwork {
       }, true);
     }
     document.addEventListener("keydown", event => {
-      if (!this.enabled || !this.selected) return;
+      if (this.liveView || !this.enabled || !this.selected) return;
       if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable=true]")) {
         // Keep native input behavior (including range arrows), but never let it
         // reach the Viewer's document-level authoring shortcuts.
@@ -166,7 +168,18 @@ export class OrreryNetwork {
       if (event.key === "Escape") { this.selected = null; this.updateDetail(); host.render(); }
       event.preventDefault(); event.stopImmediatePropagation();
     }, true);
+    // The ad hoc view, map overlay and Agent Pane share one EventSource.
+    window.addEventListener("m3e:observe-network", event => {
+      const { render, signal } = (event as CustomEvent).detail;
+      this.liveView = render;
+      signal.addEventListener("abort", () => {
+        if (this.liveView === render) { this.liveView = undefined; this.syncObservation(); }
+      }, { once: true });
+      this.syncObservation();
+      if (this.snapshot) render(this.snapshot, this.observationAvailable);
+    });
     window.addEventListener("pagehide", () => this.disconnect());
+    window.addEventListener("pageshow", event => { if (event.persisted) this.syncObservation(); });
     if (new URLSearchParams(location.search).get("network") === "1") this.setEnabled(true);
   }
 
@@ -191,30 +204,35 @@ export class OrreryNetwork {
   }
 
   private syncObservation(): void {
-    if (!this.enabled && !this.canvasObservation) {
+    if (!this.enabled && !this.canvasObservation && !this.liveView) {
       this.disconnect();
       this.snapshot = null;
     } else if (!this.stream) {
       const generation = this.generation;
       this.transport = "connecting";
-      this.abort = new AbortController();
-      void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
-        if (!response.ok) throw new Error("runtime_unavailable");
-        return response.json();
-      }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
-        if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
-      });
+      // The SSE handshake carries the initial snapshot. Only the legacy overlay
+      // and Agent Pane need the separate bootstrap request.
+      if (!this.liveView) {
+        this.abort = new AbortController();
+        void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
+          if (!response.ok) throw new Error("runtime_unavailable");
+          return response.json();
+        }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
+          if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
+        });
+      }
       this.stream = new EventSource("/api/orrery/events");
       this.stream.addEventListener("snapshot", event => {
         if (generation !== this.generation) return;
         try { this.accept(JSON.parse((event as MessageEvent).data)); }
-        catch { this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
+        catch { this.observationAvailable = false; this.liveView?.(this.snapshot, false); this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
       });
       this.stream.onerror = () => {
         if (generation !== this.generation) return;
         this.observationAvailable = false;
         this.host.observe?.(null);
         this.transport = "disconnected — last observation retained";
+        this.liveView?.(this.snapshot, false);
         this.updateDetail();
       };
     }
@@ -241,6 +259,7 @@ export class OrreryNetwork {
     this.snapshot = next;
     this.observationAvailable = true;
     this.transport = next.sources.map(source => `${source.hostId}: ${source.state}`).join(" · ") || "no observation source";
+    this.liveView?.(next, true);
     if (this.canvasObservation) this.host.observe?.(next);
     if (this.flowReady) this.queueFlows(next.evidence.filter(evidence => !previous.has(evidence.id)));
     this.flowReady = true;
@@ -297,6 +316,19 @@ export class OrreryNetwork {
       result.pos[node.id] = { x: node.x - node.w / 2, y: node.y, w: node.w, h: node.h, depth: 1 };
       result.totalWidth = Math.max(result.totalWidth, node.x + node.w / 2 + 80);
       result.totalHeight = Math.max(result.totalHeight, node.y + node.h / 2 + 80);
+    }
+    // The initial host grid is axis aligned. Give long links a separate arc
+    // so they remain visible and selectable past the intervening cards.
+    for (const id of this.projection.runtimeLinkIds) {
+      const link = this.projection.state.links?.[id];
+      if (!link) continue;
+      const a = result.pos[link.sourceNodeId], b = result.pos[link.targetNodeId];
+      if (!a || !b) continue;
+      if (a.y === b.y && Math.abs(a.x - b.x) > a.w + b.w) {
+        link.sourcePort = link.targetPort = a.x < b.x ? "top" : "bottom";
+      } else if (a.x === b.x && Math.abs(a.y - b.y) > a.h + b.h) {
+        link.sourcePort = link.targetPort = a.y < b.y ? "right" : "left";
+      }
     }
     return result;
   }
