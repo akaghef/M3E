@@ -8827,6 +8827,13 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   if (scatter) request.guide = lineSelection.guideLine();
   directSelection = scatter ? new DirectSelection(request, currentDisperseOptions().neighbourEmphasis) : null;
   directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
+  if (liveNetwork) {
+    for (const edge of request.edges) {
+      if (!edge.label || edge.labelY == null) continue;
+      edge.labelBackground = true;
+      edge.labelY -= 10;
+    }
+  }
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);
   const presentation = built.presentation;
@@ -14936,7 +14943,8 @@ function startNetworkProjection(network: NetworkProjection): void {
     for (const edge of request.edges) {
       const start = network.pulses.get(edge.id);
       if (start == null) continue;
-      const t = (now - start) / 1500;
+      if (!start) network.pulses.set(edge.id, now);
+      const t = start ? (now - start) / 1500 : 0;
       edge.progress = t >= 1 ? undefined : t;
       changed.add(edgePaintOwner(edge));
       commands.push(...edgeCommands(edge, request.surface, request.theme));

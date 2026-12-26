@@ -18,6 +18,7 @@ export interface NodeDerivedValue {
 export interface NodeDerivedValues {
   [name: `${string}:derived:${string}`]: NodeDerivedValue;
   lineage?: Lineage;
+  labelOffsetY?: number;
 }
 
 /**

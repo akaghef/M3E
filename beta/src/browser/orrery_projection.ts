@@ -36,7 +36,7 @@ export class NetworkProjection {
     }
     const available = snapshot.sources.filter(s => s.state === "connected");
     if (!available.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
-    const messages = [...snapshot.evidence].sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+    const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
     const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id));
     const root = state.nodes[state.rootId]!;
@@ -75,7 +75,7 @@ export class NetworkProjection {
       if (newest) this.latest = line;
       if (!links[id]) {
         links[id] = { id, sourceNodeId: from.id, targetNodeId: to.id, direction: "forward",
-          relationType: "misc:agent-mail", label: newest ? Array.from(text(m)).slice(0, 28).join("") : undefined };
+          label: newest ? Array.from(text(m)).slice(0, 28).join("") : undefined };
       }
       for (const k of [id, from.id, to.id]) {
         const lines = this.history.get(k) ?? [];
@@ -83,7 +83,7 @@ export class NetworkProjection {
         this.history.set(k, lines);
       }
       if (before && !known.has(m.id) && before.sources.some(s => s.id === m.provenance.sourceId &&
-          s.hostId === m.provenance.hostId && s.state === "connected")) this.pulses.set(id, performance.now());
+          s.hostId === m.provenance.hostId && s.state === "connected")) this.pulses.set(id, 0);
     }
     root.children = actors.map(a => a.id);
     state.nodes = nodes;

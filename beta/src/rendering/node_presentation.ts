@@ -51,6 +51,17 @@ export function prepareNodePresentation(scene: DirectSceneRequest): NodePresenta
     if (values.activity === "ask" || values.activity === "question") attention.push(node);
     else if (values.state === "running") running.push(node);
   }
+  // Disperse anchors links at the portrait. Keep the name clear of horizontal arrows.
+  for (const edge of scene.edges) {
+    if (edge.kind !== "graph-link" || edge.visible === false || edge.opacity === 0) continue;
+    const a = byId.get(edge.sourceNodeId), b = byId.get(edge.targetNodeId);
+    if (!a || !b || a.surface !== "scatter") continue;
+    const [left, right] = a.visual.x < b.visual.x ? [a, b] : [b, a];
+    const dy = right.visual.y - left.visual.y;
+    if (Math.abs(dy) < (right.visual.x - left.visual.x) * 0.28) {
+      left.derived!.labelOffsetY = (dy > 1 ? -1 : 1) * Math.min(16, left.visual.h / 3);
+    }
+  }
   if (running.length || attention.length) {
     const raised = new Set([...running, ...attention]);
     scene.nodes = scene.nodes.filter(node => !raised.has(node)).concat(running, attention);

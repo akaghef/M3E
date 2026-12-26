@@ -42,6 +42,7 @@ export interface DirectNode {
 
 export interface DirectEdge {
   progress?: number;
+  labelBackground?: boolean;
   id: string;
   kind: "edge" | "graph-link";
   relationType?: string;

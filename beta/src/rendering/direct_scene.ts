@@ -103,8 +103,8 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
     const fill = graphLink ? theme.linkLabel : theme.edgeLabel;
     const textWidth = labelWidth(edge.label, fontSize);
     const textX = edge.labelX - textWidth / 2;
-    if (graphLink && (surface === "tree" || edge.progress != null)) {
-      const pillW = Math.max(48, edge.label.length * 7 + 18);
+    if (graphLink && (surface === "tree" || edge.labelBackground)) {
+      const pillW = Math.max(48, Math.ceil(textWidth) + 18);
       const pillX = edge.labelX - pillW / 2;
       const pillY = edge.labelY - 14;
       commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({

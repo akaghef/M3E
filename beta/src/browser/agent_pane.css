@@ -24,7 +24,7 @@
   right: calc(var(--agent-pane-width) + 14px);
 }
 
-#orrery-network-control-slot:has(> #agent-pane-toggle) {
+#orrery-network-control-slot:not([hidden]):has(> #agent-pane-toggle) {
   display: inline-flex;
 }
 

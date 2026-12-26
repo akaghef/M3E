@@ -98,7 +98,7 @@ const painter: NodePainter = {
     if (input.text) {
       const fontSize = input.fontSize || 16;
       const fill = input.selected ? "#6f39ff" : (input.attributes["m3e:color"] || input.theme.label);
-      commands.push(textCommand(input.text, CIRCLE + 10, CIRCLE / 2 + fontSize * 0.35, fontSize, paintStyle({ fill }), {
+      commands.push(textCommand(input.text, CIRCLE + 10, CIRCLE / 2 + fontSize * 0.35 + (input.derived?.labelOffsetY ?? 0), fontSize, paintStyle({ fill }), {
         font: fontCss(fontSize, input.selected ? 600 : 450, false, input.theme.fontFamily),
         decoration: input.primary && !input.isRoot ? "underline" : "none",
         editorBody: true,
