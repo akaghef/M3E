@@ -179,7 +179,7 @@ If this context check is missing, the task is considered not started.
 
 Follow [Worktree Separation Rules](docs/06_Operations/Worktree_Separation_Rules.md), the canonical policy for all agents.
 
-- Use isolated `codex/<task>` worktrees for implementation and conflicting writes.
+- Use isolated `codex/<task>` worktrees for code changes only. Never create a worktree or branch for a documentation-only change: edit and commit it directly on `dev-beta` in the primary checkout (akaghef, 2026-12-27).
 - The task owner reviews, tests, commits, integrates into `dev-beta`, and pushes directly. No mandatory PR or human merge queue.
 - Pushes to `dev-beta` pass `.githooks/pre-push`. The hook checks the committed range from the remote's previous tip and runs only the checks of the areas the change touches (`scripts/ops/ci-areas.json`; a file outside every area runs the full preflight), as defined in [Worktree Separation Rules](docs/06_Operations/Worktree_Separation_Rules.md#統合手順). Enable it once per checkout with `scripts/ops/install-git-hooks.sh`. Never bypass it with `--no-verify`. Since 2026-12-18 dev-beta pushes trigger no GitHub Actions (akaghef, speed first): a passed pre-push preflight completes delivery. Push CI and `scripts/ops/watch-ci.sh` apply to main.
 - Serialize integration/build/restart using the channel policy local lock; ORRERY reservations apply only while explicitly activated. Preserve unrelated dirty work.

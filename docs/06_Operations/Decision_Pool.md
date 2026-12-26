@@ -5,11 +5,21 @@
 
 ---
 
-## 2026-12-27-003
+## 2026-12-27-004
 
 - あかげふ「icon表示でコミュニケーショングラフとか作ったやんな」「完璧に作れ　お前のゴミUIは求めていない」
 - 決定。Agent Network は既存の agent-icon と M3E の共通描画、操作を使う。専用の画面を作らない。
 - 実装判断。観測を一時的な Disperse の node と relation edge に投影する。Circular は配置の選択肢にとどめる。
+
+## 2026-12-27-003
+
+- Date: 2026-12-27
+- Topic: 文書だけの変更で worktree を作らない
+- Status: あかげふが指定
+- Decision: 文書だけの変更では worktree も作業枝も作らず、通常の checkout の `dev-beta` で直接編集する。worktree はコード変更に使う。
+- Why: これまでの規則が「競合し得る文書変更」と既存文書の編集にも worktree を必須としていたため、文書改定のたびに worktree が増え、65 本まで溜まった。
+- Source: 2026-12-27 あかげふ「文書改定だけでworktree作るのは馬鹿なので即刻変えろ」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)、[Documentation_Rules.md](./Documentation_Rules.md)、[../protocols/persistent-rule-change-protocol.md](../protocols/persistent-rule-change-protocol.md)、[../../AGENTS.md](../../AGENTS.md)
 
 ## 2026-12-27-002
 

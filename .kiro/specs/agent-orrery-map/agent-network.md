@@ -13,7 +13,7 @@
 
 ## 設計と作業
 
-[既存の描画を使う決定](../../../docs/06_Operations/Decision_Pool.md#2026-12-27-003) に従い、Viewer が保存先を持たない一時的な Disperse を開く。agent-icon と relation edge を通常の描画へ渡し、送信時の光点も共通の edge の描画命令で更新する。表示するのは Actor Instance と観測された関係である。保存する Surface View の配置規則は増やさない。通常 Viewer の NETWORK と同じ観測ストリームを購読し、既存マップへの重ね表示も残す。実行時の配置・選択はこの表示の中に閉じる。内容は観測元が渡した文字列として表示する。
+[既存の描画を使う決定](../../../docs/06_Operations/Decision_Pool.md#2026-12-27-004) に従い、Viewer が保存先を持たない一時的な Disperse を開く。agent-icon と relation edge を通常の描画へ渡し、送信時の光点も共通の edge の描画命令で更新する。表示するのは Actor Instance と観測された関係である。保存する Surface View の配置規則は増やさない。通常 Viewer の NETWORK と同じ観測ストリームを購読し、既存マップへの重ね表示も残す。実行時の配置・選択はこの表示の中に閉じる。内容は観測元が渡した文字列として表示する。
 
 観測経路は [既存の契約](../../../beta/src/shared/orrery_seam_interface.ts) を使う。ローカルの Dashboard に接続する場合は明示設定した Mail の通知を受けて公開 API から直近の送信を読み、観測として配信する。Mail のデータベース、認証情報、個別の会話ログを Viewer は開かない。Herdr と Mail の別々の観測は名前で同一視しない。
 
