@@ -464,7 +464,7 @@ function TopBar({
       </div>
       <div className="wb-top-actions">
         <span id="orrery-network-control-slot" hidden={observingNetwork} />
-        <span id="local-sync-control-slot" />
+        <span id="local-sync-control-slot" hidden={observingNetwork} />
         <div className="wb-status-chip" title={snapshot.status}>
           <Cloud size={14} />
           <span>{snapshot.cloud.replace("Cloud: ", "")}</span>

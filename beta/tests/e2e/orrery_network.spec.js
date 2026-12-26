@@ -263,6 +263,16 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   await send(multicast);
   await expect.poll(async () => (await read(page))?.graphLinks.filter(e => typeof e.progress === "number").length).toBe(2);
   expect((await read(page)).nodes.map(n => n.label)).not.toContain(other.name);
+  const positions = async () => Object.fromEntries((await read(page)).nodes.map(n => [n.id, [n.x, n.y]]));
+  const original = await positions();
+  const closing = structuredClone(multicast);
+  closing.actors.reverse();
+  const pair = { sourceActorId: other.id, targetActorId: multicast.actors[1].id };
+  closing.evidence.push({ ...closing.evidence[0], ...pair, id: "closure", body: "応答" });
+  closing.relations.push({ ...closing.relations[0], ...pair, id: "closing", evidenceIds: ["closure"] });
+  await send(closing);
+  await expect.poll(async () => (await read(page)).graphLinks.length).toBe(3);
+  expect(await positions()).toEqual(original);
   await clickNode(page, multicast.actors[0].id);
   await expect(page.locator('.wb-right-panel')).toContainText('Test Alpha');
   await page.locator('.wb-board-title').click();

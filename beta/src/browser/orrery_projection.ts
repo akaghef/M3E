@@ -39,6 +39,8 @@ export class NetworkProjection {
     const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
     const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id));
+    for (const a of actors) if (!this.slots.has(a.id)) this.slots.set(a.id, this.slots.size);
+    actors.sort((a, b) => this.slots.get(a.id)! - this.slots.get(b.id)!);
     const root = state.nodes[state.rootId]!;
     const nodes: AppState["nodes"] = { [root.id]: root };
     const links: Record<string, GraphLink> = {};
@@ -47,7 +49,6 @@ export class NetworkProjection {
     this.history.clear();
     this.latest = "";
     for (const a of actors) {
-      if (!this.slots.has(a.id)) this.slots.set(a.id, this.slots.size);
       const i = this.slots.get(a.id)!;
       const name = nameOf(a, i);
       const n = (names.get(name) ?? 0) + 1;

@@ -8252,7 +8252,9 @@ function buildLayout(state: AppState): LayoutResult {
       const order = ids.filter(id => visibleNodeIds.has(id));
       const pos: LayoutResult["pos"] = {};
       for (const id of order) pos[id] = position(id, 0, 0, viewState.collapsedIds.has(id));
-      const relations = graphLinks.flatMap(link => {
+      // Mail can change the graph on every turn. Keep each participant at their
+      // arrival position while the roster stays the same, even on a reply.
+      const relations = liveNetwork ? [] : graphLinks.flatMap(link => {
         const sourceNodeId = scatterRenderNodeIdFor(state, link.sourceNodeId, pos);
         const targetNodeId = scatterRenderNodeIdFor(state, link.targetNodeId, pos);
         return sourceNodeId && targetNodeId && !isParentChildPair(state.nodes[sourceNodeId], state.nodes[targetNodeId])
