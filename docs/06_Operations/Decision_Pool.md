@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-12-27-002
+
+- Date: 2026-12-27
+- Topic: details がある node は、ホバーで details を表示する
+- Status: あかげふが指定（表示の詳細は設計案で、未確定）
+- Decision:
+  - node に `details` がある場合は、それを表示する機能を付け加える。
+- Context: Akaghef-System の全体構成図の HTML は、node と edge のホバーで説明を出す。M3E のホバー表示は、ローカルの Markdown ファイルを指す node でそのファイルの中身を出すだけで、`details` は出さない。
+- Open（agent の推奨を併記）:
+  - 出し方。推奨: 今のホバー表示（`scheduleMarkdownHoverOpen`、開くまで 400 ms、閉じるまで 300 ms、クリックで固定）を使い、`markdown:true` の指定を必要としない（以前の「preview はノード属性 `markdown:true` で opt-in」は details には当てはめない）。
+  - `details` と Markdown ファイルの両方がある node。推奨: `details` を先に出し、ファイルは「文書を開く」で同じ枠に出す。
+  - `details` があることの目印。推奨: node の端に小さな印を出す。
+  - edge の説明と、`details` の編集（画面と MCP）。推奨: 別の段階で作る。
+- Source: 2026-12-27 あかげふ「機能を付け加える。detailがある場合はそれが表示されるようにしたい。」
+
 ## 2026-12-27-001
 
 - Date: 2026-12-27
