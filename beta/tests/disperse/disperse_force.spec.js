@@ -119,17 +119,17 @@ test('edit, insert, collapse, Undo/Redo and scope navigation keep the shared for
 
 test('WebGL node and GraphLink authoring use the same canonical commands as SVG', async ({ page }) => {
   await load(page,12); await stop(page);
-  await page.locator('#scatter-add-edge').dispatchEvent('click');
+  await page.keyboard.press('e');
   let p=await point(page,'node4'); await page.mouse.click(p.x,p.y);
   p=await point(page,'node5'); await page.mouse.click(p.x,p.y);
   await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getSnapshot().graphLinks.length)).toBe(1);
   await expect.poll(()=>page.evaluate(()=>window.disperseDiagnostics().snapshot.links.length)).toBe(1);
   await stop(page);
-  await page.locator('#scatter-add-node').dispatchEvent('click');
+  await page.keyboard.press('v');
   await page.mouse.click(900,600);
   await expect(page.locator('#meta')).toContainText('nodes: 14');
   await expect.poll(()=>page.evaluate(()=>window.disperseDiagnostics().snapshot.nodes.length)).toBe(13);
-  await page.locator('#scatter-normal').dispatchEvent('click');
+  await page.keyboard.press('Escape');
   await stop(page);
 });
 
