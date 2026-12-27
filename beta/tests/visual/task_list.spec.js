@@ -46,11 +46,13 @@ async function clickBox(page, { x, y, width, height }, options = {}) {
   await page.mouse.click(x + width / 2, y + height / 2, options);
   for (const key of options.modifiers ?? []) await page.keyboard.up(key);
 }
-async function clickRow(page, nodeId, options) {
+/** Where the title of the row begins. */
+async function rowBox(page, nodeId) {
   const { act: { label }, viewport } = (await parts(page)).find(({ act }) => act.kind === "select" && act.nodeId === nodeId);
   const { zoom } = (await read(page)).camera;
-  await clickBox(page, { ...viewport, x: viewport.x + label.x * zoom, width: Math.min(60, label.w * zoom) }, options);
+  return { ...viewport, x: viewport.x + label.x * zoom, width: Math.min(60, label.w * zoom) };
 }
+const clickRow = async (page, nodeId, options) => clickBox(page, await rowBox(page, nodeId), options);
 const edit = async (page, ...where) => clickBox(page, (await field(page, ...where)).viewport);
 /** The open editor stands where the field is drawn now. */
 async function expectEditorOn(page, ...where) {
@@ -117,6 +119,14 @@ test("rows are walked, ranged, renamed and left by keys", async ({ page }) => {
   await expect.poll(() => chosen(page)).toEqual(["order", "talk"]);
   await clickRow(page, "address", { modifiers: ["Shift"] });
   await expect.poll(() => chosen(page)).toEqual(["address", "contract", "order", "talk"]);
+
+  // With Shift the key E is for the eraser, not for the Task in the tree.
+  await clickRow(page, "house");
+  await page.keyboard.press("Shift+E");
+  await expect(board(page)).toHaveClass(/eraser-mode/);
+  await page.keyboard.press("Shift+E");
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => selectedNodeId(page)).toBe("order");
 
   await clickRow(page, "contract");
   await page.keyboard.press("Enter");
@@ -230,6 +240,30 @@ test("a double click edits the node that its first press was on, also when that 
   const { nodes } = await read(page);
   expect(nodes.find((node) => node.id === "note").viewport.x).toBeGreaterThan(at.x + at.width);
   await expect.poll(async () => (await attributes(map, "talk"))[`${TASK}/doneCondition`]).toBe("案が三つあり、そのうち一つを選んだ理由が書いてある");
+});
+
+test("a double click of which the page saw only the second half edits what that was on", async ({ page }) => {
+  await open(page);
+  await clickRow(page, "house");
+  // On a window behind another one, the first click only brings it to the front.
+  const { x, y, width, height } = await rowBox(page, "talk");
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await expect(editor(page).locator("textarea")).toHaveValue(TITLES.talk);
+});
+
+test("while a drawing tool is on, a double click edits nothing", async ({ page }) => {
+  await open(page);
+  await board(page).focus();
+  await page.keyboard.press("Shift+E");
+  await expect(board(page)).toHaveClass(/eraser-mode/);
+  await clickRow(page, "talk", { clickCount: 2 });
+  await clickNode(page, "people", { clickCount: 2 });
+  await expect(page.locator(".m3e-field-editor, textarea.inline-node-editor")).toHaveCount(0);
+  await page.keyboard.press("Shift+E");
+  await clickNode(page, "people", { clickCount: 2 });
+  await expect(page.locator("textarea.inline-node-editor")).toHaveValue("担当");
 });
 
 test("the mark ends an edit and goes on with it in the other form", async ({ page }) => {

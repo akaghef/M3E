@@ -888,11 +888,8 @@ const nodePaintViews = new Map<string, Record<string, string>>();
  * `edited` is the field that was being edited then: the press ends that edit.
  */
 let paintedPress: { hit: PaintedHit; still: boolean; edited: FieldEditTarget | null } | null = null;
-/**
- * What the last two presses were on, each judged before it did anything, and null for one beside the board.
- * A double click is about the first of them: that press can move things, by ending an edit for one.
- */
-let pressedOn: Array<{ painted: PaintedHit | null; nodeId: string | null } | null> = [null, null];
+/** The last two presses, each judged before it did anything. One beside the board was on nothing. */
+let presses: Array<{ at: number; x: number; y: number; painted: PaintedHit | null; nodeId: string | null }> = [];
 /**
  * The row selected last, and with it the list that is being worked in. Any other way to select a node clears it.
  * Without a `nodeId` the last row is gone, and the list itself is selected in its place.
@@ -18079,8 +18076,20 @@ function finishPaintedPress({ hit, edited }: NonNullable<typeof paintedPress>, k
 
 document.addEventListener("pointerdown", (event: PointerEvent) => {
   const onBoard = event.target instanceof Node && board.contains(event.target);
-  pressedOn = [pressedOn[1]!, onBoard ? { painted: paintedHitAt(event), nodeId: paintNodeId(event) } : null];
+  presses = [...presses.slice(-1), {
+    at: event.timeStamp, x: event.clientX, y: event.clientY,
+    painted: onBoard ? paintedHitAt(event) : null, nodeId: onBoard ? paintNodeId(event) : null,
+  }];
 }, { capture: true });
+
+/**
+ * The press that a double click is about. That is its first one, which can move things, by ending an edit for one.
+ * When its first click only brought the window to the front, the page has seen no more than the second.
+ */
+function doubleClickedPress(): (typeof presses)[number] | undefined {
+  const [first, second = first] = presses;
+  return first && second && second.at - first.at < 1000 && Math.hypot(second.x - first.x, second.y - first.y) < 10 ? first : second;
+}
 
 function updateStructureNodeDrag(event: PointerEvent): void {
   const drag = viewState.dragState;
@@ -18254,9 +18263,12 @@ canvas.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 webglCanvas?.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 /** A double click edits a text where it stands: that of a node, or that of a row in its list. */
 function openInlineEditAt(event: MouseEvent): void {
-  const { painted = null, nodeId = null } = pressedOn[0] ?? {};
+  if (annotationTool !== "select") return;
+  const { painted = null, nodeId = null } = doubleClickedPress() ?? {};
   if (!nodeId || !map?.state.nodes[nodeId]) return;
   if (!painted) {
+    // The first press can also have left the scope of that node.
+    if (!lastLayout?.pos[nodeId]) return;
     selectNode(nodeId);
     startInlineEdit(nodeId, { selectAll: false });
     return;
@@ -18841,7 +18853,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
       return;
     }
     // These change what stands beside the node in the tree, so go there first.
-    if (["tab", "b", "e", "m"].includes(event.key.toLowerCase())) revealNode(row.nodeId);
+    if (event.key === "Tab" || (!event.shiftKey && ["b", "e", "m"].includes(event.key.toLowerCase()))) revealNode(row.nodeId);
   }
 
   if (
