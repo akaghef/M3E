@@ -328,6 +328,18 @@
 - Source: 2026-12-24 あかげふ「何を決めればいいのか明確にして？　　推奨で。」（agent の問い「10/26 の決定を改めて、M3E の待ち受けの既定を loopback にしますか？」と、推奨「改めて、既定を loopback にする」への答え）
 - 参照: 詳細は、Akaghef-System（非公開）の `state/261223-m3e-public-boundary/README.md` にある。
 
+## 2026-12-23-004
+
+- Date: 2026-12-23（2026-12-27 に記録）
+- Topic: CAD の画像は機密として扱い、公開の repository に置かない
+- Status: accepted
+- Decision:
+  - **CAD の画像は機密情報であり、公開の repository（`akaghef/M3E`）に置かない。** 公開の repository に画像が無ければよく、端末の中のファイルはそのままでよい。
+- 読み（記録者の Claude）: 公開の repository には、commit のほか、そこに付く issue・Pull Request・release も含む。CAD の画像が写った画面の写しも同じに扱う。画像 node の画像は blob として端末と remote の置き場にあり、repository には入らないので、実際の CAD の画像を map に使ってよい。
+- Why: 画像 node の受入は、手本の図を作った実際の CAD の画像で行う。その画像や画面の写しが、試験の材料や記録として公開の場所に出ないようにする。
+- Source: 2026-12-23 akaghef「CADの画像は機密情報なので出してはならないデータだ...。」「いや、repoとしてpublicなところに画像がなければいいんだけど。」
+- Promoted: [画像 node の要件](../../.kiro/specs/image-node/requirements.md) 8.6。置き場は [2026-12-27-001](#2026-12-27-001)
+
 ## 2026-12-23-003
 
 - Date: 2026-12-23（001・002 は別の session の記録と重なったので 003 にした）

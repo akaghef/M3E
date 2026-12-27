@@ -65,7 +65,7 @@
 - 対象: `scripts/remote/README.md` の「MacBook のバックアップ」、MacBook の LaunchAgent
 - 中身: 控えの job は、主 checkout（`$HOME/dev/M3E`）の build を使う。主 checkout はほかの作業の未 commit の変更があって進められず、build は 2026-12-18 のままである。画像を参照する record は控えに入るが、画像の本体は入らない。job は成功で終わるので、欠けていることに気づけない。画像の本体は、作った端末と remote に残る。
 - 根拠: job の `ProgramArguments` と、その build の `remote_backup_cli.js` に画像を写す処理が無いことを確かめた。この時点の最新の控えに、画像 node は 1 件も無い。
-- 扱い: akaghef の判断待ち。推奨: job の向き先を、dev-beta に追いついた checkout の build に変える。変えたあとの最初の実行で、まだ写していない画像を全部写す。
+- 扱い: 解消（2026-12-27）。主 checkout が dev-beta に追いつき、同日の build の `remote_backup_cli.js` に、画像を写す処理が入った。job の向き先は変えていない。以後の毎時の実行は成功で終わっている。控えに画像 node がまだ 1 件も無いので、画像を実際に写した実行はまだ無い。
 
 ### 2026-12-23 空の Neo4j を二つの process が同時に初めて開くと、制約と index の作成で deadlock になり、片方が開けない
 
