@@ -81,6 +81,7 @@ import {
   type NodeDrawStyle,
   type NodeDrawSurface,
   type ScopeLockDrawState,
+  sanitizeStatus,
 } from "../shared/node_draw_port";
 import { renderNode as renderNodeSvg, nodeSelectionFrameRect, nodeStatusOutline } from "../shared/node_draw_svg";
 import { DerivedNodeCache, RetainedSvgScene, ScopeDerivedCache } from "./incremental_scene";
@@ -3714,9 +3715,8 @@ function buildNodeVisualStyle(s: NodeStyleAttrs): string {
     if (!s.border) parts.push("stroke:var(--ink)");
   }
   // Status-based default decoration (only if no explicit bg/border)
-  if (s.status && !s.bg && !s.border) {
-    parts.push(nodeStatusOutline(s.status));
-  }
+  const status = sanitizeStatus(s.status);
+  if (status && !s.bg && !s.border) parts.push(nodeStatusOutline(status));
   return parts.length ? parts.join(";") : "";
 }
 
