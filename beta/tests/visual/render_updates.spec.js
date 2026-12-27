@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require('@playwright/test');
 const fixture = require('../fixtures/shortcut_test.json');
 test.use({ reducedMotion: 'reduce', viewport: { width: 1600, height: 1000 },
@@ -11,6 +12,7 @@ for (const renderer of ['svg', 'webgl']) {
     });
     await page.goto(`/viewer.html?renderer=${renderer}&map=render-metrics-fixture`);
     await expect(page.locator('#board')).toHaveAttribute('data-ready', 'true');
+    await openInspector(page);
     const panel = page.getByTestId('render-updates');
     const inspector = page.getByTestId('workbench-right-panel');
     await expect(panel).toBeVisible();

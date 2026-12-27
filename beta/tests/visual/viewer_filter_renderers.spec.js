@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {openInspector}=require('../helpers/viewer_test_utils');
 // Exercise the real WebGL2 renderer in headless Chromium, including hosts without a GPU.
 test.use({launchOptions:{args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}});
 const {laneServer}=require('./lane_helpers');
@@ -55,8 +56,8 @@ test('Lane filter never covers top-bar controls or Inspector across window resiz
   await expect(page.locator('#orrery-network-toggle')).toHaveAttribute('aria-pressed','false');
   await clickCentre(page,'.wb-board-title');
  }
- await page.getByRole('button',{name:'Hide inspector',exact:true}).click();await expectFilterLayout(page);
  await page.getByRole('button',{name:'Show inspector',exact:true}).click();await expectFilterLayout(page);
+ await page.getByRole('button',{name:'Hide inspector',exact:true}).click();await expectFilterLayout(page);
 });
 test('filter remeasures changing top-bar contents without a window resize',async({page})=>{
  await page.setViewportSize({width:1920,height:1080});await open(page,fixture);await expectFilterLayout(page);
@@ -90,7 +91,7 @@ for(const surface of ['tree','timeline','logic-chart','system','scatter','lane']
 for(const renderer of ['svg','webgl'])test(`Tree ${renderer}: exact opacity sets, selection, counts, text/arrow paint and reset`,async({page})=>{
  const {read}=await open(page,fixture);const saved=await read();
  if(renderer==='webgl'){await page.goto(page.url().replace('renderer=svg','renderer=webgl'));await expect(page.locator('#board')).toHaveAttribute('data-ready','true');await activeWebGL(page);}
- await settled(page);
+ await openInspector(page);await settled(page);
  await expect(page.locator('#board')).not.toHaveAttribute('data-render-pending','true');
  const initial=await geometry(page),revision=await page.locator('#board').getAttribute('data-render-revision');
  const clip=renderer==='webgl'?await region(page,'low'):null;

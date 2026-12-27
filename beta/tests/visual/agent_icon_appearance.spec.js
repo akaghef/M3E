@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require("@playwright/test");
 const { fixture, ready, webgl } = require("../disperse_fixture");
 const { laneServer } = require("./lane_helpers");
@@ -58,6 +59,7 @@ test("legend and readable details follow the displayed nodes", async ({ page }) 
   await page.locator("#board").focus();
   await page.keyboard.press("Meta+0");
   const tip = page.getByRole("tooltip");
+  await openInspector(page);
   const inspector = page.locator(".wb-selected-card");
   const fields = ["Ada", "設計", "claude-sonnet-4-5", "anthropic", "稼働中", "承認待ち", "19%", "仕様を確認", "2026-12-25 01:02:03 UTC"];
   await hoverNode(page, "A");
@@ -114,6 +116,7 @@ test("Tree details suppress raw identifiers from text and fields", async ({ page
   await page.locator("#board").focus();
   await page.keyboard.press("Meta+0");
   await clickNode(page, "A");
+  await openInspector(page);
   for (const card of [page.getByRole("tooltip"), page.locator(".wb-selected-card")]) {
     await expect(card).toContainText("承認待ち");
     await expect(card).not.toContainText(/acct_|4388d692|bj5nil788|scope:|lane-/);

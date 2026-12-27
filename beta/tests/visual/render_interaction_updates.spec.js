@@ -21,7 +21,6 @@ async function load(page,renderer,surface="tree",{payload=fixture,access="edit"}
   await page.addInitScript(()=>Object.defineProperty(navigator,"platform",{get:()=>"MacIntel"}));
   await page.goto(`/viewer.html?${renderer === "default" ? "" : `renderer=${renderer}&`}surface=${surface}&access=${access}&map=interaction-fixture&testRun=interaction-${renderer}-${Date.now()}`);
   await expect(page.locator("#board")).toHaveAttribute("data-ready","true");
-  await page.getByRole("button",{name:"Hide inspector",exact:true}).click();
   await page.locator("#board").focus();
   await page.keyboard.press("Meta+0");
   await waitForViewSettled(page);

@@ -43,10 +43,11 @@ async function geometry(page, ids = null) {
     });
     if (hidden) canvas.setAttribute('hidden', '');
     const board = document.querySelector('#board').getBoundingClientRect();
-    const panel = document.querySelector('.wb-right-panel').getBoundingClientRect();
+    // The Inspector starts hidden; then the fit may use the board up to its right margin.
+    const panel = document.querySelector('.wb-right-panel')?.getBoundingClientRect();
     const rail = document.querySelector('.wb-left-rail').getBoundingClientRect();
     const topbar = document.querySelector('.wb-topbar').getBoundingClientRect();
-    return { camera, boxes, safe: { left: rail.right-board.left+20, right: panel.left-board.left-20,
+    return { camera, boxes, safe: { left: rail.right-board.left+20, right: panel ? panel.left-board.left-20 : board.width-24,
       top: topbar.bottom-board.top+20, bottom: board.height-64 } };
   }, ids);
   if (!painted) return frame;
