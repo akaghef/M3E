@@ -240,7 +240,7 @@ Decide GUI in this order: (1) semantic containment of parts (what each part mean
 
 The canonical GUI organization is the `front` node of the 開発 map (`m3e://maps/map_BG9BZP6NRDTEH1JYNDFGS6S3T5/nodes/n_1792114117819_ro2juq`). It has two scopes. `viewer` covers window, tab, Panel, surface, viewport, Pane, dialog, modal and popup. `action` covers the Menu and its Progressive Navigation. Read it before you add, move or remove any viewer control, and put each control where it places that control. A brief that asks for new controls does not override it.
 
-Never show a button that is always on screen, has nothing to do with the selection, and switches into an editing operation: adding, connecting, colouring or deleting nodes and edges (Decision Pool 2026-12-27-011, akaghef: buttons like `Add Node` are banned). Do these operations with keys and with the actions on the selection. Reach tools through Progressive Navigation, not through a permanent toolbar that repeats it.
+Never show a button that is always on screen, has nothing to do with the selection, and switches into an editing operation: adding, connecting, colouring or deleting nodes and edges (Decision Pool 2026-12-27-011, akaghef: buttons like `Add Node` are banned). Do these operations with keys and with the node's right-click menu. Do not add a permanent panel of tools to a surface (Decision Pool 2026-12-28-001, akaghef: there is no point in a permanent panel); reach tools through Progressive Navigation and the right-click menu.
 
 ## Preferred Task Order (Beta Phase)
 
