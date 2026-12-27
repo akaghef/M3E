@@ -9,17 +9,17 @@
 
 - Date: 2026-12-27
 - Topic: 日常的に使う map（`ROOT`）は server に常駐させ、それ以外の map は必要になったときに読み込む
-- Status: あかげふが方向を指定。設計と実装はこれから。
+- Status: あかげふが指定。細部の 4 点も同日に決定。設計は [map 単位の読込みの設計](../../.kiro/specs/rapid-persistence-redesign/map-residency-design.md)、実装はその後。
 - Decision:
   - **常駐する map と、必要に応じて読む map を分ける。** 日常的に使う `ROOT` の map は、既定で server のメモリに常駐させる。それ以外の map は、要求されたときに Neo4j から読み込む。
   - **起動時に workspace の全 map を読み込むことはやめる。** これは [同期の原則](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)（2026-11-25）の「通常の起動で workspace 全体をメモリに読み込まず、Neo4j から必要な範囲を問い合わせる」を、map の単位で具体化したものである。
 - Why: 今の server は、待ち受けを始める前に workspace の全 record を読み込む。MacBook の Akaghef-personal（48 map、約 57,000 node）では、起動から待ち受けまで 11.8 秒かかり、開く map が小さくても同じだけ待つ。起動時間とメモリは workspace の大きさに比例して増え続ける。計測と該当箇所は [実装ログ](../../.kiro/specs/rapid-persistence-redesign/implementation-log.md) の 2026-12-27 の項目にある。
-- 未決（記録者の Claude の推奨つき。決めるのはあかげふ）:
-  - 常駐する map の指定のしかた。推奨: `ROOT` という名前をコードに書かず、workspace ごとに常駐する map を設定で指定する。Akaghef-personal では `ROOT` を指定する。
-  - 常駐する map を読む時機。推奨: server は先に待ち受けを始め、常駐する map を裏で読む。読み終わる前でも viewer のページと map の一覧は返す。
-  - 必要に応じて読んだ map を、いつメモリから下ろすか。推奨: 最初は下ろさない（server を止めるまで保持する）。メモリが問題になった時点で、使われていない map から下ろす仕組みを足す。
-  - local mode の confirmed store の扱い。推奨: confirmed store には常駐する map を置かず、pull と rebase が触れる record だけを読む。
-- Source: 2026-12-27 あかげふ「日常的に使う`ROOT`マップに関してはデフォルトで常駐しておくことにし、それ以外のマップに関しては必要に応じて読み込まれる仕組みにしたらどうだろうか」
+- 細部の決定（あかげふが 2026-12-27 に、記録者の Claude の推奨のとおりに決めた）:
+  - **常駐する map の指定。** `ROOT` という名前をコードに書かず、workspace ごとに常駐する map を設定で指定する。Akaghef-personal では `ROOT` を指定する。
+  - **常駐する map を読む時機。** server は先に待ち受けを始め、常駐する map を裏で読む。読み終わる前でも viewer のページと map の一覧は返す。
+  - **メモリから下ろす時機。** 必要に応じて読んだ map は、最初は下ろさない（server を止めるまで保持する）。メモリが問題になった時点で、使われていない map から下ろす仕組みを足す。
+  - **local mode の confirmed store。** confirmed store には常駐する map を置かず、pull と rebase が触れる record だけを読む。
+- Source: 2026-12-27 あかげふ「日常的に使う`ROOT`マップに関してはデフォルトで常駐しておくことにし、それ以外のマップに関しては必要に応じて読み込まれる仕組みにしたらどうだろうか」、細部の 4 点について「全部推奨で進める」
 
 ## 2026-12-27-009
 
