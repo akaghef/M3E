@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-27-006
+
+- Date: 2026-12-27
+- Topic: 依頼を GitHub Issues で管理し、worktree を依頼に従う使い捨てにする
+- Status: あかげふが指定（台帳を GitHub Issues に置くこと、漏れを issue に起こすこと、公開できない分を非公開側に置くこと）。規則の細部は Claude の設計で、あかげふがその案を選んだ。
+- Decision:
+  - 依頼の台帳は GitHub Issues に置く。公開できる依頼は `akaghef/M3E`、公開しない依頼は `akaghef/M3E-private` に置く。
+  - 依頼の単位は issue であり、worktree とブランチは issue に従う使い捨てにする。issue は、本流に入り、通常の Beta で確かめてから閉じる。
+  - 小さなコード変更は、worktree を作らず本流で直接直す。
+  - セッションを終えるとき、届いていない依頼は、すべて開いた issue にする。
+- Why: 指摘がチャットの中にしか残らず、受けた AI agent の worktree が閉じると、本流に届いたかを追えなかった。2026-12-27 の整理で、Inspector を最初は閉じておく変更と、2026-12-20〜25 の決定 17 件が、退避ブランチに埋もれて本流に無いことが分かった。
+- Open（Claude の推奨）: タスクを M3E で持つ意向（2026-12-25、issue #112 で記録を戻す）との関係。推奨: Task node が本流に入り、並列書き込み（issue #113）が直ったら、台帳を M3E に移すかを決める。
+- 最初の issue: `akaghef/M3E` #111〜#124、`akaghef/M3E-private` #1〜#2。
+- Source: 2026-12-27 あかげふ「ワークツリーが分かれるせいで、全然細かい指摘とかが反映されずに分裂してしまう　　　作業管理が悪すぎる」「これはissueベースで立て直した方がいいのか」「GitHub Issuesで」「漏れた変更と決定をissueに起こし、規則を直す。公開できない分は非公開側に置く」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)、[../../AGENTS.md](../../AGENTS.md)
+
 ## 2026-12-27-005
 
 - Date: 2026-12-27

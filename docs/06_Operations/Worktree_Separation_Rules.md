@@ -8,15 +8,28 @@ Akaghef の単独開発を前提とする。複数の AI が作業しても、Pu
 
 担当 AI は承認済みの作業範囲を、調査・実装・検証・本流統合・push・必要な稼働反映まで担当する。Claude Director を使う場合も、引き継ぎ先と残作業を明示し、誰も担当しないマージ待ちを作らない。人間の判断は要件、破壊的変更、公開・release 判断に使う。
 
+## 依頼の台帳（issue）
+
+依頼の単位は issue であり、worktree やブランチではない（2026-12-27 あかげふ、Decision Pool 2026-12-27-006）。worktree とブランチは、issue に従う使い捨ての作業場所である。
+
+- 台帳は GitHub Issues に置く。公開できる依頼は `akaghef/M3E`、公開しない依頼（client、個人のデータ、営業、会議の中身）は `akaghef/M3E-private` に置く。
+- あかげふの指摘や依頼を受けた AI agent は、その場で本流まで届け終えるか、issue を立てる。チャットの中だけに残さない。その場で届け終えた小さな変更に issue は要らない。
+- 作業を始める前に、開いている issue を見る（`gh issue list -R akaghef/M3E`）。同じ依頼の issue があれば、それを使う。
+- ブランチと commit は issue の番号を示す（commit の本文に `#123`）。issue には、作業しているブランチの名前を書く。
+- issue を閉じるのは、担当 AI が、変更が `dev-beta` に入り、通常の Beta で元の操作を確かめたあとである。閉じるときに、統合 commit と確かめた内容を書く。`dev-beta` は GitHub の既定のブランチではないので、commit の `Closes` では閉じない。`gh issue close` で閉じる。
+- セッションを終えるとき、届いていない依頼は、すべて開いた issue になっていること。未コミットの変更を置いたまま離れない。続きがあるなら、ブランチに commit して、issue にその名前と残りを書く。
+- あかげふの決定は、issue とは別に、その場で Decision Pool に記録する。Decision Pool は文書だけの変更なので、本流で直接 commit する。
+
 ## 作業の分離
 
 - 通常の checkout は `$HOME/dev/M3E`、本流は `dev-beta`。
-- コード変更は `$HOME/dev/M3E-worktrees/<task>`、`codex/<task>` で行う。
+- コード変更は `$HOME/dev/M3E-worktrees/<task>`、`codex/<task>` で行う。小さなコード変更は例外で、下の項目に従う。
+- **小さなコード変更は、worktree を作らず `$HOME/dev/M3E` の `dev-beta` で直接直す**（2026-12-27）。小さな変更とは、一つの指摘への数行の直しで、そのセッションの中で検査・commit・push・通常 Beta の確認まで終わるものを指す（例: Inspector を最初は閉じておく）。編集したら、その場で対象ファイルだけを commit して push する。未コミットのまま離れない。同じファイルに他者の未コミット変更がある時、または途中で大きくなると分かった時は、worktree に切り替えて issue を立てる。
 - **文書だけの変更では worktree も作業枝も作らない**（2026-12-27 あかげふ）。既存文書、正典、規則の改定を含め、`$HOME/dev/M3E` の `dev-beta` で直接編集し、対象ファイルだけをその場で commit して push する。同じファイルに他者の未コミット変更がある時は、worktree を作らず、その変更の commit を待つか担当と調整する。コード変更に伴う文書は、そのコードの worktree で一緒に直す。
 - `scripts/ops/worktree.sh new/list/clean/rm` を使う。既存の適切な作業ツリーは再利用できる。
 - 書く前に `pwd`、`git branch --show-current`、`git worktree list --porcelain` と既存差分を確認する。各書き込みに作業ディレクトリを明示する。
 - 統合・通常 Beta の build/restart は一担当だけが行い、下記のタスク有効化条件に従って直列化する。
-- primary でコードを直接実装しない。
+- 小さなコード変更を除き、primary でコードを直接実装しない。
 - 他者の未コミット変更を stage、stash、上書き、削除しない。移行前からある未統合枝も消さない。
 
 ## 統合手順
@@ -61,7 +74,7 @@ main の CI 待機（`watch-ci.sh`）は push event の run を再取得し、�
 
 ## 完了と beta_update
 
-`beta_update` は **検証 → commit → dev-beta 統合 → push → 必要な通常 Beta 反映 → 対象操作の確認 → 使った worktree の片付け**を意味する。PR 作成は完了条件ではない。
+`beta_update` は **検証 → commit → dev-beta 統合 → push → 必要な通常 Beta 反映 → 対象操作の確認 → 使った worktree の片付け**を意味する。PR 作成は完了条件ではない。issue から始めた作業は、確認のあとに issue を閉じるまでを含む。
 
 報告には、変更の意図、統合 commit、remote 状態、実施した試験、稼働反映の証拠、未確認事項を書く。文書・指示だけなら `稼働反映: 対象外` とし、正本・ミラー・guard の整合を確認する。
 
@@ -74,7 +87,7 @@ main の CI 待機（`watch-ci.sh`）は push event の run を再取得し、�
 
 ## 作業ツリーの終了
 
-worktree は、それを使った担当 AI が片付ける。担当変更が本流へ到達し、必要な稼働確認が終わったら、同じ作業の中で `worktree.sh rm` まで行う。未コミット・未追跡・無視対象の必要な成果物を確認し、必要なものは先に worktree の外へ移す。片付けの要否や分類の判断を、あかげふに回さない。残す必要がある時は、理由と次の担当を完了報告に書く。`--force` は使わない。branch 削除は取り込みを確認したものに限る。
+worktree は、それを使った担当 AI が片付ける。担当変更が本流へ到達し、必要な稼働確認が終わったら、同じ作業の中で `worktree.sh rm` まで行う。未コミット・未追跡・無視対象の必要な成果物を確認し、必要なものは先に worktree の外へ移す。片付けの要否や分類の判断を、あかげふに回さない。残す必要がある時は、理由と次の担当を issue に書く。`--force` は使わない。branch 削除は取り込みを確認したものに限る。
 
 ## チャネルと稼働版
 

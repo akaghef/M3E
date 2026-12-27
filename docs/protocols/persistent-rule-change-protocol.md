@@ -46,6 +46,7 @@ Do not create fixture, test, or temporary maps in the active beta personal works
 Do not infer that every repository write requires a new task worktree. Classify the write first:
 
 - code changes: task worktree required; documents that accompany a code change go in the same worktree;
+- small code changes (a few lines for one remark, finished and verified in the session): no worktree; edit, commit and push directly on `dev-beta` in the primary checkout (akaghef, 2026-12-27);
 - documentation-only changes, including edits to existing documents, canon and rules: no worktree and no task branch; edit and commit directly on `dev-beta` in the primary checkout (akaghef, 2026-12-27).
 
 If placement, overwrite risk, or public/private classification is unclear, stop and resolve it before writing.
