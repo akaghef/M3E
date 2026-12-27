@@ -96,6 +96,12 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
     const marker = scatterMarker(points, end, color, edge.markerWidth ?? width, scatterLink);
     if (marker) commands.push(marker);
   }
+  if (edge.progress != null) {
+    const at = pointOnPath(edge.d, edge.progress);
+    if (at) commands.push(pathCommand(circlePath(at.x, at.y, 7),
+      paintStyle({ fill: theme.accent, stroke: theme.scatterFill, width: 2 }),
+      { x: at.x - 9, y: at.y - 9, width: 18, height: 18 }));
+  }
   if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
     const graphLink = edge.kind === "graph-link";
     const fontSize = graphLink ? 12 : 11;
@@ -120,12 +126,6 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
       editorBody: false,
       scatterLinkId: scatterLink,
     }));
-  }
-  if (edge.progress != null) {
-    const at = pointOnPath(edge.d, edge.progress);
-    if (at) commands.push(pathCommand(circlePath(at.x, at.y, 7),
-      paintStyle({ fill: theme.accent, stroke: theme.scatterFill, width: 2 }),
-      { x: at.x - 9, y: at.y - 9, width: 18, height: 18 }));
   }
   if (scatterLink) for (const command of commands) command.ownerId = edgePaintOwner(edge);
   return commands;

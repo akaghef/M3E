@@ -8836,8 +8836,15 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       edge.markerWidth = Math.min(edge.width, 2.4);
       if (!edge.label || edge.labelY == null) continue;
       edge.labelBackground = true;
-      edge.labelY -= 10;
+      const a = directSelection?.nodes.get(edge.sourceNodeId)?.visual;
+      const b = directSelection?.nodes.get(edge.targetNodeId)?.visual;
+      // A full message can span both portraits on a horizontal link.
+      edge.labelY -= a && b && Math.abs(a.y - b.y) < a.h / 2 ? a.h / 2 + 8 : 10;
     }
+    // Keep the latest message above crossing paths, including the other
+    // destinations of a multicast. Preserve order among unlabelled edges.
+    const index = request.edges.findIndex(edge => edge.labelBackground);
+    if (index >= 0) request.edges.push(request.edges.splice(index, 1)[0]!);
   }
   request.extraCommands = orreryNetwork.paintChrome();
   const built = buildDirectScene(request);

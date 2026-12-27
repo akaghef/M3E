@@ -273,6 +273,11 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   await send(closing);
   await expect.poll(async () => (await read(page)).graphLinks.length).toBe(3);
   expect(await positions()).toEqual(original);
+  const triangle = await read(page);
+  const message = triangle.graphLinks.at(-1);
+  expect(message.label).toBe("応答");
+  const target = triangle.nodes.find(n => n.id === message.targetNodeId);
+  expect(message.labelY + 5).toBeLessThan(target.y);
   await clickNode(page, multicast.actors[0].id);
   await expect(page.locator('.wb-right-panel')).toContainText('Test Alpha');
   await page.locator('.wb-board-title').click();
