@@ -24,7 +24,6 @@ import {
   PanelRight,
   PenLine,
   Presentation,
-  RefreshCw,
   SendHorizontal,
   Settings,
   Share2,
@@ -159,6 +158,14 @@ type ProgressiveNodeId =
   | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
+  | "scatter-repel"
+  | "scatter-repel-weak"
+  | "scatter-repel-normal"
+  | "scatter-repel-strong"
+  | "scatter-length"
+  | "scatter-length-short"
+  | "scatter-length-normal"
+  | "scatter-length-long"
   | "pen"
   | "highlighter"
   | "date"
@@ -889,53 +896,16 @@ function BottomControls({ snapshot, openModal }: { snapshot: UiSnapshot; openMod
 }
 
 function setScatterRange(id: string, value: string): void {
+  // Circular placement has no force, so its force inputs stay disabled.
+  if (byId<HTMLInputElement>(id)?.disabled) return;
   setLegacyInput(id, value, "input");
   setLegacyInput(id, value, "change");
 }
 
-function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement | null {
-  if (!visible) return null;
-  const pressed = (id: string) => byId(id)?.getAttribute("aria-pressed") === "true";
-  const circular = pressed("scatter-circular");
-  return (
-    <div className="wb-scatter-panel" data-testid="workbench-scatter-panel">
-      <div className="wb-scatter-modes">
-        <button type="button" aria-pressed={!circular} onClick={() => clickLegacy("scatter-force")}>Force</button>
-        <button type="button" aria-pressed={circular} onClick={() => clickLegacy("scatter-circular")}>Circular</button>
-        <button type="button" aria-pressed={pressed("scatter-neighbours")} onClick={() => clickLegacy("scatter-neighbours")}>近傍の強調</button>
-      </div>
-      <div className="wb-scatter-sim">
-        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-animate")}>Animate</button>
-        <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
-        <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-reflow")}>
-          <RefreshCw size={15} /> Reflow
-        </button>
-        <label>
-          <span>Repel</span>
-          <input
-            type="range"
-            min="20000"
-            max="600000"
-            step="10000"
-            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
-            onChange={(event) => setScatterRange("scatter-repulsion", event.currentTarget.value)}
-          />
-        </label>
-        <label>
-          <span>Length</span>
-          <input
-            type="range"
-            min="80"
-            max="320"
-            step="10"
-            disabled={circular} defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
-            onChange={(event) => setScatterRange("scatter-edge-length", event.currentTarget.value)}
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
+const DISPERSE_STEPS: Record<"repel" | "length", Array<[ProgressiveNodeId, string, string]>> = {
+  repel: [["scatter-repel-weak", "弱い", "80000"], ["scatter-repel-normal", "標準", "200000"], ["scatter-repel-strong", "強い", "400000"]],
+  length: [["scatter-length-short", "短い", "120"], ["scatter-length-normal", "標準", "180"], ["scatter-length-long", "長い", "260"]],
+};
 
 function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): ProgressiveNode[] {
   const nodes: ProgressiveNode[] = [
@@ -1008,6 +978,17 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },
     { id: "scatter-animate", label: "Animate", hint: "run force layout", parentId: "scatter", action: () => clickLegacy("scatter-animate") },
     { id: "scatter-reflow", label: "Reflow", hint: "settle force layout", parentId: "scatter", action: () => clickLegacy("scatter-reflow") },
+    // The Repel and Length sliders had no other home than the permanent panel (Decision Pool 2026-12-28-001).
+    { id: "scatter-repel", label: "反発", hint: "node 同士が離れる強さ", parentId: "scatter" },
+    ...DISPERSE_STEPS.repel.map(([id, label, value]) => ({
+      id, label, hint: `Repel ${value}`, parentId: "scatter-repel" as const,
+      action: () => setScatterRange("scatter-repulsion", value), active: () => byId<HTMLInputElement>("scatter-repulsion")?.value === value,
+    })),
+    { id: "scatter-length", label: "辺の長さ", hint: "つながる node の間の長さ", parentId: "scatter" },
+    ...DISPERSE_STEPS.length.map(([id, label, value]) => ({
+      id, label, hint: `Length ${value}`, parentId: "scatter-length" as const,
+      action: () => setScatterRange("scatter-edge-length", value), active: () => byId<HTMLInputElement>("scatter-edge-length")?.value === value,
+    })),
     { id: "pen", label: "Pen", hint: "freehand draw", parentId: "annotation", action: () => clickLegacy("draw-pen") },
     { id: "highlighter", label: "Highlighter", hint: "wide translucent stroke", parentId: "annotation", action: () => clickLegacy("draw-highlighter") },
     { id: "date", label: "Date label", hint: "stamp date", parentId: "annotation", action: () => clickLegacy("draw-date") },
@@ -1515,7 +1496,6 @@ function WorkbenchApp(): React.ReactElement {
         mode={progressiveMode}
         activeRootLabel={activeRootLabel}
       />
-      <ScatterToolbar visible={document.documentElement.dataset.surfaceViewMode === "scatter" && !byId<HTMLButtonElement>("scatter-force")?.disabled} />
       <RightPanel
         snapshot={snapshot}
         tool={tool}

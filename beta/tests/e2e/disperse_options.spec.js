@@ -4,6 +4,15 @@ const { read } = require("../paint_scene");
 
 test.use(webgl);
 
+// Disperse has no permanent panel. Its options are in Progressive Navigation (Decision Pool 2026-12-28-001).
+const PN = { Force: "scatter-force", Circular: "scatter-circular", "近傍の強調": "scatter-neighbours" };
+async function choose(page, name) {
+  await page.locator('[aria-label="Surface PN root"]').hover();
+  await page.locator('[data-pn-node="scatter"]').hover();
+  await page.locator(`[data-pn-node="${PN[name]}"]`).click();
+}
+const pressed = (page, name) => page.locator(`#${PN[name]}`);
+
 test("Disperse saves only the options on this map and reloads them through the server", async ({ page, request }) => {
   const id = "disperse-" + Date.now(), url = "/api/maps/" + id;
   const doc = fixture();
@@ -18,9 +27,8 @@ test("Disperse saves only the options on this map and reloads them through the s
   await ready(page);
   const positions = async () => (await read(page)).nodes.map(({ id, x, y }) => [id, x, y]);
   const force = await positions();
-  const control = name => page.getByTestId("workbench-scatter-panel").getByRole("button", { name, exact: true });
   async function change(name, placement, neighbourEmphasis) {
-    await control(name).click();
+    await choose(page, name);
     await expect.poll(async () => (await stored()).surfaces[surfaceId].surfaceView.disperse)
       .toEqual({ placement, neighbourEmphasis });
     const expected = structuredClone(initial);
@@ -34,7 +42,7 @@ test("Disperse saves only the options on this map and reloads them through the s
   await page.reload();
   await ready(page);
   expect(await positions()).toEqual(circular);
-  await expect(control("近傍の強調")).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page, "近傍の強調")).toHaveAttribute("aria-pressed", "true");
   await change("Force", "force", true);
   expect(await positions()).toEqual(force);
   expect(await stored(url + "-other")).toEqual(other);
@@ -52,8 +60,6 @@ test("import-file with surface=scatter saves three consecutive options without a
   const url = "/api/maps/" + id;
   const stored = async () => (await (await request.get(url)).json()).state;
   const options = async () => (await stored()).surfaces?.[surfaceId]?.surfaceView?.disperse;
-  const panel = page.getByTestId("workbench-scatter-panel");
-  const control = name => panel.getByRole("button", { name, exact: true });
   const conflicts = [];
   page.on("response", res => {
     if (res.url().includes(url) && res.status() === 409) conflicts.push(res.url());
@@ -61,15 +67,15 @@ test("import-file with surface=scatter saves three consecutive options without a
   await page.goto("/viewer.html?map=" + id + "&surface=scatter&renderer=webgl");
   await ready(page);
   for (const [name, placement] of [["近傍の強調", "force"], ["Circular", "circular"], ["Force", "force"]]) {
-    await control(name).click();
+    await choose(page, name);
     await expect.poll(async () => ({
       conflicts, dialog: await page.locator("#conflict-panel").isVisible(), saved: await options(),
     })).toEqual({ conflicts: [], dialog: false, saved: { placement, neighbourEmphasis: true } });
   }
   await page.reload();
   await ready(page);
-  await expect(control("近傍の強調")).toHaveAttribute("aria-pressed", "true");
-  await expect(control("Force")).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page, "近傍の強調")).toHaveAttribute("aria-pressed", "true");
+  await expect(pressed(page, "Force")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#conflict-panel")).toBeHidden();
   expect(await options()).toEqual({ placement: "force", neighbourEmphasis: true });
   expect(conflicts).toEqual([]);

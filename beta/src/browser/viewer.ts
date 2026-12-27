@@ -1115,6 +1115,8 @@ let collabHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let activeContextMenu: HTMLElement | null = null;
 type ScatterToolMode = "normal" | "add-node" | "add-edge" | "colorize" | "delete";
 let scatterToolMode: ScatterToolMode = "normal";
+/** Edge mode entered from the right-click menu ends after one edge. */
+let scatterLinkOnce = false;
 const SCATTER_REPULSION_DEFAULT = 200000;
 const SCATTER_EDGE_LENGTH_DEFAULT = 180;
 const SCATTER_NODE_RADIUS = 36;
@@ -1575,6 +1577,7 @@ function syncScatterToolbarUi(): void {
 
 function setScatterToolMode(mode: ScatterToolMode): void {
   scatterToolMode = mode;
+  scatterLinkOnce = false;
   if (mode !== "add-edge") {
     viewState.linkSourceNodeId = "";
   }
@@ -6170,9 +6173,7 @@ function activeSafeViewport(): { left: number; right: number; top: number; botto
     if (side === "top") safe.top = Math.max(safe.top, r.bottom - boardRect.top + 20);
   }
   if (currentSurfaceIsScatterMode()) {
-    const tools = document.querySelector(".wb-scatter-panel")?.getBoundingClientRect();
     const filters = document.querySelector(".viewer-filter-bar")?.getBoundingClientRect();
-    if (tools) safe.bottom = Math.min(safe.bottom, tools.top - boardRect.top - 12);
     if (filters) safe.top = Math.max(safe.top, filters.bottom - boardRect.top + 12);
   }
   safe.right = Math.max(safe.left + 80, safe.right);
@@ -11886,9 +11887,15 @@ async function copyMapPathToClipboard(nodeId: string): Promise<void> {
   setStatus("Failed to copy node path to system clipboard.", true);
 }
 
+type ContextMenuItem = { label: string; danger?: boolean; action: () => void };
+
 function showScopeLockContextMenu(x: number, y: number, scopeId: string): void {
+  showContextMenu(x, y, scopeLockMenuItems(scopeId));
+}
+
+function scopeLockMenuItems(scopeId: string): ContextMenuItem[] {
   const lock = scopeLockMap.get(scopeId);
-  const items: { label: string; danger?: boolean; action: () => void }[] = [];
+  const items: ContextMenuItem[] = [];
 
   items.push({
     label: "\uD83D\uDCCB Copy path (M:(map)> \u2026)",
@@ -11911,8 +11918,7 @@ function showScopeLockContextMenu(x: number, y: number, scopeId: string): void {
       action: () => { /* no-op, info only */ },
     });
   }
-
-  showContextMenu(x, y, items);
+  return items;
 }
 
 // ---- Presence Badges ----
@@ -17660,6 +17666,7 @@ function performScatterNodeAction(nodeId: string, event: PointerEvent): boolean 
         setSingleSelection(nodeId, false);
         if (createGraphLinkBetween(sourceId, nodeId)) {
           viewState.linkSourceNodeId = "";
+          endScatterLinkOnce();
           scheduleRender();
         }
       }
@@ -18280,13 +18287,97 @@ function openInlineEditAt(event: MouseEvent): void {
   editRowTitle(painted.part.owner, nodeId);
 }
 
-function openScopeContextMenu(event: MouseEvent): void {
+/** The right-click hit: the paint hit first, then the WebGL picture. */
+function contextMenuHit(event: MouseEvent): { nodeId?: string; linkId?: string } {
+  const target = event.target instanceof Element ? event.target : null;
   const nodeId = paintNodeId(event);
-  if (!nodeId || !map) return;
-  const node = map.state.nodes[nodeId];
-  if (!node || !isFolderNode(node)) return;
+  if (nodeId) return { nodeId };
+  const linkId = target?.getAttribute("data-link-id") ?? directPointerHit(event, target)?.linkId;
+  if (linkId) return { linkId };
+  const hit = isWebGLRendererActive() ? webglProjection?.hitTest(event.clientX, event.clientY) : null;
+  if (hit?.kind === "node") return { nodeId: hit.nodeId };
+  if (hit) return { linkId: hit.edgeId };
+  return {};
+}
+
+// Editing operations live in the node's right-click menu, not in a permanent panel (Decision Pool 2026-12-28-001).
+function openCanvasContextMenu(event: MouseEvent): void {
+  if (!map || annotationTool !== "select") return;
+  const { nodeId, linkId } = contextMenuHit(event);
+  const { clientX: x, clientY: y } = event;
+  if (nodeId && map.state.nodes[nodeId]) {
+    const items = nodeContextMenuItems(nodeId);
+    if (!items.length) return;
+    event.preventDefault();
+    setSingleSelection(nodeId);
+    showContextMenu(x, y, items);
+    return;
+  }
+  if (!currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  if (linkId && map.state.links?.[linkId]) {
+    event.preventDefault();
+    showContextMenu(x, y, [
+      { label: "色を変える", action: () => colorizeScatterEdge(linkId) },
+      { label: "削除", danger: true, action: () => deleteScatterEdge(linkId) },
+    ]);
+    return;
+  }
   event.preventDefault();
-  showScopeLockContextMenu(event.clientX, event.clientY, nodeId);
+  showContextMenu(x, y, [{ label: "ここにノードを追加", action: () => addScatterNodeAtAndEdit(x, y) }]);
+}
+
+function addScatterNodeAtAndEdit(clientX: number, clientY: number): void {
+  const before = viewState.selectedNodeId;
+  addScatterNodeAt(clientX, clientY);
+  if (viewState.selectedNodeId !== before) startInlineEdit(viewState.selectedNodeId, { nudgeIntoView: false });
+}
+
+function nodeContextMenuItems(nodeId: string): ContextMenuItem[] {
+  const node = map?.state.nodes[nodeId];
+  if (!node) return [];
+  const items: ContextMenuItem[] = [];
+  // Naming a new node keeps the focus in its editor.
+  const act = (action: () => void) => () => { setSingleSelection(nodeId, false); action(); if (!inlineEditor) focusBoard(board); };
+  if (!isReadOnlyLink()) {
+    const linkable = !isAliasNode(node);
+    const sourceId = viewState.linkSourceNodeId;
+    if (linkable && sourceId && sourceId !== nodeId && map?.state.nodes[sourceId]) {
+      items.push({ label: "ここへ線を引く", action: act(() => { applyMarkedLink(); endScatterLinkOnce(); }) });
+    }
+    // The same as Tab: add the child and start naming it.
+    if (linkable) items.push({ label: "子ノードを追加", action: act(() => createNodeByDirectionAndEdit("depth")) });
+    if (linkable) items.push({ label: "ここから線を引く", action: act(() => startLinkFromMenu(nodeId)) });
+    items.push({ label: "色を変える", action: act(showColorPalette) });
+    if ((node.children || []).length > 0) {
+      const label = viewState.collapsedIds.has(nodeId) ? "展開" : "折り畳み";
+      items.push({ label, action: act(() => { if (currentSurfaceIsScatterMode()) commitDispersePositions(); toggleCollapse(); }) });
+    }
+    items.push({ label: "削除", danger: true, action: act(deleteSelected) });
+  }
+  if (isFolderNode(node)) items.push(...scopeLockMenuItems(nodeId));
+  return items;
+}
+
+function endScatterLinkOnce(): void {
+  if (!scatterLinkOnce) return;
+  scatterLinkOnce = false;
+  scatterToolMode = "normal";
+  syncScatterToolbarUi();
+}
+
+/** Marks the source. In Disperse the next node click ends the edge and leaves edge mode. */
+function startLinkFromMenu(nodeId: string): void {
+  viewState.linkSourceNodeId = "";
+  markLinkSource();
+  if (viewState.linkSourceNodeId !== nodeId) return;
+  if (currentSurfaceIsScatterMode()) {
+    scatterToolMode = "add-edge";
+    scatterLinkOnce = true;
+    syncScatterToolbarUi();
+    setStatus("線の行き先のノードを押してください。Esc で取り消し。");
+  } else {
+    setStatus("線の行き先のノードを右クリックし、「ここへ線を引く」を選んでください。");
+  }
 }
 
 function eventIsOnSvgCanvas(event: Event): boolean {
@@ -18304,16 +18395,15 @@ board.addEventListener("dblclick", (event: MouseEvent) => {
   openInlineEditAt(event);
 });
 
-// Right-click context menu for scope lock on folder nodes.
-// The direct picture has no SVG node elements, so the id comes from the paint hit.
+// Right-click menu on the canvas. The direct picture has no SVG node elements, so the id comes from the paint hit.
 canvas.addEventListener("contextmenu", (event: MouseEvent) => {
-  openScopeContextMenu(event);
+  openCanvasContextMenu(event);
 });
 board.addEventListener("contextmenu", (event: MouseEvent) => {
   if (eventIsOnSvgCanvas(event)) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
-  openScopeContextMenu(event);
+  openCanvasContextMenu(event);
 });
 
 board.addEventListener("wheel", (event: WheelEvent) => {

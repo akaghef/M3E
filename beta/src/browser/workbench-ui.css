@@ -31,7 +31,6 @@
 .wb-left-rail,
 .wb-right-panel,
 .wb-panel-tab,
-.wb-scatter-panel,
 .wb-bottom-controls,
 .wb-ai-dock,
 .wb-popover,
@@ -55,7 +54,6 @@
 .wb-top-actions,
 .wb-bottom-controls,
 .wb-left-rail,
-.wb-scatter-panel,
 .wb-right-panel,
 .wb-panel-tab,
 .wb-ai-dock,
@@ -432,74 +430,6 @@
   transform: translateX(-50%);
   padding: 6px;
   border-radius: 8px;
-}
-
-.wb-scatter-panel {
-  position: absolute;
-  bottom: 76px;
-  left: 76px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: min(380px, calc(100vw - 100px));
-  border-radius: 8px;
-  padding: 7px;
-}
-
-.wb-scatter-modes,
-.wb-scatter-sim {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.wb-scatter-panel button {
-  min-height: 31px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 0;
-  border-radius: 7px;
-  background: var(--tint);
-  color: var(--ink);
-  padding: 0 9px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.wb-scatter-panel button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--line);
-}
-
-.wb-scatter-panel button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.wb-scatter-panel button:hover {
-  background: var(--accent-wash);
-}
-
-.wb-scatter-panel label {
-  height: 31px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--tint);
-  padding: 0 8px;
-  color: var(--ink-soft);
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.wb-scatter-panel input[type="range"] {
-  width: 112px;
 }
 
 .wb-zoom {
