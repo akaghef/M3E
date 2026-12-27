@@ -4,9 +4,9 @@
 
 | 対象 | 意味 | ソース・更新 | データ |
 |---|---|---|---|
-| Beta | 本人が日常利用する検証済み最新版、4173 | dev-beta に統合・pushした beta/。担当 AI が稼働確認まで届ける | 既存 personal workspace を保持。当面は試験と本人のデータを分けない（下記「当面のデータ運用」） |
+| Beta | 検証済み最新版の試験、4173 | dev-beta に統合・pushした beta/。担当 AI が稼働確認まで届ける | 試験用 workspace（sandbox）。本人の普段のデータは置かない（下記「データの置き場」） |
 | Preview | 未統合変更の試験 | 独立作業ツリー、独立ポート | 一時 workspace のみ |
-| Final | 明示選定して固定した安定版、38482 | main 到達・Version Registry 記載の公開済みタグ | 起動設定に指定された既存 workspace を保持 |
+| Final | 明示選定して固定した安定版、38482 | main 到達・Version Registry 記載の公開済みタグ | 起動設定に指定された既存 workspace を保持。この Mac では akaghef の普段のデータ（Akaghef-personal） |
 
 ## 開発と完了
 
@@ -55,16 +55,16 @@ Final の復旧は保持済みリリースの launch を同じ設定で実行す
 
 端末ごとにチャネル、source commit / release tag、起動先、workspace、配信 hash、確認した操作を記録する。Mac の検証を Windows や別端末の完了として報告しない。
 
-## 当面のデータ運用
+## データの置き場
 
-2026-11-24 akaghef 決定。更新が多い間は、試験用のデータと本人のデータを分けると確認の手間が二重になるため、分けずに運用する。
+2026-12-18 akaghef 決定。Final を akaghef の普段のデータに、Beta を試験用にする。2026-11-24 の決定（更新が多い間は Beta で本人のデータと試験の書き込みを分けない）はこれで終えた。
 
-- 通常 Beta の workspace は、akaghef 自身のデータと、実機での確認の書き込みを同じ所に置く。AI agent は実機の確認（多端末の同期など）を、別の試験用 workspace を作らずに通常 Beta の workspace で行ってよい。
-- 自動の試験（unit・acceptance）は、これまでどおり `M3E_FORBID_LIVE_DATA=1` と一時ディレクトリで動かし、通常 Beta の workspace に書かない。
+- この Mac では、普段のデータの workspace（Akaghef-personal、Mac mini の hub の複製）を Final で開く。Beta は試験用の workspace（sandbox）で開き、Beta の起動スクリプトの既定もこの workspace にする。Windows（Dell）はまだ移しておらず、Windows 用の起動スクリプトの既定は変えていない。
+- AI agent の実機の確認（多端末の同期など）は Beta の試験用 workspace で行い、Final の workspace に書かない。
+- hub の複製を開く workspace（local mode）は、一つの端末で同時に一つの server だけが開く。端末の Neo4j の store の名前は workspace だけで決まり、server の間の排他がない。
+- local mode の Push と Pull は手で行う。hub が受け付けなかった操作は手元の表示からも外れ、競合として残る。送る前に、続けて行った同じ issuer の操作は1件にまとめられ、そのうち1か所の不一致で全体が受け付けられないことがある（2026-12-18 に全体構成図の作成で起きた）。大きな変更は区切って送り、受け付けを確かめる。
+- 自動の試験（unit・acceptance）は、これまでどおり `M3E_FORBID_LIVE_DATA=1` と一時ディレクトリで動かす。
 - データを壊しうる操作（移行、削除、store の作り直し）は、これまでどおり backup を取り、検証の結果に応じてだけ行う。
-- Final の workspace は試験に使わない。
-
-方針が固まったら Beta と Final で分ける。Beta は試験用のデータ、Final は akaghef の実際のデータにする。切り替えの時期と移し方は akaghef が決める。
 
 ## 自動検査
 
