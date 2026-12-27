@@ -3,6 +3,7 @@
 // overdue are Σ or a comparison with the clock: they are never stored.
 // `assignee` is a JSON array of node ids because viewer attributes are strings.
 
+import { AGENT_ICON_EXTENSION_NAME } from "./record_model/agent_icon";
 import { carriesExtensionName } from "./record_model/extensions";
 import type { ExtensionDefRecord } from "./record_model/types";
 import type { SigmaDef, SigmaTypeDef } from "./derived_values";
@@ -10,7 +11,7 @@ import type { SigmaDef, SigmaTypeDef } from "./derived_values";
 export const TASK_EXTENSION = "m3e:nodeType:task";
 export const TASK_EXTENSION_REF = `${TASK_EXTENSION}@1`;
 /** Nodes that stand for a person or an AI agent. The assignee choices are the nodes that carry one of these. */
-export const TASK_ASSIGNEE_EXTENSIONS = ["m3e:nodeType:agent", "m3e:nodeType:agent-icon"] as const;
+export const TASK_ASSIGNEE_EXTENSIONS = [AGENT_ICON_EXTENSION_NAME, "m3e:nodeType:agent"] as const;
 
 const key = (field: string) => `${TASK_EXTENSION}/${field}`;
 export const TASK_ATTR = {

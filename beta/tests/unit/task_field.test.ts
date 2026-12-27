@@ -19,8 +19,8 @@ import {
 } from "../../src/shared/task_node";
 import { emptyPaintInput, painterFor, resolvePainter } from "../../src/rendering/node_draw_registry";
 import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
-import { hitTestDirect } from "../../src/rendering/scene_hit";
-import type { DirectNode } from "../../src/rendering/direct_types";
+import { hitTestPainted } from "../../src/rendering/scene_hit";
+import type { DirectPart } from "../../src/rendering/direct_types";
 import { enterConfirms, fieldLeadMetric, layoutFieldHits, splitFieldLead } from "../../src/rendering/node_fields";
 import "../../src/rendering/task_card";
 
@@ -52,7 +52,7 @@ function place(direction: "right" | "down" | "up" | "left", lead: boolean): { po
   const children: Record<string, string[]> = { root: ["a", "b"], a: ["c"], b: [], c: [] };
   const boxes: Record<string, LayoutNodeMetric> = {
     root: { w: 120, h: 40 },
-    a: { w: 100, h: 36, ...(lead ? { lead: fieldLeadMetric(5) } : {}) },
+    a: { w: 100, h: 36, ...(lead ? { lead: fieldLeadMetric(5, 0, direction === "right" || direction === "left") } : {}) },
     b: { w: 90, h: 32 },
     c: { w: 80, h: 30 },
   };
@@ -94,12 +94,30 @@ describe("task extension", () => {
 });
 
 describe("task card", () => {
-  it("measures a fixed card and resolves from the extension", () => {
-    expect(painter.measure(emptyPaintInput())).toEqual({ w: 330, h: 50 });
+  it("resolves from the extension and offers the five fields", () => {
     expect(resolvePainter({ extensions: [TASK_EXTENSION_REF], nodeType: "text", isRoot: false, surface: "tree" })).toBe(painter);
     expect(painter.fields?.(emptyPaintInput())?.map((region) => region.key)).toEqual([
       TASK_ATTR.status, TASK_ATTR.assignee, TASK_ATTR.due, TASK_ATTR.priority, TASK_ATTR.doneCondition,
     ]);
+  });
+
+  it("grows with plain text, and puts everything it draws and offers inside its box", () => {
+    const attributes = {
+      [TASK_ATTR.status]: "open", [TASK_ATTR.due]: dueFromLocalDate("2027-01-10")!, [TASK_ATTR.priority]: "0",
+      [TASK_ATTR.assignee]: '["known"]', [TASK_ATTR.doneCondition]: "長い完了条件".repeat(9),
+    };
+    const sizes = [13, 44].map((fontSize) => {
+      const input = { theme: DEFAULT_THEME, extensions: [TASK_EXTENSION_REF], surface: "tree" as const, text: "長い題名".repeat(20), attributes, refLabels: { known: "青木" }, now: 0, fontSize };
+      const { w, h } = painter.measure(emptyPaintInput(input));
+      const placed = emptyPaintInput({ ...input, width: w, height: h });
+      const text = painter.draw(placed).filter((command) => command.kind === "text");
+      for (const { bounds } of text) expect(bounds.x + bounds.width).toBeLessThanOrEqual(w);
+      for (const field of painter.fields!(placed)) expect([field.x >= 0, field.y >= 0, field.x + field.w <= w, field.y + field.h <= h], field.key).toEqual([true, true, true, true]);
+      return { w, h, title: Math.max(...text.map((command) => command.fontSize ?? 0)) };
+    });
+    expect(sizes.map(({ title }) => title)).toEqual([13, 44 * 0.8]);
+    // Two lines of title at most, and one row of values.
+    expect(sizes[1]!.w / sizes[1]!.h).toBeGreaterThan(6);
   });
 
   it("draws the waiting pill, progress, an empty due, and names instead of ids", () => {
@@ -117,7 +135,7 @@ describe("task card", () => {
     });
     expect(shown).toContain("待ち");
     expect(shown).toContain("完了 2 / 3");
-    expect(shown).toContain("2020-01-02");
+    expect(shown).toEqual(expect.arrayContaining(["1/2(木)", "1日超過"]));
     expect(shown.join(" ")).toContain("（名前なし）");
     expect(shown.join(" ")).toContain("青木");
     expect(shown.join(" ")).not.toContain(rawId);
@@ -126,7 +144,7 @@ describe("task card", () => {
       extensions: [TASK_EXTENSION_REF],
       attributes: { [TASK_ATTR.due]: due, [TASK_ATTR.status]: "open" },
       now: Date.parse(due) + 1,
-    })).find((command) => command.text === "2020-01-02");
+    })).find((command) => command.text === "1/2(木)");
     expect(overdue?.style.fill).toBe(DEFAULT_THEME.danger);
     expect(textsOf({ text: "調査" })).toContain("期限なし");
     expect(textsOf({ text: "題名", fieldsOpen: true })).toEqual(["題名"]);
@@ -149,13 +167,17 @@ describe("task card", () => {
 });
 
 describe("field hits and the field column", () => {
-  it("prefers the form mark and a field over the node that contains them", () => {
-    const node = { id: "n", hit: { shape: "rect" as const, x: 0, y: 0, w: 330, h: 50 } } as DirectNode;
+  it("finds the form mark, then a field, then the part on top", () => {
     const toggle = { nodeId: "n", x: 310, y: 19, w: 12, h: 12 };
-    const field = { nodeId: "n", key: TASK_ATTR.due, x: 100, y: 26, w: 72, h: 18 };
-    expect(hitTestDirect([node], [], [], { x: 20, y: 20 })).toEqual({ kind: "node", nodeId: "n" });
-    expect(hitTestDirect([node], [], [], { x: 316, y: 25 }, 8, [], [], [toggle])).toEqual({ kind: "toggle-fields", nodeId: "n" });
-    expect(hitTestDirect([node], [], [], { x: 110, y: 30 }, 8, [], [field], [])).toEqual({ kind: "field", nodeId: "n", key: TASK_ATTR.due });
+    const field = { nodeId: "row", key: TASK_ATTR.due, x: 100, y: 26, w: 72, h: 18, owner: "n" };
+    const row = { nodeId: "n", x: 0, y: 0, w: 330, h: 50, act: { kind: "reveal", nodeId: "row" } } as DirectPart;
+    const place = { ...row, x: 200, w: 40, act: { kind: "reveal", nodeId: "place" } } as DirectPart;
+    const at = (x: number, y: number) => hitTestPainted({ x, y }, [toggle], [field], [row, place]);
+    expect(at(316, 25)).toEqual({ kind: "toggle-fields", nodeId: "n" });
+    expect(at(110, 30)).toEqual({ kind: "field", nodeId: "row", key: TASK_ATTR.due, owner: "n" });
+    expect(at(20, 20)).toEqual({ kind: "part", part: row });
+    expect(at(210, 20)).toEqual({ kind: "part", part: place });
+    expect(at(400, 20)).toBeNull();
   });
 
   it("ignores Enter while an IME composition is open", () => {
@@ -183,8 +205,12 @@ describe("field hits and the field column", () => {
       for (let i = 0; i < nodes.length; i += 1) {
         for (let j = i + 1; j < nodes.length; j += 1) expect(overlaps(nodes[i]!, nodes[j]!), direction).toBe(false);
       }
-      const boxes = splitFieldLead(lead!, 5);
+      const card = rectOf(placed.pos.a!);
+      const boxes = splitFieldLead(lead!, 5, 0, card);
       expect(boxes).toHaveLength(5);
+      // The lines that join the boxes to the card need room.
+      const gap = Math.min(...boxes.map((box) => Math.max(card.x - box.x - box.w, box.x - card.x - card.w, card.y - box.y - box.h, box.y - card.y - card.h)));
+      expect(gap, direction).toBeGreaterThanOrEqual(14);
       for (const box of boxes) {
         expect(box.x).toBeGreaterThanOrEqual(leadBox.x - 0.01);
         expect(box.y).toBeGreaterThanOrEqual(leadBox.y - 0.01);
@@ -234,10 +260,10 @@ describe("card form targets", () => {
   it("does not offer a click on a field the card draws nothing for, but keeps it in the field tree", () => {
     const painter = resolvePainter({ extensions: [`${TASK_EXTENSION}@1`], isRoot: false, surface: "tree" });
     const regions = painter.fields!(emptyPaintInput({ extensions: [`${TASK_EXTENSION}@1`], attributes: {} }));
-    const nodes = [{ id: "a", surface: "tree" as const, visual: { x: 0, y: 0, w: 330, h: 50 } }];
+    const nodes = [{ id: "a", surface: "tree" as const, fontSize: 12, visual: { x: 0, y: 0, w: 330, h: 50 } }];
     const closed = layoutFieldHits({ nodes, leads: undefined, regionsFor: () => regions, fieldsOpen: () => false });
-    expect(closed.fields.filter((field) => field.unpainted).map((field) => field.key)).toEqual([TASK_ATTR.priority, TASK_ATTR.doneCondition]);
-    const lead = { nodeId: "a", x: 338, y: 25, w: 168, h: 154, stack: "y" as const };
+    expect(closed.fields.filter((field) => field.unpainted).map((field) => field.key)).toEqual([TASK_ATTR.doneCondition]);
+    const lead = { nodeId: "a", x: 338, y: 25, w: 206, h: 154 };
     const open = layoutFieldHits({ nodes, leads: [lead], regionsFor: () => regions, fieldsOpen: () => true });
     expect(open.fields).toHaveLength(5);
     expect(open.fields.some((field) => field.unpainted)).toBe(false);

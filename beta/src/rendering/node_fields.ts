@@ -25,6 +25,8 @@ export interface FieldRegion {
   optional?: boolean;
   /** Extension names a nodeRef choice may carry, at any version. */
   refExtensions?: readonly string[];
+  /** What the editor says when the map holds no such node. */
+  noChoice?: string;
   /** The card draws nothing for this field now, so a click there must not open it. The field tree ignores this. */
   unpainted?: boolean;
 }
@@ -169,6 +171,7 @@ export interface DecoratedField {
   optionLabels?: Record<string, string>;
   optional?: boolean;
   refExtensions?: readonly string[];
+  noChoice?: string;
   /** In the card form with nothing drawn: reachable by switching forms, not by a click. */
   unpainted?: boolean;
   /** The node whose box draws this field, when that is not the node the value belongs to. */
@@ -262,6 +265,7 @@ function decorate(
     optionLabels: region.optionLabels,
     optional: region.optional,
     refExtensions: region.refExtensions,
+    noChoice: region.noChoice,
     ...(region.unpainted ? { unpainted: true } : {}),
   };
 }

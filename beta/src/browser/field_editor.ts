@@ -17,6 +17,8 @@ export interface FieldEditSession extends FieldEditTarget {
   options?: string[];
   optionLabels?: Record<string, string>;
   choices?: Array<{ id: string; name: string }>;
+  /** Said when there are no choices. */
+  noChoice?: string;
   anchor: { x: number; y: number; w: number; h: number };
   /** Size of the painted text under the editor, before zoom. */
   fontSize: number;
@@ -191,7 +193,7 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
     }
     if (choices.length === 0) {
       const empty = document.createElement("p");
-      empty.textContent = "この map に選べる node がありません";
+      empty.textContent = target.noChoice ?? "この map に選べる node がありません";
       list.appendChild(empty);
     }
     list.tabIndex = -1;

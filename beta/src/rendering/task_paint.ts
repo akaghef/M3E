@@ -118,7 +118,10 @@ export function taskRegion(field: TaskField, source: TaskSource, facts: TaskFact
     return { ...at, editor: "enum", options: [...TASK_STATUS_VALUES], optionLabels: { ...TASK_STATUS_LABEL }, control: facts.status, display: TASK_STATUS_LABEL[facts.status] };
   }
   if (field === "assignee") {
-    return { ...at, editor: "nodeRefList", control: raw.trim() || "[]", display: facts.names, optional: true, refExtensions: TASK_ASSIGNEE_EXTENSIONS };
+    return {
+      ...at, editor: "nodeRefList", control: raw.trim() || "[]", display: facts.names, optional: true, refExtensions: TASK_ASSIGNEE_EXTENSIONS,
+      noChoice: "担当に選べる node がまだありません。人や AI agent の node を選び、Space の Node type から「人・AI agent」を付けてください。",
+    };
   }
   if (field === "due") {
     return { ...at, editor: "time", control: localDateFromDue(raw), display: facts.due ? `${facts.due.date} ${facts.due.distance}`.trim() : "", optional: true };

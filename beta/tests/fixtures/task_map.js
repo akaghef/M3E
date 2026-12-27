@@ -30,7 +30,7 @@ function taskState() {
   };
   add("root", null, "受け箱（架空）", { extensions: [`${LIST}@1`], attributes: { [`${LIST}/order`]: "due" } });
   add("people", "root", "担当");
-  add("aoki", "people", "あおき", { extensions: ["m3e:nodeType:agent@1"] });
+  add("aoki", "people", "あおき", { extensions: ["m3e:nodeType:agent-icon@1"] });
   add("ito", "people", "いとう", { extensions: ["m3e:nodeType:agent@1"] });
   add("home", "root", "家庭");
   add("moving", "home", "引っ越し");

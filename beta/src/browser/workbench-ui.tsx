@@ -63,7 +63,7 @@ type ProgressiveMode = "gui" | "active-node";
 type RapidGenerateAction = "detail" | "examples" | "classify" | "related";
 type ViewerTheme = "light" | "dark";
 /** A hidden button in viewer.html that puts a node type on the selected nodes. */
-type NodeTypeButtonId = "component-task" | "component-task-list";
+type NodeTypeButtonId = "component-task" | "component-task-list" | "component-agent";
 type ProgressiveNodeId =
   | "gui"
   | "active-root"
@@ -1069,6 +1069,7 @@ function makeActiveNodeProgressiveNodes(rootLabel: string): ProgressiveNode[] {
     { id: "node-type", label: "Node type", hint: "付ける・外す", parentId: "active-root" },
     nodeType("component-task", "タスク", "期限と重要度を持つ"),
     nodeType("component-task-list", "タスクの一覧", "下のタスクを並べる"),
+    nodeType("component-agent", "人・AI agent", "担当に選べる"),
   ];
 }
 
@@ -1447,6 +1448,7 @@ function HelpModal({ close }: { close: () => void }): React.ReactElement {
           <span><kbd>Shift+Enter</kbd>Navigate: edit all text / Edit: newline</span>
           <span><kbd>{primaryKeyLabel}+Enter</kbd>Keep text, next node and edit</span>
           <span><kbd>{primaryKeyLabel}+C / X / V</kbd>Navigate: nodes / Edit: text</span>
+          <span><kbd>B</kbd>Open or close the fields of a task beside its card</span>
           <span><kbd>[</kbd><kbd>]</kbd>Scope</span>
           <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Mode</span>
           <span><kbd>-</kbd><kbd>=</kbd>Zoom</span>

@@ -132,6 +132,7 @@ import { fieldLeadMetric, layoutFieldHits, NAMELESS, type DecoratedField, type D
 import { markRows, PaintContexts } from "../rendering/paint_context";
 import { createFieldEditor, type FieldEditor } from "./field_editor";
 import { TASK_ATTR, TASK_EXTENSION, TASK_EXTENSION_REF } from "../shared/task_node";
+import { AGENT_ICON_EXTENSION_NAME, AGENT_ICON_REF } from "../shared/record_model/agent_icon";
 import { TASK_LIST_EXTENSION, TASK_LIST_EXTENSION_REF, TASK_LIST_ORDER_ATTR } from "../shared/task_order";
 import { carriesExtensionName, extensionsAfter } from "../shared/record_model/extensions";
 import type { CollapseHit } from "../rendering/common_scene_paint";
@@ -331,6 +332,7 @@ const meetingCardButton = document.getElementById("component-meeting-card") as H
 const nodeTypeButtons = [
   { button: document.getElementById("component-task") as HTMLButtonElement | null, name: TASK_EXTENSION, ref: TASK_EXTENSION_REF, first: { [TASK_ATTR.status]: "open" } },
   { button: document.getElementById("component-task-list") as HTMLButtonElement | null, name: TASK_LIST_EXTENSION, ref: TASK_LIST_EXTENSION_REF, first: { [TASK_LIST_ORDER_ATTR]: "due" } },
+  { button: document.getElementById("component-agent") as HTMLButtonElement | null, name: AGENT_ICON_EXTENSION_NAME, ref: AGENT_ICON_REF, first: {} },
 ];
 
 const DEFAULT_TABULAR_PROPS: TabularComponentProps = {
@@ -6208,7 +6210,8 @@ function nudgeActiveNodeIntoView(options: CameraMoveOptions = {}): boolean {
 }
 
 function reserveActiveNodeRightSpace(requiredWidth = 520): boolean {
-  const rect = nodeViewportRect(viewState.selectedNodeId);
+  const row = currentRowBox();
+  const rect = row ? { right: viewState.cameraX + (row.x + row.w) * viewState.zoom } : nodeViewportRect(viewState.selectedNodeId);
   if (!rect) {
     return false;
   }
@@ -6233,13 +6236,14 @@ window.addEventListener("m3e:prepare-progressive-navigation", () => {
 window.addEventListener("m3e:query-node-pn-anchor", (event) => {
   if (canvas.dataset.directPaint === "1" && directSnapshot) {
     const node = directSnapshot.nodes.find((entry) => entry.id === viewState.selectedNodeId);
-    if (!node) return;
+    const box = currentRowBox() ?? (node && { x: node.x, y: node.y, w: node.width, h: node.height });
+    if (!box) return;
     const rect = board.getBoundingClientRect();
     (event as CustomEvent).detail.rect = {
-      x: rect.left + board.clientLeft + viewState.cameraX + node.x * viewState.zoom,
-      y: rect.top + board.clientTop + viewState.cameraY + node.y * viewState.zoom,
-      w: node.width * viewState.zoom,
-      h: node.height * viewState.zoom,
+      x: rect.left + board.clientLeft + viewState.cameraX + box.x * viewState.zoom,
+      y: rect.top + board.clientTop + viewState.cameraY + box.y * viewState.zoom,
+      w: box.w * viewState.zoom,
+      h: box.h * viewState.zoom,
     };
     return;
   }
@@ -8875,6 +8879,7 @@ function openNodeField(nodeId: string, key: string, owner?: string): void {
     options: field.options,
     optionLabels: field.optionLabels,
     choices: field.refExtensions ? nodesCarrying(field.refExtensions) : undefined,
+    noChoice: field.noChoice,
     anchor: { x: field.x, y: field.y, w: field.w, h: field.h },
     fontSize: field.fontSize,
   });
@@ -8919,6 +8924,16 @@ function rowPart(listId: string, nodeId: string): DirectPart | undefined {
 function currentRow(): { listId: string; nodeId: string; index: number } | null {
   return rowCursor && viewState.surfaceViewMode === "tree" && rowCursor.nodeId === viewState.selectedNodeId
     && directRequest?.nodes.some((node) => node.id === rowCursor!.listId) ? rowCursor : null;
+}
+
+/** The scene box of the chosen row, up to the end of its title. What opens beside a selected node opens there. */
+function currentRowBox(): { x: number; y: number; w: number; h: number } | null {
+  const row = currentRow();
+  const part = row && rowPart(row.listId, row.nodeId);
+  const list = row && directRequest?.nodes.find((node) => node.id === row.listId)?.visual;
+  if (!part || part.act.kind !== "select" || !list) return null;
+  const { label } = part.act;
+  return { x: part.x, y: part.y, w: list.x + label.x + label.w - part.x, h: part.h };
 }
 
 function selectRow(listId: string, nodeId: string, keys: { toggle: boolean; range: boolean }): void {

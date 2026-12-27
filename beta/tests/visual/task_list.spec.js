@@ -186,14 +186,16 @@ test("without WebGL the same rows are painted and can be pressed", async ({ page
   await expect(page.locator(".m3e-field-editor select")).toHaveValue("open");
 });
 
+async function toggleType(page, id) {
+  await board(page).focus();
+  await page.keyboard.press("Space");
+  await page.locator('[data-pn-node="node-type"]').hover();
+  await page.locator(`[data-pn-node="${id}"]`).click();
+}
+
 test("Space, Node type attaches and detaches the two types on the selected nodes in one step", async ({ page }) => {
   const map = await open(page);
-  const attach = async (id) => {
-    await board(page).focus();
-    await page.keyboard.press("Space");
-    await page.locator('[data-pn-node="node-type"]').hover();
-    await page.locator(`[data-pn-node="${id}"]`).click();
-  };
+  const attach = (id) => toggleType(page, id);
   await clickNode(page, "home");
   await clickNode(page, "work", { modifiers: ["Meta"] });
   await attach("component-task");
@@ -206,6 +208,51 @@ test("Space, Node type attaches and detaches the two types on the selected nodes
   await expect.poll(extensions).toEqual([[], []]);
   for (let step = 0; step < 2; step += 1) await page.keyboard.press("Meta+z");
   await expect.poll(extensions).toEqual([[`${TASK}@1`], [`${TASK}@1`]]);
+});
+
+test("a person is made from the menu, and can then be chosen as the assignee", async ({ page }) => {
+  const state = taskState();
+  for (const id of ["aoki", "ito"]) delete state.nodes[id].extensions;
+  for (const id of ["house", "talk"]) delete state.nodes[id].attributes[`${TASK}/assignee`];
+  const map = await open(page, { state });
+  const openAssignee = async () => clickBox(page, (await field(page, "contract", "assignee")).viewport);
+  const editor = page.locator(".m3e-field-editor");
+  await openAssignee();
+  await expect(editor).toContainText("「人・AI agent」を付けてください");
+  await page.keyboard.press("Escape");
+  await clickNode(page, "ito");
+  await toggleType(page, "component-agent");
+  await expect.poll(async () => (await map.read()).nodes.ito.extensions).toEqual(["m3e:nodeType:agent-icon@1"]);
+  await openAssignee();
+  await editor.locator("label").click();
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await attributes(map, "contract"))[`${TASK}/assignee`]).toBe('["ito"]');
+  await expect.poll(() => listTexts(page)).toContain("いとう");
+});
+
+test("Space on a chosen row opens the menu beside that row, and leaves the map where it is", async ({ page }) => {
+  await open(page);
+  await clickRow(page, "address");
+  const { camera } = await read(page);
+  const { viewport: row, act: { label } } = (await parts(page)).find(({ act }) => act.kind === "select" && act.nodeId === "address");
+  await page.keyboard.press("Space");
+  const entry = await page.locator('[data-pn-node="node-type"]').boundingBox();
+  const titleEnd = row.x + (label.x + label.w) * camera.zoom;
+  expect(entry.x).toBeGreaterThanOrEqual(titleEnd);
+  expect(entry.x - titleEnd).toBeLessThan(80);
+  expect((await read(page)).camera).toEqual(camera);
+});
+
+test("an alias takes no node type, and says where to put it", async ({ page }) => {
+  const state = taskState();
+  state.nodes.window = { ...state.nodes.home, id: "window", parentId: "work", children: [], nodeType: "alias", targetNodeId: "home" };
+  state.nodes.work.children.push("window");
+  const map = await open(page, { state });
+  const before = await map.read();
+  await clickNode(page, "window");
+  await toggleType(page, "component-task");
+  await expect(page.locator("#status")).toHaveText("alias には付けられません。指している node に付けてください。");
+  expect(await map.read()).toEqual(before);
 });
 
 for (const [name, mode, path] of [
