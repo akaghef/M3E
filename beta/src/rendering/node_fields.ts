@@ -116,14 +116,6 @@ export function ellipsize(text: string, fontSize: number, maxWidth: number): str
   return `${chars.slice(0, low).join("")}${mark}`;
 }
 
-/** Enter confirms except while an IME composition is open (isComposing or keyCode 229). */
-export function enterConfirms(event: { key: string; isComposing?: boolean; keyCode?: number }): boolean {
-  if (event.key !== "Enter") return false;
-  if (event.isComposing) return false;
-  if (event.keyCode === 229) return false;
-  return true;
-}
-
 /** JSON array of ids, or one id when `raw` itself is a node id. Anything else is empty. */
 export function referenceIds(raw: string | undefined, isNodeId: (id: string) => boolean): string[] {
   if (!raw) return [];
@@ -210,9 +202,10 @@ export function layoutFieldHits(args: {
   const fields: DecoratedField[] = [];
   const toggles: DecoratedToggle[] = [];
   const leadOf = new Map((args.leads ?? []).map((slot) => [slot.nodeId, slot]));
-  const onCard = (node: FieldNode, region: FieldRegion) => ({
-    x: node.visual.x + region.x, y: node.visual.y + region.y, w: region.w, h: region.h,
-  });
+  // What the card draws nothing for has no place of its own. An editor for it stands on the card.
+  const onCard = ({ visual }: FieldNode, region: FieldRegion) => region.unpainted
+    ? { x: visual.x, y: visual.y, w: visual.w, h: visual.h }
+    : { x: visual.x + region.x, y: visual.y + region.y, w: region.w, h: region.h };
   for (const node of args.nodes) {
     if (node.surface !== "tree") continue;
     for (const region of args.rowRegionsFor?.(node.id) ?? []) {

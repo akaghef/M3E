@@ -2,7 +2,7 @@
 // finished rows of the nodes it draws in its own box (Database_Spec 10.6). A painter looks nothing up.
 
 import {
-  extensionAttributeKeys, resolvePainter, type DirectSurface, type NodeDerivedValues, type NodePainter, type PaintRow, type PaintRows,
+  extensionAttributeKeys, extensionReferenceKeys, resolvePainter, type DirectSurface, type NodeDerivedValues, type PaintRow, type PaintRows,
 } from "./node_draw_registry";
 import { NAMELESS, referenceIds } from "./node_fields";
 import type { TreeNode } from "../shared/types";
@@ -57,20 +57,16 @@ export class PaintContexts {
     return key;
   }
 
-  private painter(node: TreeNode): NodePainter {
-    // Only an extension brings a painter that asks, and that one wins over the root's.
-    return resolvePainter({ extensions: node.extensions, nodeType: node.nodeType || "text", isRoot: false, surface: this.source.surface });
-  }
-
   private build(node: TreeNode): PaintContext | undefined {
     const { source } = this;
-    const painter = this.painter(node);
+    // Only an extension brings a painter that asks, and that one wins over the root's.
+    const painter = resolvePainter({ extensions: node.extensions, nodeType: node.nodeType || "text", isRoot: false, surface: source.surface });
     if (!painter.fieldContext) return undefined;
     const view = source.view(node.id);
     const gathered = painter.rows?.({ state: source.state, nodeId: node.id, view: view ?? {}, now: source.now, unloaded: source.unloaded });
     return {
       now: source.now,
-      ...this.values(node, painter),
+      ...this.values(node),
       ...(source.fieldsOpen(node.id) ? { fieldsOpen: true } : {}),
       ...(source.readOnly ? { readOnly: true } : {}),
       ...(source.picture ? { picture: true } : {}),
@@ -88,14 +84,14 @@ export class PaintContexts {
       text: this.source.label(node),
       attributes: Object.fromEntries(extensionAttributeKeys(node.extensions).map((key) => [key, node.attributes?.[key]])),
       place: path.map((id) => this.name(id)),
-      ...this.values(node, this.painter(node)),
+      ...this.values(node),
     }];
   }
 
-  private values(node: TreeNode, painter: NodePainter): Pick<PaintContext, "refLabels" | "derived"> {
+  private values(node: TreeNode): Pick<PaintContext, "refLabels" | "derived"> {
     const { nodes } = this.source.state;
     const refLabels: Record<string, string> = {};
-    for (const key of painter.references ?? []) {
+    for (const key of extensionReferenceKeys(node.extensions)) {
       for (const id of referenceIds(node.attributes?.[key], (candidate) => Boolean(nodes[candidate]))) {
         if (nodes[id]) refLabels[id] = this.name(id);
       }

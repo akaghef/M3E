@@ -156,7 +156,7 @@ Edit 中の M は文字入力であり、Grab を開始しない。Grab の操�
 - 入力ごとの変更は対象ノードの draft とプレビューのみ。全体 layout・保存・Undo の更新は確定時。
 - root に兄弟は作れないため、root 編集中の Enter は既存どおり子作成。alias への子作成は禁止し、作成失敗を別の作成操作に読み替えない。
 - 次ノードがない場合は既存の選択移動規則に従い、現在ノードの Edit に留まる。
-- メニュー・ダイアログ・edge ラベル編集は別の入力所有者。edge ラベルの Escape による破棄は今回変更しない。
+- メニュー・ダイアログ・edge ラベル編集・欄の編集（[Node_Field_Editing.md](../03_Spec/Node_Field_Editing.md) 3 節）は別の入力所有者。欄の編集中のモードは Edit である。edge ラベルの Escape による破棄は今回変更しない。
 - 非修飾キーへのフォールスルーは禁止。例：Mac の Control+Enter、Mod+Tab、Alt+Enter（ノードラベル編集中）でノードを追加しない。
 
 この節は、以前の「Escape / Mod+Enter でノードラベル変更を破棄」という記述を置き換える。

@@ -221,6 +221,19 @@ export function extensionAttributeKeys(extensions: readonly string[] | undefined
   return (extensions || []).flatMap((entry) => painters.get(extensionName(entry))?.attributes ?? []);
 }
 
+/** Those of them that name other nodes. */
+export function extensionReferenceKeys(extensions: readonly string[] | undefined): string[] {
+  return (extensions || []).flatMap((entry) => painters.get(extensionName(entry))?.references ?? []);
+}
+
+/**
+ * The painter of the extension that owns a field: a key is `<name>/<field>` (Database_Spec 10.3). A node with
+ * several extensions is drawn by one of them, and its other fields can still be written, in the row of a list.
+ */
+export function fieldPainter(key: string): NodePainter | undefined {
+  return painters.get(key.slice(0, key.lastIndexOf("/")));
+}
+
 /**
  * The painter that an extension brings: the first registered one in string order.
  * An alias is a core kind and is always drawn as an alias (Database_Spec 10.1).

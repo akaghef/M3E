@@ -1,7 +1,7 @@
-// One field editor over the painted card. It tracks the camera and writes nothing itself.
-// Enter commits, except during IME composition. Escape cancels. A pointer outside commits.
+// One field editor over the painted card. It follows the camera and its field, and writes nothing itself.
+// A value that nobody touched is not handed over, so an open editor cannot overwrite a newer one.
 
-import { enterConfirms, NAMELESS, type FieldEditorKind } from "../rendering/node_fields";
+import { NAMELESS, type FieldEditorKind } from "../rendering/node_fields";
 
 /** The field that is being edited. */
 export interface FieldEditTarget {
@@ -9,19 +9,25 @@ export interface FieldEditTarget {
   key: string;
   /** The node in whose box the field stands, when that is another node. */
   owner?: string;
+  editor: FieldEditorKind;
 }
 
-export interface FieldEditSession extends FieldEditTarget {
-  editor: FieldEditorKind;
+/** Where a field is drawn, in map coordinates. */
+export interface FieldPlace {
+  anchor: { x: number; y: number; w: number; h: number };
+  /** Size of the painted text under the editor, before zoom. */
+  fontSize: number;
+}
+
+export interface FieldEditSession extends FieldEditTarget, FieldPlace {
   control: string;
   options?: string[];
   optionLabels?: Record<string, string>;
   choices?: Array<{ id: string; name: string }>;
   /** Said when there are no choices. */
   noChoice?: string;
-  anchor: { x: number; y: number; w: number; h: number };
-  /** Size of the painted text under the editor, before zoom. */
-  fontSize: number;
+  /** Escape ends the edit and keeps the draft, as it does for the text of a node in the tree. */
+  escapeKeeps?: boolean;
 }
 
 export interface FieldEditor {
@@ -29,121 +35,170 @@ export interface FieldEditor {
   close(): void;
   commit(): void;
   current(): FieldEditTarget | null;
+  /** The field stands somewhere else now. */
+  follow(place: FieldPlace): void;
   reposition(): void;
 }
 
 export interface FieldEditorHooks {
   worldToClient(point: { x: number; y: number }): { x: number; y: number };
   onCommit(target: FieldEditTarget, control: string): void;
-  onCancel(): void;
+  /** What stands in the control is no value yet, such as a date without its day. It is not handed over. */
+  onUnreadable(target: FieldEditTarget): void;
   onToggle(): void;
+  /** An edit began or ended. */
+  onOpenChange(): void;
   readOnly(): boolean;
 }
 
 interface OpenSession extends FieldEditSession {
-  read(): string;
-  letterTypes: boolean;
+  /** Null while the control holds something that is no value yet. */
+  read(): string | null;
+  /** What `read` gave before anybody touched the control. */
+  untouched: string | null;
+}
+
+const TYPES_LETTERS: readonly FieldEditorKind[] = ["string", "int", "float"];
+
+/** What a key does in the editor. Undefined leaves it to the control, and every key of an IME composition to the IME. */
+export function fieldEditAction(
+  event: Pick<KeyboardEvent, "key"> & Partial<Pick<KeyboardEvent, "isComposing" | "keyCode" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">>,
+  { editor, escapeKeeps }: Pick<FieldEditSession, "editor" | "escapeKeeps">,
+): "commit" | "cancel" | "toggle" | undefined {
+  if (event.isComposing || event.keyCode === 229) return undefined;
+  if (event.key === "Escape") return escapeKeeps ? "commit" : "cancel";
+  if (event.key === "Enter") return event.shiftKey && editor === "string" ? undefined : "commit";
+  const letters = TYPES_LETTERS.includes(editor);
+  // A date and a list of names have more than one stop of their own.
+  if (event.key === "Tab") return letters || editor === "enum" ? "commit" : undefined;
+  const plain = !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+  return event.key.toLowerCase() === "b" && plain && !letters ? "toggle" : undefined;
 }
 
 /** Text of the control on the screen. Smaller cannot be read, and larger does not fit beside its neighbours. */
 const FONT_MIN = 13;
 const FONT_MAX = 40;
+/** In widths of its text. A field can be narrower than what has to be typed into it. */
+const LEAST_WIDTH: Record<FieldEditorKind, number> = { string: 18, nodeRef: 11, nodeRefList: 11, time: 9, enum: 6, int: 6, float: 6 };
+/** Kept free between the editor and the rim of the window. */
+const EDGE = 8;
 
 export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): FieldEditor {
   let session: OpenSession | null = null;
   let root: HTMLElement | null = null;
 
+  /** A press outside ends the edit after that press has been judged: the edit can move what was pressed. */
   const onPointerDown = (event: PointerEvent): void => {
-    if (!root || root.contains(event.target as Node | null)) return;
-    commit();
+    const edited = session;
+    if (!edited || root!.contains(event.target as Node | null)) return;
+    setTimeout(() => { if (session === edited) commit(); });
+  };
+
+  /** So does focus that goes elsewhere on the page. Leaving the window ends nothing. */
+  const onFocusOut = (event: FocusEvent): void => {
+    const next = event.relatedTarget as Node | null;
+    if (next && !root?.contains(next)) commit();
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!session) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-      return;
-    }
-    if (enterConfirms({ key: event.key, isComposing: event.isComposing, keyCode: event.keyCode })) {
-      event.preventDefault();
-      event.stopPropagation();
-      commit();
-      return;
-    }
-    if (session.letterTypes) return;
-    if (event.key.toLowerCase() !== "b" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    if (event.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
+    // Every key here belongs to the edit, also one that does nothing. None reaches the map.
     event.stopPropagation();
-    hooks.onToggle();
+    const action = session && fieldEditAction(event, session);
+    if (!action) return;
+    event.preventDefault();
+    if (action === "cancel") close();
+    else if (action === "toggle") hooks.onToggle();
+    // An unfinished date stays open, so that it can be finished.
+    else if (event.key === "Enter" && session!.read() === null) hooks.onUnreadable(targetOf(session!));
+    else commit();
   };
 
   function close(): void {
+    if (!session) return;
+    const element = root!;
     document.removeEventListener("pointerdown", onPointerDown, true);
-    root?.remove();
     root = null;
     session = null;
-  }
-
-  function cancel(): void {
-    close();
-    hooks.onCancel();
+    // Removing the focused control sends focusout at once, so the session has ended before it.
+    element.remove();
+    hooks.onOpenChange();
   }
 
   function commit(): void {
     if (!session) return;
-    const { nodeId, key, owner, read } = session;
-    const control = read();
+    const target = targetOf(session), { untouched } = session, control = session.read();
     close();
-    hooks.onCommit({ nodeId, key, owner }, control);
+    if (control === null) hooks.onUnreadable(target);
+    else if (control !== untouched) hooks.onCommit(target, control);
   }
 
   function reposition(): void {
     if (!root || !session) return;
     const { anchor, editor, fontSize } = session;
+    const names = editor === "nodeRef" || editor === "nodeRefList";
+    const text = root.querySelector("textarea");
     const origin = hooks.worldToClient({ x: anchor.x, y: anchor.y });
     const far = hooks.worldToClient({ x: anchor.x + anchor.w, y: anchor.y + anchor.h });
     const font = Math.max(FONT_MIN, Math.min(FONT_MAX, fontSize * (far.y - origin.y) / anchor.h));
-    const least = editor === "nodeRef" || editor === "nodeRefList" ? 11 : editor === "time" ? 9 : 6;
+    const width = Math.max(font * LEAST_WIDTH[editor], far.x - origin.x);
     root.style.fontSize = `${font}px`;
-    root.style.width = `${Math.max(font * least, far.x - origin.x)}px`;
-    root.style.left = `${origin.x}px`;
-    // A list of names hangs from the field. Everything else covers it.
-    const slack = editor === "nodeRef" || editor === "nodeRefList" ? 0 : (far.y - origin.y - root.offsetHeight) / 2;
-    root.style.top = `${origin.y + Math.min(0, slack)}px`;
+    root.style.width = `${width}px`;
+    if (text) text.style.height = "auto";
+    // A list of names hangs from the field. Everything else covers it, a text with its first line.
+    const top = origin.y + (names ? 0 : (far.y - origin.y - root.offsetHeight) / 2);
+    if (text) showWhole(text);
     // Near the edge of the window the editor moves in, so that all of it can be used.
-    const box = root.getBoundingClientRect();
-    if (box.right > window.innerWidth - 8) root.style.left = `${Math.max(8, window.innerWidth - 8 - box.width)}px`;
-    if (box.bottom > window.innerHeight - 8) root.style.top = `${Math.max(8, window.innerHeight - 8 - box.height)}px`;
+    root.style.left = `${Math.max(EDGE, Math.min(origin.x, window.innerWidth - EDGE - width))}px`;
+    root.style.top = `${Math.max(EDGE, Math.min(top, window.innerHeight - EDGE - root.offsetHeight))}px`;
   }
 
   function open(target: FieldEditSession): void {
     if (hooks.readOnly()) return;
-    close();
+    commit();
     const element = document.createElement("div");
     element.className = "m3e-field-editor";
+    // A press on its rim keeps the focus, and with it the keys, inside.
+    element.tabIndex = -1;
     const built = buildControl(element, target, commit);
-    session = { ...target, read: built.read, letterTypes: built.letterTypes };
+    session = { ...target, read: built.read, untouched: built.read() };
     root = element;
     host.appendChild(element);
     reposition();
     document.addEventListener("pointerdown", onPointerDown, true);
     element.addEventListener("keydown", onKeyDown);
+    element.addEventListener("focusout", onFocusOut);
+    element.addEventListener("input", reposition);
     built.focus();
+    hooks.onOpenChange();
   }
 
   return {
     open,
     close,
     commit,
-    current: () => (session ? { nodeId: session.nodeId, key: session.key, owner: session.owner } : null),
+    current: () => session && targetOf(session),
+    follow(place) {
+      if (!session) return;
+      session.anchor = place.anchor;
+      session.fontSize = place.fontSize;
+      reposition();
+    },
     reposition,
   };
 }
 
-function buildControl(root: HTMLElement, target: FieldEditSession, commit: () => void): { read(): string; focus(): void; letterTypes: boolean } {
+function targetOf({ nodeId, key, owner, editor }: FieldEditTarget): FieldEditTarget {
+  return { nodeId, key, owner, editor };
+}
+
+/** A text is shown whole, from one line up to half of the window. */
+function showWhole(text: HTMLTextAreaElement): void {
+  const whole = text.scrollHeight + 1, most = window.innerHeight / 2;
+  text.style.height = `${Math.min(whole, most)}px`;
+  text.style.overflowY = whole > most ? "auto" : "hidden";
+}
+
+function buildControl(root: HTMLElement, target: FieldEditSession, commit: () => void): { read(): string | null; focus(): void } {
   if (target.editor === "enum") {
     const select = document.createElement("select");
     for (const option of target.options ?? []) {
@@ -162,13 +217,12 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
         // Open the list at once. Browsers refuse without a user gesture; the closed list still works.
         try { select.showPicker?.(); } catch { /* keep the focused select */ }
       },
-      letterTypes: false,
     };
   }
   if (target.editor === "nodeRef" || target.editor === "nodeRefList") {
-    const selected = new Set(parseControlIds(target.control));
+    const stored = parseControlIds(target.control);
     const choices = [...(target.choices ?? [])];
-    for (const id of selected) {
+    for (const id of stored) {
       if (!choices.some((choice) => choice.id === id)) choices.push({ id, name: NAMELESS });
     }
     const list = document.createElement("div");
@@ -178,7 +232,7 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
       const label = document.createElement("label");
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = selected.has(choice.id);
+      box.checked = stored.includes(choice.id);
       if (target.editor === "nodeRef") {
         box.addEventListener("change", () => {
           if (!box.checked) return;
@@ -199,9 +253,27 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
     list.tabIndex = -1;
     root.appendChild(list);
     return {
-      read: () => JSON.stringify(boxes.filter((item) => item.box.checked).map((item) => item.id)),
+      // Those that stay checked keep the order in which they are stored. New ones come after them.
+      read: () => {
+        const checked = boxes.filter((item) => item.box.checked).map((item) => item.id);
+        return JSON.stringify([...stored.filter((id) => checked.includes(id)), ...checked.filter((id) => !stored.includes(id))]);
+      },
       focus: () => (boxes.find((item) => item.box.checked)?.box ?? boxes[0]?.box ?? list).focus(),
-      letterTypes: false,
+    };
+  }
+  if (target.editor === "string") {
+    // Not a one-line input: that takes the line breaks out of a text by only showing it.
+    const text = document.createElement("textarea");
+    text.rows = 1;
+    text.value = target.control;
+    root.appendChild(text);
+    return {
+      read: () => text.value,
+      focus: () => {
+        text.focus();
+        text.select();
+        text.scrollTop = 0;
+      },
     };
   }
   const input = document.createElement("input");
@@ -209,24 +281,19 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
   if (target.editor === "time") {
     input.type = "date";
     input.value = /^\d{4}-\d{2}-\d{2}$/.test(target.control) ? target.control : "";
-  } else if (target.editor === "int" || target.editor === "float") {
+  } else {
     input.type = "number";
     input.step = target.editor === "int" ? "1" : "any";
-    input.value = target.control;
-  } else {
-    input.type = "text";
     input.value = target.control;
   }
   root.appendChild(input);
   return {
-    read: () => input.value,
+    // An unfinished date and a cleared one both read as empty. Only the second one means that there is no date.
+    read: () => (input.validity.badInput ? null : input.value),
     focus: () => {
       input.focus();
       input.select();
-      // Selecting everything scrolls to the end. A long text starts at its beginning.
-      input.scrollLeft = 0;
     },
-    letterTypes: target.editor !== "time",
   };
 }
 

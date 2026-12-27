@@ -655,7 +655,9 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
       : LAYOUT.leftPad + leftBranchWidth + config.sideGap;
   const rightXByDepth: Record<number, number> = {};
   const leftXByDepth: Record<number, number> = {};
-  rightXByDepth[1] = rootX + axis.depthExtent(rootMetric) + config.columnGap;
+  // The lead of the root stands on its right, above the children there.
+  const rootLeadDepth = rootMetric.lead?.depth ?? 0;
+  rightXByDepth[1] = rootX + axis.depthExtent(rootMetric) + rootLeadDepth + config.columnGap;
   leftXByDepth[1] = rootX - config.columnGap - (depthMaxExtent[1] ?? 120);
   for (let d = 2; d <= maxDepth; d += 1) {
     rightXByDepth[d] = rightXByDepth[d - 1]! + (depthMaxExtent[d - 1] ?? 120) + config.columnGap;
@@ -668,7 +670,10 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
   const sideSpan = (ids: string[]) => ids.reduce((sum, id, index) => (
     sum + subtreeSpanForLayout(id, graph.childrenOf, metrics, spanCache, axis.breadthExtent, config.siblingGap) + (index > 0 ? sideGap : 0)
   ), 0);
-  const totalSpan = Math.max(axis.breadthExtent(rootMetric) + 60, sideSpan(left), sideSpan(right), LAYOUT.rootHeight + 80);
+  const rootLeadBreadth = rootMetric.lead?.breadth ?? 0;
+  const rootLeadSpan = rootLeadBreadth > 0 && right.length > 0 ? rootLeadBreadth + config.siblingGap : rootLeadBreadth;
+  const rightSpan = rootLeadSpan + sideSpan(right);
+  const totalSpan = Math.max(axis.breadthExtent(rootMetric) + 60, sideSpan(left), rightSpan, LAYOUT.rootHeight + 80);
   const rootY = LAYOUT.topPad + totalSpan / 2;
   const pos: Record<string, LayoutNodePosition> = {
     [displayRootId]: { x: rootX, y: rootY, depth: 0, w: rootMetric.w, h: rootMetric.h, fontSize: rootMetric.fontSize, labelLines: rootMetric.labelLines },
@@ -720,15 +725,17 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
     return span;
   }
 
-  const placeGroup = (ids: string[], direction: -1 | 1): void => {
-    let cursorY = rootY - sideSpan(ids) / 2;
+  const placeGroup = (ids: string[], direction: -1 | 1, topY: number, leadDepth: number): void => {
+    let cursorY = topY;
     ids.forEach((childId, index) => {
-      const span = placeSide(childId, cursorY, direction, rootX, axis.depthExtent(rootMetric), rootMetric.lead?.depth ?? 0);
+      const span = placeSide(childId, cursorY, direction, rootX, axis.depthExtent(rootMetric), leadDepth);
       cursorY += span + (index < ids.length - 1 ? sideGap : 0);
     });
   };
-  placeGroup(left, -1);
-  placeGroup(right, 1);
+  placeGroup(left, -1, rootY - sideSpan(left) / 2, 0);
+  const rightTop = rootY - rightSpan / 2;
+  recordLead(leads, axis, displayRootId, rootX, rightTop, rootY, rootMetric, right.length, 1);
+  placeGroup(right, 1, rightTop + rootLeadSpan, rootLeadDepth);
 
   return finishTreeResult(pos, order, leads);
 }

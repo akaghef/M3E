@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
+import "../../src/rendering/image_node_paint";
 import "../../src/rendering/task_card";
 import "../../src/rendering/task_list";
 import { TASK_LIST_ROWS } from "../../src/rendering/task_list";
 import { PaintContexts, markRows, type PaintContextSource } from "../../src/rendering/paint_context";
-import { emptyPaintInput, resolvePainter, type NodePaintInput, type PaintPart } from "../../src/rendering/node_draw_registry";
+import { emptyPaintInput, fieldPainter, resolvePainter, type NodePaintInput, type PaintPart } from "../../src/rendering/node_draw_registry";
 import { DEFAULT_THEME, DIRECT_THEMES } from "../../src/rendering/paint_factory";
 import { SigmaContext, evaluateDerived } from "../../src/shared/derived_values";
 import { BUILTIN_SIGMA_TYPES } from "../../src/shared/money_card";
+import { IMAGE_EXTENSION_REF } from "../../src/shared/image_node";
 import { TASK_LIST_ORDER_ATTR } from "../../src/shared/task_order";
 import { TASK_ATTR, TASK_EXTENSION_REF } from "../../src/shared/task_node";
 import type { AppState, TreeNode } from "../../src/shared/types";
@@ -171,6 +173,15 @@ describe("what the common side hands a painter", () => {
     expect(rows[2]!.refLabels).toEqual({ ito: "（名前なし）" });
     expect(Object.keys(rows[0]!.attributes).sort()).toEqual(Object.values(TASK_ATTR).sort());
     expect(all.of(state.nodes.root!)).toBe(all.of(state.nodes.root!));
+  });
+
+  it("names the assignee and finds the writer of a field also for a Task that another type draws", () => {
+    const state = taskState();
+    const house = state.nodes.house!;
+    house.extensions = [IMAGE_EXTENSION_REF, TASK_EXTENSION_REF];
+    expect(resolvePainter({ extensions: house.extensions, isRoot: false, surface: "tree" }).writeField).toBeUndefined();
+    expect(contexts(state).of(state.nodes.root!)!.rows!.rows[0]).toMatchObject({ nodeId: "house", refLabels: { aoki: "あおき" } });
+    expect(fieldPainter(TASK_ATTR.status)!.writeField!(TASK_ATTR.status, "done", "open")).toBe("done");
   });
 
   it("changes its key with anything that the size can depend on, and not within a minute", () => {

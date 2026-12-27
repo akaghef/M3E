@@ -114,7 +114,7 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 
-import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, extensionAttributeKeys, fieldPainter, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { paintSvg } from "../rendering/paint_svg";
 import { SvgPictures } from "../rendering/svg_pictures";
 import type { PaintCommand } from "../rendering/webgl_scene_tiles";
@@ -131,7 +131,7 @@ import { DIRECT_THEMES, samplePath, setLabelMeasurer, type DirectTheme } from ".
 import { onImageChange } from "../rendering/image_bitmaps";
 import { fieldLeadMetric, layoutFieldHits, NAMELESS, type DecoratedField, type DecoratedToggle } from "../rendering/node_fields";
 import { markRows, PaintContexts } from "../rendering/paint_context";
-import { createFieldEditor, type FieldEditor } from "./field_editor";
+import { createFieldEditor, type FieldEditor, type FieldEditTarget, type FieldPlace } from "./field_editor";
 import { TASK_ATTR, TASK_EXTENSION, TASK_EXTENSION_REF } from "../shared/task_node";
 import { AGENT_ICON_EXTENSION_NAME, AGENT_ICON_REF } from "../shared/record_model/agent_icon";
 import { TASK_LIST_EXTENSION, TASK_LIST_EXTENSION_REF, TASK_LIST_ORDER_ATTR } from "../shared/task_order";
@@ -883,10 +883,16 @@ let directRowHits: RowHit[] = [];
 let paintContexts: PaintContexts | null = null;
 /** Switches of painted nodes that only this page knows. Not stored on the map. */
 const nodePaintViews = new Map<string, Record<string, string>>();
-/** Set while the pointer is down on something a painter put in a node's box. `still` never becomes a drag. */
-let paintedPress: { hit: PaintedHit; still: boolean } | null = null;
-/** The row selected last, and with it the list that is being worked in. Any other way to select a node clears it. */
-let rowCursor: { listId: string; nodeId: string; index: number } | null = null;
+/**
+ * Set while the pointer is down on something a painter put in a node's box. `still` never becomes a drag.
+ * `edited` is the field that was being edited then: the press ends that edit.
+ */
+let paintedPress: { hit: PaintedHit; still: boolean; edited: FieldEditTarget | null } | null = null;
+/**
+ * The row selected last, and with it the list that is being worked in. Any other way to select a node clears it.
+ * Without a `nodeId` the last row is gone, and the list itself is selected in its place.
+ */
+let rowCursor: { listId: string; nodeId?: string; index: number } | null = null;
 let paintedAgentBand = "";
 let agentFrameHandle = 0;
 let webglActivationFrame: number | null = null;
@@ -8807,11 +8813,16 @@ function activeFieldEditor(): FieldEditor {
     fieldEditorInstance = createFieldEditor(document.body, {
       worldToClient: fieldWorldToClient,
       readOnly: isReadOnlyLink,
-      onCommit: ({ nodeId, key, owner }, control) => {
-        if (key === ROW_TITLE) applyNodeTextEdit(nodeId, control, "node-text", owner);
+      onOpenChange: syncViewerKeyboardMode,
+      onCommit: ({ nodeId, key, owner, editor }, control) => {
+        if (!map?.state.nodes[nodeId]) {
+          const written = editor === "string" ? `書いていた文：${control}` : "";
+          setStatus(`編集していた node は、ほかの所で消されました。${written}`, true, 20_000);
+        } else if (key === ROW_TITLE) applyNodeTextEdit(nodeId, control, "node-text", owner);
         else commitNodeField(nodeId, key, control, owner);
       },
-      onCancel: () => undefined,
+      onUnreadable: ({ editor }) =>
+        setStatus(`${editor === "time" ? "日付が最後まで入っていない" : "数として読めない"}ので、値は変えていません。`, true),
       onToggle: () => {
         const current = fieldEditorInstance?.current();
         if (current && !current.owner) toggleFieldForm(current.nodeId);
@@ -8848,13 +8859,8 @@ function commitNodeField(nodeId: string, key: string, control: string, owner = n
   if (!node) return;
   const shown = directFields.find((field) => field.nodeId === nodeId && field.key === key);
   if (shown && shown.control === control) return;
-  const painter = resolvePainter({
-    extensions: node.extensions,
-    nodeType: node.nodeType || "text",
-    isRoot: nodeId === currentScopeRootId() && viewState.surfaceViewMode === "tree",
-    surface: viewState.surfaceViewMode === "scatter" ? "scatter" : "tree",
-  });
-  if (!painter.writeField) return;
+  const painter = fieldPainter(key);
+  if (!painter?.writeField) return;
   const current = node.attributes?.[key];
   const stored = painter.writeField(key, control, current);
   if (stored === current) return;
@@ -8866,9 +8872,15 @@ function commitNodeField(nodeId: string, key: string, control: string, owner = n
   keepInPlace(owner, () => touchDocument(false, { nodes: [nodeId] }));
 }
 
+function drawnField({ nodeId, key, owner }: Pick<FieldEditTarget, "nodeId" | "key" | "owner">): DecoratedField | undefined {
+  return directFields.find((item) => item.nodeId === nodeId && item.key === key && item.owner === owner);
+}
+
 function openNodeField(nodeId: string, key: string, owner?: string): void {
   if (isReadOnlyLink()) return;
-  const field = directFields.find((item) => item.nodeId === nodeId && item.key === key && item.owner === owner);
+  // What is still being edited is written first, since that can move this field.
+  fieldEditorInstance?.commit();
+  const field = drawnField({ nodeId, key, owner });
   if (!field) return;
   activeFieldEditor().open({
     nodeId,
@@ -8880,12 +8892,25 @@ function openNodeField(nodeId: string, key: string, owner?: string): void {
     optionLabels: field.optionLabels,
     choices: field.refExtensions ? nodesCarrying(field.refExtensions) : undefined,
     noChoice: field.noChoice,
-    anchor: { x: field.x, y: field.y, w: field.w, h: field.h },
+    anchor: field,
     fontSize: field.fontSize,
   });
 }
 
-function toggleFieldForm(nodeId: string): void {
+/**
+ * After a drawing the open editor goes to where its field stands now. A field that is not drawn any more, also
+ * because its node is gone, leaves the editor where it was: nobody but the writer ends what is being typed.
+ */
+function followEditedField(): void {
+  const edited = fieldEditorInstance?.current();
+  if (!edited) return;
+  const field = drawnField(edited);
+  const place = edited.key === ROW_TITLE ? rowTitlePlace(edited.owner!, edited.nodeId) : field && { anchor: field, fontSize: field.fontSize };
+  if (place) fieldEditorInstance!.follow(place);
+}
+
+/** `edited` is the field whose edit goes on in the other form. */
+function toggleFieldForm(nodeId: string, edited = fieldEditorInstance?.current() ?? null): void {
   if (!map || viewState.surfaceViewMode !== "tree") return;
   const node = map.state.nodes[nodeId];
   if (!node) return;
@@ -8896,12 +8921,11 @@ function toggleFieldForm(nodeId: string): void {
     surface: "tree",
   });
   if (!painter.fields) return;
-  const session = fieldEditorInstance?.current() ?? null;
-  if (session) fieldEditorInstance!.commit();
+  fieldEditorInstance?.commit();
   if (fieldTreeOpen.has(nodeId)) fieldTreeOpen.delete(nodeId);
   else fieldTreeOpen.add(nodeId);
   keepInPlace(nodeId, render);
-  if (session?.nodeId === nodeId) openNodeField(nodeId, session.key);
+  if (edited?.nodeId === nodeId && !edited.owner) openNodeField(nodeId, edited.key);
 }
 
 /** Changes how this page shows a node. Nothing is saved. */
@@ -8925,9 +8949,14 @@ function rowPart(listId: string, nodeId: string): DirectPart | undefined {
 function currentRow(): { listId: string; nodeId: string; index: number } | null {
   if (!rowCursor || viewState.surfaceViewMode !== "tree" || !directRequest?.nodes.some((node) => node.id === rowCursor!.listId)) return null;
   const { listId } = rowCursor, nodeId = viewState.selectedNodeId;
-  if (rowCursor.nodeId === nodeId) return rowCursor;
+  if (rowCursor.nodeId === nodeId) return { listId, nodeId, index: rowCursor.index };
   const index = rowIds(listId).indexOf(nodeId);
   return index < 0 ? null : { listId, nodeId, index };
+}
+
+/** The list is selected only because its last row went away. Nobody chose it. */
+function ranOutOfRows(): boolean {
+  return Boolean(rowCursor && !rowCursor.nodeId && rowCursor.listId === viewState.selectedNodeId);
 }
 
 /** The scene box of the chosen row, up to the end of its title. What opens beside a selected node opens there. */
@@ -8959,6 +8988,7 @@ function selectRowAt(listId: string, index: number, extend = false): void {
   const nodeId = ids[Math.min(ids.length - 1, Math.max(0, index))];
   if (!nodeId) {
     selectNode(listId);
+    rowCursor = { listId, index: 0 };
     return;
   }
   selectRow(listId, nodeId, { toggle: false, range: extend });
@@ -8970,17 +9000,24 @@ function selectRowAt(listId: string, index: number, extend = false): void {
   nudgeRectIntoView({ left, right, top, bottom: top + part.h * viewState.zoom });
 }
 
-/** Edits the text of a row's node where the row shows it. */
-function editRowTitle(listId: string, nodeId: string): void {
+/** Where a list shows the text of a row's node. */
+function rowTitlePlace(listId: string, nodeId: string): FieldPlace | undefined {
   const part = rowPart(listId, nodeId);
   const box = directRequest?.nodes.find((node) => node.id === listId)?.visual;
-  const node = map?.state.nodes[nodeId];
-  if (!part || part.act.kind !== "select" || !box || !node || isReadOnlyLink()) return;
+  if (!box || part?.act.kind !== "select") return undefined;
   const { x, y, w, lineHeight, fontSize } = part.act.label;
+  return { anchor: { x: box.x + x, y: box.y + y, w, h: lineHeight }, fontSize };
+}
+
+/** Edits the text of a row's node where the row shows it. */
+function editRowTitle(listId: string, nodeId: string): void {
+  if (isReadOnlyLink()) return;
+  fieldEditorInstance?.commit();
+  const node = map?.state.nodes[nodeId], place = rowTitlePlace(listId, nodeId);
+  if (!node || !place) return;
   activeFieldEditor().open({
-    nodeId, key: ROW_TITLE, owner: listId, editor: "string", fontSize,
+    nodeId, key: ROW_TITLE, owner: listId, editor: "string", escapeKeeps: true, ...place,
     control: editInputForMarkdownLinkNode({ text: node.text || "", link: node.link || "", attributes: node.attributes || {} }),
-    anchor: { x: box.x + x, y: box.y + y, w, h: lineHeight },
   });
 }
 
@@ -9176,6 +9213,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directCollapseHits = built.collapseHits;
   directRowHits = built.rowHits;
   directParts = built.parts;
+  followEditedField();
   // The SVG scene is empty, so the filter reads the nodes and graph links that were painted.
   const paintedIds = new Set(request.nodes.flatMap((node) => [node.id, ...(node.rows?.rows.map((row) => row.nodeId) ?? [])]));
   viewerFilter.setScene(LOCAL_MAP_ID, {
@@ -13906,7 +13944,7 @@ function stringRecordEquals(left: Record<string, string>, right: Record<string, 
 
 function viewerKeyboardMode(): ViewerKeyboardMode {
   // The edit session owns the mode, not activeElement or renderer readiness.
-  return inlineEditor || inlineEdgeLabelEditor ? "edit" : grabSession ? "grab" : "navigate";
+  return inlineEditor || inlineEdgeLabelEditor || fieldEditorInstance?.current() ? "edit" : grabSession ? "grab" : "navigate";
 }
 
 function syncViewerKeyboardMode(): void {
@@ -14345,7 +14383,7 @@ function deleteSelected(): void {
 
   if (scopeView.refusesDelete(deletableRoots, map!.state.nodes)) return;
   const row = currentRow();
-  const rowAt = row ? rowIds(row.listId).indexOf(row.nodeId) : -1;
+  const rowsBefore = row ? rowIds(row.listId) : [];
   const firstRootParentId = getNode(deletableRoots[0]!).parentId;
   const sortedRoots = [...deletableRoots].sort((a, b) => nodeDepth(b) - nodeDepth(a));
   pushUndoSnapshot();
@@ -14388,8 +14426,13 @@ function deleteSelected(): void {
   }
   touchDocument();
   flushAutosaveNow();
-  // Deleting in a list goes on in that list.
-  if (row && map!.state.nodes[row.listId]) selectRowAt(row.listId, rowAt);
+  if (row && map!.state.nodes[row.listId]) {
+    // Deleting in a list goes on in that list, with the row that came to the empty place. More than one row
+    // can be gone, and a finished task was not among the rows, only its place was.
+    const at = rowsBefore.indexOf(row.nodeId);
+    const above = rowsBefore.slice(0, at < 0 ? row.index : at).filter((id) => map!.state.nodes[id]);
+    selectRowAt(row.listId, above.length);
+  }
 }
 
 function toggleCollapse(): void {
@@ -15697,7 +15740,8 @@ function fitTarget(mode: FitMode, options: CameraMoveOptions = {}): boolean {
       }
       if (!selected) for (const group of directRequest.groups) include(group.x, group.y, group.w, group.h);
       for (const field of directFields) {
-        if (selected && !selected.has(field.nodeId)) continue;
+        // A field in the box of another node says nothing about where its own node stands.
+        if (field.owner || (selected && !selected.has(field.nodeId))) continue;
         include(field.x, field.y, field.w, field.h);
       }
       for (const edge of directRequest.edges) {
@@ -18000,11 +18044,12 @@ function beginPaintedPress(event: PointerEvent, surface: Element): boolean {
   event.preventDefault();
   const owner = hit.kind === "part" ? hit.part.owner : hit.kind === "field" ? hit.owner : undefined;
   const nodeId = owner ?? paintedHitNodeId(hit)!;
-  beginStructureNodeDrag(nodeId, event, surface, { hit, still: Boolean(owner) || fieldsAreOpen(nodeId) || isReadOnlyLink() });
+  const still = Boolean(owner) || fieldsAreOpen(nodeId) || isReadOnlyLink();
+  beginStructureNodeDrag(nodeId, event, surface, { hit, still, edited: fieldEditorInstance?.current() ?? null });
   return true;
 }
 
-function finishPaintedPress(hit: PaintedHit, keys: { toggle: boolean; range: boolean }): void {
+function finishPaintedPress({ hit, edited }: NonNullable<typeof paintedPress>, keys: { toggle: boolean; range: boolean }): void {
   const act = hit.kind === "part" ? hit.part.act : hit;
   const owner = hit.kind === "part" ? hit.part.owner : hit.kind === "field" ? hit.owner : undefined;
   const nodeId = paintedHitNodeId(hit)!;
@@ -18015,7 +18060,7 @@ function finishPaintedPress(hit: PaintedHit, keys: { toggle: boolean; range: boo
   focusBoard(board);
   // With a modifier key a press selects and does nothing else.
   if (keys.toggle || keys.range) return;
-  if (act.kind === "toggle-fields") toggleFieldForm(nodeId);
+  if (act.kind === "toggle-fields") toggleFieldForm(nodeId, edited);
   else if (act.kind === "field") openNodeField(nodeId, act.key, owner);
   else if (act.kind === "reveal") revealNode(nodeId);
   else if (act.kind === "set") commitNodeField(nodeId, act.key, act.value);
@@ -18130,7 +18175,7 @@ function finishNodeDrag(event: PointerEvent): void {
   dragOverlayFrame.invalidate();
 
   if (!dragged && press) {
-    finishPaintedPress(press.hit, { toggle: toggleKey, range: shiftKey });
+    finishPaintedPress(press, { toggle: toggleKey, range: shiftKey });
     return;
   }
   if (!dragged) {
@@ -18451,6 +18496,8 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
   if (!prepareViewportGesture(event.target)) {
     return;
   }
+  // The edit can move the camera, so it ends before the pan notes where that is.
+  fieldEditorInstance?.commit();
 
   viewState.panState = {
     pointerId: event.pointerId,
@@ -19088,6 +19135,12 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
   }
 
   if ((event.key === "Delete" || event.key === "Backspace") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // In a list a held key takes one row, and the key that took the last one does not go on to the list.
+        if (rowCursor && (event.repeat || ranOutOfRows())) {
+          event.preventDefault();
+          if (!event.repeat) setStatus("この一覧に、消す行はもうありません。一覧の node を消すときは、押して選び直してください。", true);
+          return;
+        }
         if (
           event.key === "Backspace" &&
           !inlineEditor &&

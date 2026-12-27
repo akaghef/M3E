@@ -3,7 +3,7 @@ import { SigmaContext, evaluateDerived } from "../../src/shared/derived_values";
 import { extensionDefShapeError } from "../../src/shared/record_model/extensions";
 import { BUILTIN_SIGMA_TYPES } from "../../src/shared/money_card";
 import type { AppState, TreeNode } from "../../src/shared/types";
-import { layout, type LayoutLeadSlot, type LayoutNodeMetric, type LayoutNodePosition } from "../../src/shared/layout_port";
+import { layout, type LayoutDirection, type LayoutLeadSlot, type LayoutNodeMetric, type LayoutNodePosition } from "../../src/shared/layout_port";
 import {
   TASK_ATTR,
   TASK_EXTENSION,
@@ -21,7 +21,8 @@ import { emptyPaintInput, painterFor, resolvePainter } from "../../src/rendering
 import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
 import { hitTestPainted } from "../../src/rendering/scene_hit";
 import type { DirectPart } from "../../src/rendering/direct_types";
-import { enterConfirms, fieldLeadMetric, layoutFieldHits, splitFieldLead } from "../../src/rendering/node_fields";
+import { fieldLeadMetric, layoutFieldHits, splitFieldLead, type FieldEditorKind } from "../../src/rendering/node_fields";
+import { fieldEditAction } from "../../src/browser/field_editor";
 import "../../src/rendering/task_card";
 
 const painter = painterFor(TASK_EXTENSION)!;
@@ -48,19 +49,16 @@ function overlaps(a: { x: number; y: number; w: number; h: number }, b: { x: num
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-function place(direction: "right" | "down" | "up" | "left", lead: boolean): { pos: Record<string, LayoutNodePosition>; leads?: LayoutLeadSlot[] } {
-  const children: Record<string, string[]> = { root: ["a", "b"], a: ["c"], b: [], c: [] };
+/** `leadOf` is the node whose fields stand beside it. */
+function place(
+  direction: LayoutDirection, leadOf = "", { depthAlign = "packed" as "packed" | "aligned", alone = false } = {},
+): { pos: Record<string, LayoutNodePosition>; leads?: LayoutLeadSlot[] } {
+  const children: Record<string, string[]> = alone ? { root: [] } : { root: ["a", "b", "d"], a: ["c"], b: [], c: [], d: [] };
   const boxes: Record<string, LayoutNodeMetric> = {
-    root: { w: 120, h: 40 },
-    a: { w: 100, h: 36, ...(lead ? { lead: fieldLeadMetric(5, 0, direction === "right" || direction === "left") } : {}) },
-    b: { w: 90, h: 32 },
-    c: { w: 80, h: 30 },
+    root: { w: 120, h: 40 }, a: { w: 100, h: 36 }, b: { w: 90, h: 32 }, c: { w: 80, h: 30 }, d: { w: 70, h: 34 },
   };
-  return layout({
-    nodeIds: ["root", "a", "b", "c"],
-    childrenOf: (id) => children[id] ?? [],
-    graphLinks: [],
-  }, boxes, "tree", { direction, displayRootId: "root" });
+  if (leadOf) boxes[leadOf]!.lead = fieldLeadMetric(5, 0, !/up|down/.test(direction));
+  return layout({ nodeIds: Object.keys(children), childrenOf: (id) => children[id] ?? [], graphLinks: [] }, boxes, "tree", { direction, depthAlign, displayRootId: "root" });
 }
 
 describe("task extension", () => {
@@ -180,24 +178,35 @@ describe("field hits and the field column", () => {
     expect(at(400, 20)).toBeNull();
   });
 
-  it("ignores Enter while an IME composition is open", () => {
-    expect(enterConfirms({ key: "Enter" })).toBe(true);
-    expect(enterConfirms({ key: "Enter", isComposing: true })).toBe(false);
-    expect(enterConfirms({ key: "Enter", keyCode: 229 })).toBe(false);
-    expect(enterConfirms({ key: "b" })).toBe(false);
+  it("ends an edit by the keys of its field, and leaves the keys of an IME composition to the IME", () => {
+    const does = (key: string, editor: FieldEditorKind, more = {}) => fieldEditAction({ key, ...more }, { editor });
+    for (const key of ["Enter", "Escape", "Tab", "b"]) {
+      expect(does(key, "time", { isComposing: true }), key).toBeUndefined();
+      expect(does(key, "time", { keyCode: 229 }), key).toBeUndefined();
+    }
+    expect([does("Enter", "string"), does("Enter", "enum", { shiftKey: true })]).toEqual(["commit", "commit"]);
+    // A new line in a text.
+    expect(does("Enter", "string", { shiftKey: true })).toBeUndefined();
+    expect(does("Escape", "string")).toBe("cancel");
+    expect(fieldEditAction({ key: "Escape" }, { editor: "string", escapeKeeps: true })).toBe("commit");
+    expect([does("b", "time"), does("b", "string"), does("b", "time", { metaKey: true })]).toEqual(["toggle", undefined, undefined]);
+    // A date moves between its parts with Tab.
+    expect([does("Tab", "string"), does("Tab", "time")]).toEqual(["commit", undefined]);
   });
 
   it("keeps a lead-free tree identical to itself and clear of a leads key", () => {
-    const first = place("right", false);
-    const second = place("right", false);
+    const first = place("right");
+    const second = place("right");
     expect(first.leads).toBeUndefined();
     expect(first).toEqual(second);
   });
 
-  it("places the field column beside the node without covering children or the next subtree", () => {
-    for (const direction of ["right", "down", "up", "left"] as const) {
-      const placed = place(direction, true);
-      const lead = placed.leads?.find((slot) => slot.nodeId === "a");
+  it.each((["right", "down", "up", "left", "left/right", "up/down"] as const).flatMap((direction) =>
+    (["a", "root"] as const).flatMap((id) => (["packed", "aligned"] as const).map((depthAlign) => [direction, id, depthAlign] as const)),
+  ))("places the field column clear of every node: %s, fields of %s, %s", (direction, id, depthAlign) => {
+    for (const alone of id === "root" ? [false, true] : [false]) {
+      const placed = place(direction, id, { depthAlign, alone });
+      const lead = placed.leads?.find((slot) => slot.nodeId === id);
       expect(lead, direction).toBeTruthy();
       const leadBox = rectOf(lead!);
       const nodes = Object.values(placed.pos).map(rectOf);
@@ -205,7 +214,7 @@ describe("field hits and the field column", () => {
       for (let i = 0; i < nodes.length; i += 1) {
         for (let j = i + 1; j < nodes.length; j += 1) expect(overlaps(nodes[i]!, nodes[j]!), direction).toBe(false);
       }
-      const card = rectOf(placed.pos.a!);
+      const card = rectOf(placed.pos[id]!);
       const boxes = splitFieldLead(lead!, 5, 0, card);
       expect(boxes).toHaveLength(5);
       // The lines that join the boxes to the card need room.
@@ -262,7 +271,10 @@ describe("card form targets", () => {
     const regions = painter.fields!(emptyPaintInput({ extensions: [`${TASK_EXTENSION}@1`], attributes: {} }));
     const nodes = [{ id: "a", surface: "tree" as const, fontSize: 12, visual: { x: 0, y: 0, w: 330, h: 50 } }];
     const closed = layoutFieldHits({ nodes, leads: undefined, regionsFor: () => regions, fieldsOpen: () => false });
-    expect(closed.fields.filter((field) => field.unpainted).map((field) => field.key)).toEqual([TASK_ATTR.doneCondition]);
+    const unpainted = closed.fields.filter((field) => field.unpainted);
+    expect(unpainted.map((field) => field.key)).toEqual([TASK_ATTR.doneCondition]);
+    // Switching the forms can still bring an editor for it here, and that needs a size.
+    expect(unpainted[0]).toMatchObject(nodes[0]!.visual);
     const lead = { nodeId: "a", x: 338, y: 25, w: 206, h: 154 };
     const open = layoutFieldHits({ nodes, leads: [lead], regionsFor: () => regions, fieldsOpen: () => true });
     expect(open.fields).toHaveLength(5);
