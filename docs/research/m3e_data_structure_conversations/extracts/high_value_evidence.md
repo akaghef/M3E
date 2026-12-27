@@ -272,66 +272,6 @@ raw conversation全体は `raw_conversations/`、網羅的なスコアは `sourc
 > L183: ### 2.1 Nodeの必須属性（概念要件）
 > L184: - 一意ID（永続的）
 
-### 260420_戦略立案の改善.md:49-55
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L49: 
-> L50: ## スコープ
-> L51: 
-> L52: - **In**: harness の設計・実装・dogfood 検証、摩擦分類、エスカレーション判定
-> L53: - **Out**: 可視化、M3E 本体改修、並列 PJ、モデル選定
-> L54: 
-> L55: ## 作業者向け必須情報
-
-### 260420_戦略立案の改善.md:77-83
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L77: - **compact は不可避**: 長時間自走するほど起きる。PostCompact で resume-cheatsheet を読み直す導線を切らすな
-> L78: - **tasks.yaml は実装後に動かすな**: sprint contract は実行前に固定。drift 禁止
-> L79: - **reviews pool の粒度**: 1 論点 = 1 file。まとめると batch review が機能しない
-> L80: - **dogfood の循環**: harness が壊れると harness を直す session も止まる。escape hatch を必ず残す（env var や手動 skill 起動）
-> L81: 
-> L82: ### 前提知識
-> L83: 
-
-### 260420_戦略立案の改善.md:112-118
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L112: - hooks（SessionStart / PostCompact / Stop）
-> L113: - `resume-cheatsheet.md` / `tasks.yaml` 正本構造
-> L114: - `sub-pj-do` skill（Generator/Evaluator round loop 記述あり）
-> L115: - 既知の摩擦候補（仮説、Phase 0 で実測検証）:
-> L116: - task 間遷移で「次どれ？」と人間に聞く
-> L117: - round_max 到達時に即停止して報告
-> L118: - compact 後に context を失って作業停止
-
-### 260420_戦略立案の改善.md:135-141
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L135: 真の未整備領域（仮説）:
-> L136: - **自動 re-wake**: stop 後に次 prompt を待つ構造。ScheduleWakeup を skill 本文で起動する導線が未確立
-> L137: - **stop 理由タグ**: 「何故止まったか」が log に残らない。violation 検知不能
-> L138: - **Generator/Evaluator の自動起動**: subagent 委任のトリガーが skill 本文頼み。tasks.yaml の `eval_required: true` を確実に拾う機構が未検証
-> L139: - **reviews pool の定着**: pool の書式はあるが、実運用で積まれているか未観察
-> L140: 
-> L141: ### 2026-04-20 — strategy
-
-### 260420_戦略立案の改善.md:151-157
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L151: | **Loop controller** | 次アクションを選ぶ規則 | sub-pj-do skill, escalation.md |
-> L152: | **Recovery** | compact / resume 越しの文脈生存 | PostCompact hook, Stop hook, resume-cheatsheet |
-> L153: 
-> L154: **摩擦 = 4 軸のどこかの不足/断絶** と仮説立て。Phase 0 で実測検証。
-> L155: 
-> L156: ### 戦略案の比較
-> L157: 
-
-### 260420_戦略立案の改善.md:197-203
-- raw: [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md)
-> L197: ### 却下した技術選定
-> L198: 
-> L199: - **外部 orchestrator（Node script + Claude CLI headless）**: 投資量が Phase 0 前に見合わない。Phase 3 で A が drift した場合のみ再検討
-> L200: - **専用 DB / sqlite**: tasks.yaml で足りる。追加依存はノイズ
-> L201: - **独自 UI（可視化 board）**: Out of Scope（ユーザー指示）
-> L202: 
-> L203: ### 未決（reviews/ に pool 予定）
-
 ### 260425_MIOSMindmap_IO_Stack.md:1-30
 - raw: [260425_MIOSMindmap_IO_Stack.md](raw_conversations/260425_MIOSMindmap_IO_Stack.md)
 > L1: ---
@@ -572,16 +512,6 @@ raw conversation全体は `raw_conversations/`、網羅的なスコアは `sourc
 > L199: あなたの仕様では alias 参照整合性は必須です。fileciteturn4file5
 > L201: **6. スコープ境界**
 > L202: - 既存アプリにスコープ概念があるか
-
-### 260403_固定費と戦略.md:179-185
-- raw: [260403_固定費と戦略.md](raw_conversations/260403_固定費と戦略.md)
-> L179: 
-> L180: 設定画面に ライセンスキー入力
-> L181: unlock_cloud_sync=true の保存
-> L182: 将来のためのキー検証差し替え口
-> L183: つまり、最初は 厳密なDRM ではなく 有料で使いたい人向けの解放キー で十分です。OSS ならそのくらいの軽さの方が自然です。
-> L184: 
-> L185: 必要なら次に 最小の販売フロー図 と M3E 側で必要な画面/データ項目 をそのまま書きます。
 
 ### 260312_Obsidian_Canvas_ラッピング.md:39-45
 - raw: [260312_Obsidian_Canvas_ラッピング.md](raw_conversations/260312_Obsidian_Canvas_ラッピング.md)

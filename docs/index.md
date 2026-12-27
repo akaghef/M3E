@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 658
+- Indexed files: 649
 
 ## Reading Routes
 
@@ -526,11 +526,6 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/70_concept/thought_physics/04_phenomena.md](<./ideas/70_concept/thought_physics/04_phenomena.md>) | Markdown | 04. 創発現象 — 気象予報・地震・季節・生態系 | 物性（02）と挙動（03）の上に立ち上がる **集団的・時間的現象**。 |
 | [ideas/70_concept/thought_physics/05_mvp_path.md](<./ideas/70_concept/thought_physics/05_mvp_path.md>) | Markdown | 05. MVP・横断観察・未決質問 | 物理隠喩は **広大** だが、最小実装で価値検証できる切り口を絞る。 |
 | [ideas/70_concept/thought_physics/README.md](<./ideas/70_concept/thought_physics/README.md>) | Markdown | 思考の物理学メタファー（Thought Physics） | ノードに「重力」「磁力」「温度」「鮮度」などの **物性** を持たせ、 |
-| [ideas/ChatGPT-M3Eのコンテンツ販売.md](<./ideas/ChatGPT-M3Eのコンテンツ販売.md>) | Markdown | M3Eのコンテンツ販売 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-Map Logic Limitations.md](<./ideas/ChatGPT-Map Logic Limitations.md>) | Markdown | Map Logic Limitations | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-ハードコピーとソフトコピー.md](<./ideas/ChatGPT-ハードコピーとソフトコピー.md>) | Markdown | ハードコピーとソフトコピー | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-固定費と戦略.md](<./ideas/ChatGPT-固定費と戦略.md>) | Markdown | 固定費と戦略 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-温度とグラフ構造.md](<./ideas/ChatGPT-温度とグラフ構造.md>) | Markdown | 温度とグラフ構造 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
 | [ideas/description_example.md](<./ideas/description_example.md>) | Markdown | M3E 機能紹介 — 開発プロジェクト活用ガイド | M3E（Model, Map, Meaning Engine）は、科学研究者の構造的思考を支援するツールです。ツリー構造のデータモデルを中核に、論文分解・仮説比較・前提整理・設計判断といった知的作業を扱います。本ドキュメントでは、開発... |
 | [ideas/Home_page.md](<./ideas/Home_page.md>) | Markdown | Home page | 回のセッションで実装した差分を自然言語でまとめます。 |
 | [ideas/memo_ideas.md](<./ideas/memo_ideas.md>) | Markdown | M3EのAI協働に関する知見整理 | 会話の中で得られた知見を整理すると、M3Eは単なるマインドマップではなく、人間と複数のAIが同じ構造を共有しながら仕事を進めるための共同作業基盤として捉えるのが適切である。ユーザーは技術スタックそのものを把握する必要はなく、可視化され... |
@@ -618,16 +613,13 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [research/m3e_data_structure_conversations/raw_conversations/260403_キーコンフィグ相談.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_キーコンフィグ相談.md>) | Markdown | キーコンフィグ相談 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260403_クラウド同期マージ問題.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_クラウド同期マージ問題.md>) | Markdown | クラウド同期マージ問題 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260403_データマイグレーションの実際.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_データマイグレーションの実際.md>) | Markdown | データマイグレーションの実際 | <sub>2026-04-03</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260403_固定費と戦略.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_固定費と戦略.md>) | Markdown | 固定費と戦略 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_Give_push_permission.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_Give_push_permission.md>) | Markdown | Give push permission | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_HTML要素と設計.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_HTML要素と設計.md>) | Markdown | HTML要素と設計 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_M3EとAgent_Workflow.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_M3EとAgent_Workflow.md>) | Markdown | M3EとAgent Workflow | <sub>2026-04-04</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260404_M3Eのコンテンツ販売.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_M3Eのコンテンツ販売.md>) | Markdown | M3Eのコンテンツ販売 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_ScopeとNodeの設定.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_ScopeとNodeの設定.md>) | Markdown | ScopeとNodeの設定 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_ハイブリッド検索の重要性.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_ハイブリッド検索の重要性.md>) | Markdown | ハイブリッド検索の重要性 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_評価と比較の分離.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_評価と比較の分離.md>) | Markdown | 評価と比較の分離 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260405_M3E_vs_M3E.md](<./research/m3e_data_structure_conversations/raw_conversations/260405_M3E_vs_M3E.md>) | Markdown | M3E vs M^3E | <sub>2026-04-05</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260405_Obsidianのビジネスモデル.md](<./research/m3e_data_structure_conversations/raw_conversations/260405_Obsidianのビジネスモデル.md>) | Markdown | Obsidianのビジネスモデル | <sub>2026-04-05</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_AI_memory_reflection.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_AI_memory_reflection.md>) | Markdown | AI memory reflection | <sub>2026-04-06</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_AI_orchestration_in_M3E.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_AI_orchestration_in_M3E.md>) | Markdown | AI orchestration in M3E | <sub>2026-04-06</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_位相空間_定義.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_位相空間_定義.md>) | Markdown | 位相空間 定義 | <sub>2026-04-06</sub> |
@@ -658,7 +650,6 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [research/m3e_data_structure_conversations/raw_conversations/260419_数学書の解析と構造化.md](<./research/m3e_data_structure_conversations/raw_conversations/260419_数学書の解析と構造化.md>) | Markdown | 数学書の解析と構造化 | <sub>2026-04-19</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_ネットワーク同期とセキュリティ.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_ネットワーク同期とセキュリティ.md>) | Markdown | ネットワーク同期とセキュリティ | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_位相と埋め込みアルゴリズム.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_位相と埋め込みアルゴリズム.md>) | Markdown | 位相と埋め込みアルゴリズム | <sub>2026-04-20</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260420_戦略立案の改善.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_戦略立案の改善.md>) | Markdown | 戦略立案の改善 | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_目標整理と最小化.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_目標整理と最小化.md>) | Markdown | 目標整理と最小化 | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260421_M3E威力の伝え方.md](<./research/m3e_data_structure_conversations/raw_conversations/260421_M3E威力の伝え方.md>) | Markdown | M3E威力の伝え方 | <sub>2026-04-21</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260421_PDFメタデータ分類法.md](<./research/m3e_data_structure_conversations/raw_conversations/260421_PDFメタデータ分類法.md>) | Markdown | PDFメタデータ分類法 | <sub>2026-04-21</sub> |

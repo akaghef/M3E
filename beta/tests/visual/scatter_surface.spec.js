@@ -146,12 +146,12 @@ test("scatter surface renders descendants and edits visible edges", async ({ pag
   const alphaMoved = await nodeBox(page, "alpha");
   expect(alphaMoved.x).toBeGreaterThan(alphaBefore.x + 80);
 
-  await clickLegacy(page, "#scatter-add-node");
+  await page.keyboard.press("v");
   await page.mouse.click(820, 600);
   await expect(page.locator("#meta")).toContainText("nodes: 5");
   await expect.poll(() => nodeCount(page)).toBe(4);
 
-  await clickLegacy(page, "#scatter-add-edge");
+  await page.keyboard.press("e");
   const alpha = await nodeBox(page, "alpha");
   const beta = await nodeBox(page, "beta");
   if (!alpha || !beta) throw new Error("Scatter edge endpoints were not rendered.");

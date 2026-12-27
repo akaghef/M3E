@@ -5,6 +5,52 @@
 
 ---
 
+## 2026-12-27-015
+
+- Date: 2026-12-27
+- Topic: scope を単位に読み込む場合の、キャッシュと、関連の高い scope の先読み
+- Status: あかげふが対策の案を提示。採否と細部は未決。読込みの単位を scope に改めるか（2026-12-27-010 の未決）と一緒に決める。
+- Decision:
+  - 案: scope を単位にすると開くのに時間がかかるので、あらかじめキャッシュしておき、関連性の高いものは事前に読み込んでおく。
+- 記録者の Claude の推奨（決めるのはあかげふ）:
+  - 読込みの単位を scope に改め、server のメモリに、上限つきの scope のキャッシュ（LRU）を置く。
+  - 先読みは、待ち受けを始めた後に裏で行う。順は、前回開いていた scope、開いている scope の親と子の scope、最近よく開く scope とする。件数と量に上限を置き、利用者の要求を常に優先する。
+  - ディスクにはキャッシュを置かない。Neo4j の page cache と役割が重なり、無効化の対象が増えるため。
+  - 常駐の指定は、キャッシュから追い出さない scope の指定（pin）として残す。
+  - 2026-12-27-010 で決めた「最初はメモリから下ろさない」は、上限つきのキャッシュに改める。100 万 node では、下ろさないと使うほどメモリが増えるため。
+- 設計: [map 単位の読込みの設計](../../.kiro/specs/rapid-persistence-redesign/map-residency-design.md) の 9 節
+- Source: 2026-12-27 あかげふ「スコープ単位にしてしまうと起動に時間がかかるため、あらかじめキャッシュしておいて、関連性が高いものに関しては事前に読み込んでおく対策が考えられるが、どうか？」
+
+## 2026-12-27-014
+
+- Date: 2026-12-27
+- Topic: M3E の色味と、色の値の置き場所
+- Status: light の配色と、直書きをやめることは、あかげふが指示。dark の色味は未決。
+- Decision:
+  - **M3E の色味と風合いを、Swingby デザインシステムに合わせる。** 使う組は青赤系（紺・マゼンタ・シアン・ベージュ）とした。組の選択は記録者の Claude による。
+  - **色の値を CSS や描画コードに直接書かない。** 色は「何のための色か」という役割の名前で参照し、値は 1 つの表だけが持つ。
+- 記録者の Claude が決めたこと: 紺は文字と構造、マゼンタはいま操作しているもの、シアンはつながりと行き先、ベージュは地と支えに使う。状態の色は、色の意味規約の 7 色に合わせる。地図に保存された色（node や relation edge に付けた色、ペンの色）は変えない。
+- 未決:
+  - question: dark の色味。決まるまで、dark はこれまでの値を同じ表へ移しただけにする。候補は、紺を地にする、いまのままにする、無彩色にする、の 3 つ。
+  - question: 書体を、デザインシステムの BIZ UDPGothic に合わせるか。node の幅が変わり、書体の入手が要るため、今回は変えていない。
+- Source: 2026-12-27 あかげふ「Swingby design systemに従って、M3Eの色味、風合いを変える」「直書きをやめて、思想とかで統一感のあるコードにしてください」「ダークモードに関しては、ちょっとまだ色味に関する意見がわからないので迷っている」
+- Promoted: [Visual_Design_Guidelines.md](../04_Architecture/Visual_Design_Guidelines.md) の Source of Truth
+
+## 2026-12-27-013
+
+- Date: 2026-12-27
+- Topic: 用語「category chain」
+- Status: あかげふが決定。level の向きと「>」の向きの対応は、記録者の Claude の読み（下記）。
+- Decision:
+  - **M3E の 3D ビューの表示を、カテゴリごとにチェインで表したものを「category chain」と呼ぶ。** 例は、生物の分類の「界 > 門 > 綱」のような列。
+  - **category chain は、Concreteness Axis の level を並べた列である。** 「3D ビュー」は Concreteness Axis（通常の map を level 0 とする仮想 z 軸）の表示を指す。列の各項は 1 つの level に当たる。
+- 向きの読み（記録者の Claude）: 「>」の左が大きい区分、右がその中の区分である。Concreteness Axis では負の level ほど scope をまとめた表示になるので、左が負の側、右が正の側に当たる。
+- 未決:
+  - question: 先祖 chain（ある node から root までの親の列）との違い。推奨: 先祖 chain は 1 つの level の中の node の列、category chain は level の列として区別する。
+- Why: この列を指す用語が M3E の用語集・Decision Pool・仕様のどこにも無かった。Claude が近い既存の用語（Concreteness Axis・先祖 chain・Lane・Progressive Navigation）を挙げ、あかげふが新しい用語として決めた。
+- Source: 2026-12-27 あかげふ「M3Eの3Dビューにおける表示をカテゴリごとにチェインで表したものを、用語として何て言う？」「category chainと決定する。界>門>こう　みたいな」（「こう」は「綱」と読んだ）、Claude の「『3D ビュー』は Concreteness Axis のことですか？」に対して「そう」「category chain を Concreteness Axis の level の列として定義を確定する」
+- Promoted: [Glossary.md](../00_Home/Glossary.md) §1 の category chain、[Concreteness_Axis.md](../03_Spec/Concreteness_Axis.md) の冒頭
+
 ## 2026-12-27-012
 
 - Date: 2026-12-27
@@ -53,6 +99,7 @@
   - **常駐する map を読む時機。** server は先に待ち受けを始め、常駐する map を裏で読む。読み終わる前でも viewer のページと map の一覧は返す。
   - **メモリから下ろす時機。** 必要に応じて読んだ map は、最初は下ろさない（server を止めるまで保持する）。メモリが問題になった時点で、使われていない map から下ろす仕組みを足す。
   - **local mode の confirmed store。** confirmed store には常駐する map を置かず、pull と rebase が触れる record だけを読む。
+- 未決（2026-12-27 に追記）: 読込みの単位を map のままにするか、scope に改めるか。あかげふは同日「本当は 1M ノードクラスのデータを想定している」と述べた。この想定は仕様にすでにあり（量の要件 R22、record-schema の「数学の map は 100 万 node 規模を見込む」）、1 つの map が 100 万 node になる。記録者の Claude の見積りでは、100 万 node の map を丸ごとメモリに読み込むと store 1 つで約 5 GB になり、node の heap の上限（4.4 GB）を超えて起動できない。scope を単位にすれば、読出しは scope の大きさだけで決まる（最大の scope で 28〜69 ミリ秒）。評価は設計の 8 節。推奨: 単位を scope に改め、起動順の変更と起動の CPU profile だけを先に進める。
 - Source: 2026-12-27 あかげふ「日常的に使う`ROOT`マップに関してはデフォルトで常駐しておくことにし、それ以外のマップに関しては必要に応じて読み込まれる仕組みにしたらどうだろうか」、細部の 4 点について「全部推奨で進める」
 
 ## 2026-12-27-009
@@ -327,6 +374,18 @@
 - Source: 2026-12-24 あかげふ「先に直す」（agent の問い「M3E の待ち受けと書き込み口の検査を先に直しますか？」への答え。この問いは 2026-10-26 の決定を示していなかった）
 - Source: 2026-12-24 あかげふ「何を決めればいいのか明確にして？　　推奨で。」（agent の問い「10/26 の決定を改めて、M3E の待ち受けの既定を loopback にしますか？」と、推奨「改めて、既定を loopback にする」への答え）
 - 参照: 詳細は、Akaghef-System（非公開）の `state/261223-m3e-public-boundary/README.md` にある。
+
+## 2026-12-23-004
+
+- Date: 2026-12-23（2026-12-27 に記録）
+- Topic: CAD の画像は機密として扱い、公開の repository に置かない
+- Status: accepted
+- Decision:
+  - **CAD の画像は機密情報であり、公開の repository（`akaghef/M3E`）に置かない。** 公開の repository に画像が無ければよく、端末の中のファイルはそのままでよい。
+- 読み（記録者の Claude）: 公開の repository には、commit のほか、そこに付く issue・Pull Request・release も含む。CAD の画像が写った画面の写しも同じに扱う。画像 node の画像は blob として端末と remote の置き場にあり、repository には入らないので、実際の CAD の画像を map に使ってよい。
+- Why: 画像 node の受入は、手本の図を作った実際の CAD の画像で行う。その画像や画面の写しが、試験の材料や記録として公開の場所に出ないようにする。
+- Source: 2026-12-23 akaghef「CADの画像は機密情報なので出してはならないデータだ...。」「いや、repoとしてpublicなところに画像がなければいいんだけど。」
+- Promoted: [画像 node の要件](../../.kiro/specs/image-node/requirements.md) 8.6。置き場は [2026-12-27-001](#2026-12-27-001)
 
 ## 2026-12-23-003
 

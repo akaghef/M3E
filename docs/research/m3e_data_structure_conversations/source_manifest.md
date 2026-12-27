@@ -10,7 +10,7 @@
 | 8981 | yes | scope-alias|mutation|validation|ssot|llm-transport|attrs|schema|storage|ui-state | [260425_LLMマインドマップトポロジ.md](raw_conversations/260425_LLMマインドマップトポロジ.md) |
 | 7511 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|packed-core|llm-transport|attrs|storage | [260417_重要Resource管理のアプローチ.md](raw_conversations/260417_重要Resource管理のアプローチ.md) |
 | 7340 | yes | scope-alias|mutation|validation|ui-state|ssot|attrs|schema|llm-transport|storage | [260410_TCLの意味.md](raw_conversations/260410_TCLの意味.md) |
-| 6812 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|storage|attrs|llm-transport | [260420_戦略立案の改善.md](raw_conversations/260420_戦略立案の改善.md) |
+| 6812 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|storage|attrs|llm-transport | `$HOME/dev/M3E-private/biz/raw_conversations/260420_戦略立案の改善.md`（非公開） |
 | 6792 | yes | scope-alias|mutation|validation|llm-transport|ssot|schema|ui-state|storage|attrs | [260425_MIOSMindmap_IO_Stack.md](raw_conversations/260425_MIOSMindmap_IO_Stack.md) |
 | 6718 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260419_Cloud_Code_Agent_SDK.md](raw_conversations/260419_Cloud_Code_Agent_SDK.md) |
 | 6709 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260410_Structural_Reasoning_Stack.md](raw_conversations/260410_Structural_Reasoning_Stack.md) |
@@ -49,7 +49,7 @@
 | 4776 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260422_GUI自動化_Playwright.md](raw_conversations/260422_GUI自動化_Playwright.md) |
 | 4773 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260407_Claude_Git自動承認設定.md](raw_conversations/260407_Claude_Git自動承認設定.md) |
 | 4771 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260415_CI通知と失敗対策.md](raw_conversations/260415_CI通知と失敗対策.md) |
-| 4769 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260405_Obsidianのビジネスモデル.md](raw_conversations/260405_Obsidianのビジネスモデル.md) |
+| 4769 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | `$HOME/dev/M3E-private/biz/raw_conversations/260405_Obsidianのビジネスモデル.md`（非公開） |
 | 4769 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260421_M3E威力の伝え方.md](raw_conversations/260421_M3E威力の伝え方.md) |
 | 4765 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|attrs|llm-transport|storage | [260412_Party_experience_summary.md](raw_conversations/260412_Party_experience_summary.md) |
 | 4761 | yes | scope-alias|mutation|validation|ssot|schema|ui-state|llm-transport|attrs|storage | [260410_線形からグラフ構造.md](raw_conversations/260410_線形からグラフ構造.md) |
@@ -79,8 +79,8 @@
 | 1801 | yes | scope-alias|mutation|validation|ui-state|schema|llm-transport|attrs|storage | [260330_役割分離の方法.md](raw_conversations/260330_役割分離の方法.md) |
 | 1763 | yes | scope-alias|mutation|validation|llm-transport|schema|attrs|ui-state|storage | [260311_アプリ名の略称提案.md](raw_conversations/260311_アプリ名の略称提案.md) |
 | 1729 | yes | scope-alias|schema|llm-transport|validation|mutation|attrs|ui-state|ssot|storage | [260312_Freeplane_実装とデータ構造.md](raw_conversations/260312_Freeplane_実装とデータ構造.md) |
-| 1716 | yes | scope-alias|mutation|validation|ui-state|llm-transport|schema|attrs|storage | [260404_M3Eのコンテンツ販売.md](raw_conversations/260404_M3Eのコンテンツ販売.md) |
-| 1679 | yes | scope-alias|mutation|validation|ui-state|schema|llm-transport|attrs|storage | [260403_固定費と戦略.md](raw_conversations/260403_固定費と戦略.md) |
+| 1716 | yes | scope-alias|mutation|validation|ui-state|llm-transport|schema|attrs|storage | `$HOME/dev/M3E-private/biz/raw_conversations/260404_M3Eのコンテンツ販売.md`（非公開） |
+| 1679 | yes | scope-alias|mutation|validation|ui-state|schema|llm-transport|attrs|storage | `$HOME/dev/M3E-private/biz/raw_conversations/260403_固定費と戦略.md`（非公開） |
 | 1675 | yes | scope-alias|mutation|validation|ui-state|llm-transport|schema|attrs|storage | [260403_キーコンフィグ相談.md](raw_conversations/260403_キーコンフィグ相談.md) |
 | 1674 | yes | scope-alias|mutation|validation|ui-state|schema|llm-transport|attrs|storage | [260404_HTML要素と設計.md](raw_conversations/260404_HTML要素と設計.md) |
 | 1657 | yes | scope-alias|mutation|validation|llm-transport|ui-state|schema|attrs|storage | [260331_CodexCLI使用方法.md](raw_conversations/260331_CodexCLI使用方法.md) |
