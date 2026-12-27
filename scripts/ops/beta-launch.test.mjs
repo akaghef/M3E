@@ -6,18 +6,20 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 
 const launch=fs.readFileSync(new URL('../beta/launch.sh',import.meta.url),'utf8');
-function fixture({job=true,mismatch=false,port='4173',listener='987654',ready=true,platform='Darwin',symlink=false,label,attempts='3'}={}) {
+function fixture({job=true,mismatch=false,port='4173',listener='987654',ready=true,platform='Darwin',symlink=false,label,attempts='3',env={},setupHome}={}) {
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'m3e-launch-'));
  try {
   const log=path.join(root,'calls');
+  const home=path.join(root,'home');
   for(const dir of ['scripts/beta','beta/dist/node','beta/node_modules/dotenv','other checkout']) fs.mkdirSync(path.join(root,dir),{recursive:true});
   fs.writeFileSync(path.join(root,'scripts/beta/launch.sh'),launch);
   for(const file of ['beta/dist/node/start_viewer.js','beta/node_modules/dotenv/config.js']) fs.writeFileSync(path.join(root,file),'');
   if(symlink) fs.symlinkSync(path.join(root,'beta'),path.join(root,'linked beta'));
+  if(setupHome) setupHome(home);
   const jobDir=path.join(root,mismatch?'other checkout':symlink?'linked beta':'beta');
   const scripts={
    uname:`echo ${platform}`,
-   node:'echo "node $*" >> "$CALLS"',
+   node:'echo "node $* | bolt=${M3E_NEO4J_BOLT:-} | pw=${M3E_NEO4J_PASSWORD_FILE:-}" >> "$CALLS"',
    npm:'echo "npm $*" >> "$CALLS"',
    launchctl:`echo "launchctl $*" >> "$CALLS"\nif [ "$1" = print ]; then\n ${job?'': 'exit 1'}\n printf '%s\\n' 'working directory = ${jobDir}' 'environment = {' ' M3E_PORT => ${port}' '}' 'pid = 987654' 'stderr path = /tmp/fixture-beta.err'\nfi`,
    lsof:`echo 'lsof' >> "$CALLS"\necho ${listener}`,
@@ -30,10 +32,12 @@ function fixture({job=true,mismatch=false,port='4173',listener='987654',ready=tr
   // for every stub call. Subshell bodies keep stub exits local to each command.
   const bashEnv=path.join(root,'bash-env');
   fs.writeFileSync(bashEnv,Object.entries(scripts).map(([name,body])=>`${name}() (\n${body}\n)`).join('\n'));
+  const cleanEnv={...process.env};
+  for(const key of ['M3E_NEO4J_BOLT','M3E_NEO4J_USER','M3E_NEO4J_PASSWORD','M3E_NEO4J_PASSWORD_FILE','M3E_NEO4J_DATABASE','M3E_BETA_NEO4J_BOLT','M3E_BETA_NEO4J_USER','M3E_BETA_NEO4J_PASSWORD_FILE','M3E_BETA_NEO4J_DATABASE']) delete cleanEnv[key];
   // Hang watchdog only; readiness behavior is checked by attempt counts below.
-  const result=spawnSync('/bin/bash',[path.join(root,'scripts/beta/launch.sh')],{encoding:'utf8',timeout:120000,env:{...process.env,BASH_ENV:bashEnv,CALLS:log,M3E_LAUNCH_WAIT_ATTEMPTS:attempts,M3E_HOME:path.join(root,'home'),M3E_DATA_DIR:path.join(root,'home/workspace'),M3E_SEED_DB_PATH:path.join(root,'home/seed.sqlite'),M3E_DB_FILE:'data.sqlite',M3E_PORT:'4173',...(label?{M3E_BETA_LAUNCHD_LABEL:label}:{})}});
+  const result=spawnSync('/bin/bash',[path.join(root,'scripts/beta/launch.sh')],{encoding:'utf8',timeout:120000,env:{...cleanEnv,BASH_ENV:bashEnv,CALLS:log,M3E_LAUNCH_WAIT_ATTEMPTS:attempts,M3E_HOME:home,M3E_DATA_DIR:path.join(home,'workspace'),M3E_SEED_DB_PATH:path.join(home,'seed.sqlite'),M3E_DB_FILE:'data.sqlite',M3E_PORT:'4173',...(label?{M3E_BETA_LAUNCHD_LABEL:label}:{}),...env}});
   assert.equal(result.error,undefined);
-  return {...result,calls:fs.readFileSync(log,'utf8'),jobDir,homeCreated:fs.existsSync(path.join(root,'home'))};
+  return {...result,calls:fs.readFileSync(log,'utf8'),jobDir,home,homeCreated:fs.existsSync(home)};
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 }
 test('matching launchd job restarts without kill or standalone node',()=>{
@@ -80,4 +84,23 @@ test('non-Darwin uses standalone launch without launchctl',()=>{
  assert.equal((r.calls.match(/^curl /gm)||[]).length,1);
  assert.equal((r.calls.match(/^sleep 1$/gm)||[]).length,1);
  assert.doesNotMatch(r.calls,/^sleep 0\.25$/m);
+});
+test('Beta Neo4j defaults to 7687, honors M3E_BETA_NEO4J_BOLT, and auto-detects provisioned beta instance',()=>{
+ const legacy=fixture({job:false});
+ assert.equal(legacy.status,0,legacy.stderr);
+ assert.match(legacy.calls,/start_viewer\.js \| bolt=bolt:\/\/127\.0\.0\.1:7687 /);
+
+ const explicit=fixture({job:false,env:{M3E_BETA_NEO4J_BOLT:'bolt://127.0.0.1:7699',M3E_BETA_NEO4J_PASSWORD_FILE:'/tmp/beta-pw'}});
+ assert.equal(explicit.status,0,explicit.stderr);
+ assert.match(explicit.calls,/start_viewer\.js \| bolt=bolt:\/\/127\.0\.0\.1:7699 \| pw=\/tmp\/beta-pw/);
+
+ const provisioned=fixture({job:false,setupHome:(home)=>{
+  fs.mkdirSync(path.join(home,'neo4j/instances/beta/conf'),{recursive:true});
+  fs.writeFileSync(path.join(home,'neo4j/instances/beta/conf/neo4j.conf'),'server.bolt.listen_address=127.0.0.1:7689\n');
+  fs.mkdirSync(path.join(home,'secrets'),{recursive:true});
+  fs.writeFileSync(path.join(home,'secrets/neo4j-beta-password'),'secret-beta\n',{mode:0o600});
+  fs.writeFileSync(path.join(home,'secrets/neo4j-password'),'secret-main\n',{mode:0o600});
+ }});
+ assert.equal(provisioned.status,0,provisioned.stderr);
+ assert.match(provisioned.calls,/start_viewer\.js \| bolt=bolt:\/\/127\.0\.0\.1:7689 \| pw=.*secrets\/neo4j-beta-password/);
 });
