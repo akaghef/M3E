@@ -118,6 +118,7 @@ Task は、拡張 `m3e:nodeType:task` を持つ node である。欄は §10.5 �
 
 - 途中の scope の中と、alias が指す Task を、画面の一覧に入れること。MCP は `scope_depth` で途中の scope の中も読める。
 - Surface View ごとの置き方は変えていない。Lane は、scope の root とその子を見出しとして描くので、そこに付けた一覧は描かれない。Disperse は、scope の root を描かない。
+- 一つの scope だけを読み込んだ画面（URL の `partial=1`）で、scope の外にある担当の名前を出すこと。今は「（名前なし）」と描く。値は失わない。
 - 期間を帯で描く表示（[2026-12-24-003](../06_Operations/Decision_Pool.md#2026-12-24-003)）。
 - Task の欄を、確定のときに型で検査すること（§10.2）。viewer がまだ値を文字列で書くためである。MCP の書き込みは 6 節の検査を通る。
 - 一覧から Task を足すこと。
