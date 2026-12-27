@@ -145,7 +145,7 @@ describe("task card", () => {
       attributes: { [TASK_ATTR.due]: due, [TASK_ATTR.status]: "open" },
       now: Date.parse(due) + 1,
     })).find((command) => command.text === "1/2(木)");
-    expect(overdue?.style.fill).toBe(DEFAULT_THEME.danger);
+    expect(overdue?.style.fill).toBe(DEFAULT_THEME.states.error.ink);
     expect(textsOf({ text: "調査" })).toContain("期限なし");
     expect(textsOf({ text: "題名", fieldsOpen: true })).toEqual(["題名"]);
   });

@@ -64,8 +64,6 @@ function paintInput(node: DirectNode): NodePaintInput {
   };
 }
 
-const faint = (theme: DirectTheme): string => theme.dark ? "#94a3b8" : "#7b8494";
-
 /** The boxes of an open field form, a bracket that ties them to their card, and the mark that opens and closes it. */
 function fieldFormPaint(request: DirectSceneRequest): PaintCommand[] {
   const { theme } = request;
@@ -73,7 +71,7 @@ function fieldFormPaint(request: DirectSceneRequest): PaintCommand[] {
   const columns = new Map<string, NonNullable<DirectSceneRequest["fields"]>>();
   for (const field of request.fields ?? []) columns.set(field.nodeId, [...(columns.get(field.nodeId) ?? []), field]);
   const line = (path: string, bounds: { x: number; y: number; width: number; height: number }, width: number, opacity: number) =>
-    commands.push(pathCommand(path, paintStyle({ stroke: faint(theme), width, opacity }), bounds, { editorBody: false }));
+    commands.push(pathCommand(path, paintStyle({ stroke: theme.muted, width, opacity }), bounds, { editorBody: false }));
   for (const node of request.nodes) {
     const column = columns.get(node.id);
     if (!column) continue;
@@ -108,10 +106,10 @@ function fieldFormPaint(request: DirectSceneRequest): PaintCommand[] {
         font: fontCss(size, 450, false, theme.fontFamily), editorBody: false,
       }));
       commands.push(pathCommand(roundRectPath(field.x, field.y, field.w, field.h, size / 3), paintStyle({
-        fill: theme.nodeFill, stroke: faint(theme), width: thin, dash: [4 * thin, 3 * thin], opacity,
+        fill: theme.node, stroke: theme.muted, width: thin, dash: [4 * thin, 3 * thin], opacity,
       }), { x: field.x, y: field.y, width: field.w, height: field.h }, { editorBody: false }));
-      text(field.label, size * 0.5, faint(theme));
-      text(field.value, field.valueX, theme.label);
+      text(field.label, size * 0.5, theme.muted);
+      text(field.value, field.valueX, theme.ink);
     }
   }
   const opacityOf = new Map(request.nodes.map((node) => [node.id, node.opacity ?? 1]));

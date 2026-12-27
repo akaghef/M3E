@@ -5,7 +5,7 @@ import { labelWidth } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type PaintPart, type PaintRow, type RowSource } from "./node_draw_registry";
 import { ellipsize, type RowFieldRegion } from "./node_fields";
 import {
-  SMALL, TaskPen, dueInk, middle, pillSize, taskFacts, taskInks, taskRegion, taskUnit, type Box, type TaskFacts, type TaskField,
+  SMALL, TaskPen, dueInk, middle, pillSize, taskFacts, taskRegion, taskUnit, type Box, type TaskFacts, type TaskField,
 } from "./task_paint";
 import { TASK_ATTR, TASK_FIELD_LABEL, isTaskOverdue } from "../shared/task_node";
 import {
@@ -223,23 +223,23 @@ registerNodePainter({
   draw(input) {
     const planned = plan(input);
     const { u, small, headSize, order, columns, lines, notes, presses, countTexts, dateW, rowsY, titleFont, ownTitle, titleRoom, w } = planned;
-    const inks = taskInks(input.theme);
-    const pen = new TaskPen(input.theme);
+    const { theme } = input;
+    const pen = new TaskPen(theme);
     const thin = u / 16;
     const pad = u * PAD;
     const h = input.height;
-    pen.rect({ x: thin / 2, y: thin / 2, w: input.width - thin, h: h - thin }, u * 0.45, input.attributes["m3e:bg"] || inks.card,
-      input.selected ? inks.accent : input.attributes["m3e:border"] || inks.line, input.selected ? thin * 1.8 : thin);
+    pen.rect({ x: thin / 2, y: thin / 2, w: input.width - thin, h: h - thin }, u * 0.45, input.attributes["m3e:bg"] || theme.node,
+      input.selected ? theme.accent : input.attributes["m3e:border"] || theme.rule, input.selected ? thin * 1.8 : thin);
 
     const heading = { y: 0, h: u * HEADING };
     const title = ellipsize(ownTitle, titleFont, titleRoom);
-    let x = pad + pen.label(title, pad, middle(heading, titleFont), titleFont, input.attributes["m3e:color"] || inks.title, 600) + u * 0.9;
-    countTexts.forEach((text, index) => { x += pen.text(text, x, middle(heading, small), small, index ? inks.late : inks.text, 600) + u * 0.9; });
+    let x = pad + pen.label(title, pad, middle(heading, titleFont), titleFont, input.attributes["m3e:color"] || theme.ink, 600) + u * 0.9;
+    countTexts.forEach((text, index) => { x += pen.text(text, x, middle(heading, small), small, index ? theme.states.error.ink : theme.inkSoft, 600) + u * 0.9; });
 
     const head = { x: 0, y: u * HEADING, w, h: u * COLUMN_HEAD };
-    pen.rect({ ...head, x: thin, w: w - thin * 2 }, 0, inks.band);
+    pen.rect({ ...head, x: thin, w: w - thin * 2 }, 0, theme.tint);
     const headText = (text: string, at: number, sorted: boolean) =>
-      pen.text(text, at, middle(head, headSize), headSize, sorted ? inks.title : inks.faint, sorted ? 700 : 450);
+      pen.text(text, at, middle(head, headSize), headSize, sorted ? theme.ink : theme.muted, sorted ? 700 : 450);
     headText(TASK_FIELD_LABEL.due, columns.due.x, order === "due");
     headText(TASK_FIELD_LABEL.priority, columns.priority.x, order === "priority");
     headText(TASK_FIELD_LABEL.status, columns.status.x, false);
@@ -251,44 +251,44 @@ registerNodePainter({
       const box = { x: thin, y, w: w - thin * 2, h: u * ROW };
       pen.opacity = 1;
       if (row.selected) {
-        pen.rect(box, 0, inks.accentSoft);
-        pen.rect({ ...box, w: u * 0.22 }, 0, inks.accent);
+        pen.rect(box, 0, theme.accentSoft);
+        pen.rect({ ...box, w: u * 0.22 }, 0, theme.accent);
       }
-      if (index) pen.path(`M ${pad} ${y} H ${w - pad}`, { x: pad, y, w: w - pad * 2, h: 1 }, "none", inks.rule, thin);
+      if (index) pen.path(`M ${pad} ${y} H ${w - pad}`, { x: pad, y, w: w - pad * 2, h: 1 }, "none", theme.rule, thin);
       pen.opacity = row.dimmed ? 0.18 : 1;
       const small_ = middle(box, small);
       const { due } = facts;
       if (due) {
         const weight = due.tone === "late" ? 600 : 450;
-        pen.text(due.date, columns.due.x + dateW - labelWidth(due.date, small, weight), small_, small, dueInk(due, inks), weight);
-        pen.text(due.distance, columns.due.x + dateW + u * 0.5, small_, small, dueInk(due, inks), weight);
-      } else pen.text(NONE, columns.due.x, small_, small, inks.faint);
+        pen.text(due.date, columns.due.x + dateW - labelWidth(due.date, small, weight), small_, small, dueInk(due, theme), weight);
+        pen.text(due.distance, columns.due.x + dateW + u * 0.5, small_, small, dueInk(due, theme), weight);
+      } else pen.text(NONE, columns.due.x, small_, small, theme.muted);
       const strong = facts.priority === "最高" || facts.priority === "高";
-      pen.text(facts.priority || NONE, columns.priority.x, small_, small, facts.over || !facts.priority ? inks.faint : inks.text, strong && !facts.over ? 700 : 450);
-      pen.pill({ x: columns.status.x, y: y + (u * ROW - planned.pill.h) / 2, ...planned.pill }, facts, inks, small);
-      const used = pen.text(rowTitle, columns.title.x, middle(box, u), u, facts.over ? inks.faint : inks.title);
-      if (facts.progress) pen.text(facts.progress, columns.title.x + used + u * 0.7, small_, small, inks.faint);
-      pen.text(facts.names ? ellipsize(facts.names, small, columns.assignee.w) : NONE, columns.assignee.x, small_, small, facts.names && !facts.over ? inks.text : inks.faint);
-      pen.text(place, columns.place.x, small_, small, inks.faint);
+      pen.text(facts.priority || NONE, columns.priority.x, small_, small, facts.over || !facts.priority ? theme.muted : theme.inkSoft, strong && !facts.over ? 700 : 450);
+      pen.pill({ x: columns.status.x, y: y + (u * ROW - planned.pill.h) / 2, ...planned.pill }, facts, small);
+      const used = pen.text(rowTitle, columns.title.x, middle(box, u), u, facts.over ? theme.muted : theme.ink);
+      if (facts.progress) pen.text(facts.progress, columns.title.x + used + u * 0.7, small_, small, theme.muted);
+      pen.text(facts.names ? ellipsize(facts.names, small, columns.assignee.w) : NONE, columns.assignee.x, small_, small, facts.names && !facts.over ? theme.inkSoft : theme.muted);
+      pen.text(place, columns.place.x, small_, small, theme.muted);
     });
     pen.opacity = 1;
 
     const first = presses.find((press) => press.active !== undefined)?.box;
-    if (first) pen.rect({ ...first, w: w - pad - first.x }, u * 0.4, inks.band, inks.line, thin);
-    else pen.text(TASK_ORDER_LABEL[order], w - pad - labelWidth(TASK_ORDER_LABEL[order], small, 600), middle(heading, small), small, inks.text, 600);
+    if (first) pen.rect({ ...first, w: w - pad - first.x }, u * 0.4, theme.tint, theme.rule, thin);
+    else pen.text(TASK_ORDER_LABEL[order], w - pad - labelWidth(TASK_ORDER_LABEL[order], small, 600), middle(heading, small), small, theme.inkSoft, 600);
     for (const { text, box, active, less } of presses) {
-      if (active) pen.rect(box, u * 0.4, inks.accentSoft, inks.accent, thin);
+      if (active) pen.rect(box, u * 0.4, theme.accentSoft, theme.accent, thin);
       if (active !== undefined) {
-        pen.text(text, box.x + (box.w - labelWidth(text, small, 600)) / 2, middle(box, small), small, active ? inks.accent : inks.text, 600);
+        pen.text(text, box.x + (box.w - labelWidth(text, small, 600)) / 2, middle(box, small), small, active ? theme.accentInk : theme.inkSoft, 600);
         continue;
       }
-      const end = box.x + pen.text(text, box.x, middle(box, small), small, inks.text, 600) + u * 0.4;
+      const end = box.x + pen.text(text, box.x, middle(box, small), small, theme.inkSoft, 600) + u * 0.4;
       const [from, to] = less ? [0.12, -0.12] : [-0.12, 0.12];
       const cy = box.y + box.h / 2;
       pen.path(`M ${end} ${cy + from * u} L ${end + u * 0.25} ${cy + to * u} L ${end + u * 0.5} ${cy + from * u}`,
-        { x: end, y: cy - u * 0.2, w: u * 0.5, h: u * 0.4 }, "none", inks.text, thin * 1.6);
+        { x: end, y: cy - u * 0.2, w: u * 0.5, h: u * 0.4 }, "none", theme.inkSoft, thin * 1.6);
     }
-    for (const { text, y } of notes) pen.text(text, pad, middle({ y, h: u * (y === rowsY ? ROW : FOOT) }, small), small, inks.faint);
+    for (const { text, y } of notes) pen.text(text, pad, middle({ y, h: u * (y === rowsY ? ROW : FOOT) }, small), small, theme.muted);
     return pen.commands;
   },
 });

@@ -2,6 +2,7 @@
 // Both read one task as `TaskSource`: a node's own input on the card, one finished row in the list.
 
 import type { PaintCommand } from "./webgl_scene_tiles";
+import type { StateName } from "../shared/design_tokens";
 import { fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand, type DirectTheme } from "./paint_factory";
 import type { NodeDerivedValues } from "./node_draw_registry";
 import { NAMELESS, type FieldRegion } from "./node_fields";
@@ -20,45 +21,14 @@ export const SMALL = 0.82;
 
 export interface Box { x: number; y: number; w: number; h: number }
 
-export interface TaskInks {
-  card: string;
-  line: string;
-  rule: string;
-  band: string;
-  title: string;
-  text: string;
-  faint: string;
-  late: string;
-  near: string;
-  accent: string;
-  accentSoft: string;
-  pill: Record<TaskStatus | "waiting", readonly [fill: string, ink: string]>;
-}
-
-/** Pill colours by state: fill, then ink. 待ち is computed, the others are the stored status. */
-const PILL: TaskInks["pill"] = {
-  open: ["#e9edf3", "#46566e"],
-  in_progress: ["#dcebff", "#1d4f91"],
-  blocked: ["#fde4e4", "#a02626"],
-  done: ["#e0f3e4", "#24693a"],
-  dropped: ["#f1f2f4", "#7b8494"],
-  waiting: ["#fff0d0", "#855400"],
+/**
+ * What each status means in the seven state colours (.kiro/steering/color_semantics.md). 待ち is computed,
+ * the others are the stored status. 停止 and 待ち both stand still without calling anyone: the word tells
+ * them apart. 未着手 has no state to say yet, so it is plain, and a list of open Tasks stays quiet.
+ */
+const TASK_STATE: Record<Exclude<TaskStatus, "open"> | "waiting", StateName> = {
+  in_progress: "normal", waiting: "stalled", blocked: "stalled", done: "done", dropped: "archived",
 };
-const PILL_DARK: TaskInks["pill"] = {
-  open: ["#334155", "#e2e8f0"],
-  in_progress: ["#1e3f6e", "#bfdbfe"],
-  blocked: ["#5f2328", "#fecaca"],
-  done: ["#1c4a30", "#bbf7d0"],
-  dropped: ["#273244", "#94a3b8"],
-  waiting: ["#553c0b", "#fde68a"],
-};
-
-export function taskInks(theme: DirectTheme): TaskInks {
-  const shared = { title: theme.label, late: theme.danger, accent: theme.accent, accentSoft: theme.accentSoft };
-  return theme.dark
-    ? { ...shared, card: "#0f172a", line: "#475569", rule: "#263347", band: "#1a2539", text: "#cbd5e1", faint: "#94a3b8", near: "#fbbf24", pill: PILL_DARK }
-    : { ...shared, card: "#ffffff", line: "#cfd8e3", rule: "#e8ecf1", band: "#f5f7fa", text: "#3b4554", faint: "#7b8494", near: "#8a5a12", pill: PILL };
-}
 
 export interface TaskSource {
   attributes: Record<string, string | undefined>;
@@ -169,9 +139,10 @@ export class TaskPen {
     }, { editorBody: false }));
   }
 
-  pill(box: Box, facts: TaskFacts, inks: TaskInks, size: number): void {
-    const [fill, ink] = inks.pill[facts.state];
-    this.rect(box, box.h * 0.3, fill);
+  pill(box: Box, facts: TaskFacts, size: number): void {
+    const { states, tint, inkSoft } = this.theme;
+    const { ink, soft } = facts.state === "open" ? { ink: inkSoft, soft: tint } : states[TASK_STATE[facts.state]];
+    this.rect(box, box.h * 0.3, soft);
     this.text(facts.word, box.x + (box.w - labelWidth(facts.word, size, 600)) / 2, middle(box, size), size, ink, 600);
   }
 }
@@ -187,6 +158,8 @@ export function pillSize(size: number): { w: number; h: number } {
   return { w: Math.max(...words.map((word) => labelWidth(word, size, 600))) + size * 1.1, h: size * 1.65 };
 }
 
-export function dueInk(due: TaskDueText | undefined, inks: TaskInks): string {
-  return !due || due.tone === "over" ? inks.faint : due.tone === "late" ? inks.late : due.tone === "near" ? inks.near : inks.text;
+/** Past the day is a fault, the day itself and the one before it ask for attention. */
+export function dueInk(due: TaskDueText | undefined, theme: DirectTheme): string {
+  if (!due || due.tone === "over") return theme.muted;
+  return due.tone === "late" ? theme.states.error.ink : due.tone === "near" ? theme.states.stalled.ink : theme.inkSoft;
 }

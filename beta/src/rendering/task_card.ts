@@ -6,7 +6,7 @@ import { labelWidth, wrapText } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput } from "./node_draw_registry";
 import { ellipsize, fieldToggleSpace } from "./node_fields";
 import {
-  SMALL, TaskPen, dueInk, middle, pillSize, taskFacts, taskInks, taskRegion, taskUnit, type Box, type TaskField,
+  SMALL, TaskPen, dueInk, middle, pillSize, taskFacts, taskRegion, taskUnit, type Box, type TaskField,
 } from "./task_paint";
 import {
   TASK_ATTR, TASK_EXTENSION, dueFromLocalDate, isTaskStatus, parseAssignee, serializeAssignee,
@@ -101,20 +101,20 @@ registerNodePainter({
   },
   draw(input) {
     const { u, small, facts, lines, titleX, top, rowY, cells, boxes, end } = plan(input);
-    const inks = taskInks(input.theme);
-    const pen = new TaskPen(input.theme);
+    const { theme } = input;
+    const pen = new TaskPen(theme);
     const thin = u / 16;
     const w = input.width, h = input.height;
-    pen.rect({ x: thin / 2, y: thin / 2, w: w - thin, h: h - thin }, u * 0.45, input.attributes["m3e:bg"] || inks.card,
-      input.selected ? inks.accent : input.attributes["m3e:border"] || inks.line, input.selected ? thin * 1.8 : thin);
-    if (boxes.status) pen.pill(boxes.status, facts, inks, small);
+    pen.rect({ x: thin / 2, y: thin / 2, w: w - thin, h: h - thin }, u * 0.45, input.attributes["m3e:bg"] || theme.node,
+      input.selected ? theme.accent : input.attributes["m3e:border"] || theme.rule, input.selected ? thin * 1.8 : thin);
+    if (boxes.status) pen.pill(boxes.status, facts, small);
     lines.forEach((line, index) => {
-      pen.label(line, titleX, middle({ y: top + index * u * TITLE_LINE, h: u * TITLE_LINE }, u), u, facts.over ? inks.faint : input.attributes["m3e:color"] || inks.title);
+      pen.label(line, titleX, middle({ y: top + index * u * TITLE_LINE, h: u * TITLE_LINE }, u), u, facts.over ? theme.muted : input.attributes["m3e:color"] || theme.ink);
     });
     if (facts.progress && boxes.status) {
-      pen.text(facts.progress, w - end - labelWidth(facts.progress, small) - u * 0.2, middle({ y: top, h: u * TITLE_LINE }, small), small, inks.faint);
+      pen.text(facts.progress, w - end - labelWidth(facts.progress, small) - u * 0.2, middle({ y: top, h: u * TITLE_LINE }, small), small, theme.muted);
     }
-    const ink = { text: facts.over ? inks.faint : inks.text, faint: inks.faint, due: dueInk(facts.due, inks), waiting: inks.pill.waiting[1] };
+    const ink = { text: facts.over ? theme.muted : theme.inkSoft, faint: theme.muted, due: dueInk(facts.due, theme), waiting: theme.states.stalled.ink };
     for (const { words, x } of cells) {
       let at = x;
       for (const word of words) at += pen.text(word.text, at, middle({ y: rowY, h: u * ROW_LINE }, small), small, ink[word.ink], word.weight) + small * 0.4;

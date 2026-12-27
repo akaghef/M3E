@@ -4,7 +4,7 @@ import "../../src/rendering/task_list";
 import { TASK_LIST_ROWS } from "../../src/rendering/task_list";
 import { PaintContexts, markRows, type PaintContextSource } from "../../src/rendering/paint_context";
 import { emptyPaintInput, resolvePainter, type NodePaintInput, type PaintPart } from "../../src/rendering/node_draw_registry";
-import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
+import { DEFAULT_THEME, DIRECT_THEMES } from "../../src/rendering/paint_factory";
 import { SigmaContext, evaluateDerived } from "../../src/shared/derived_values";
 import { BUILTIN_SIGMA_TYPES } from "../../src/shared/money_card";
 import { TASK_LIST_ORDER_ATTR } from "../../src/shared/task_order";
@@ -152,7 +152,7 @@ describe("list of tasks", () => {
 
   it("draws in the dark theme with the same boxes", () => {
     const state = taskState();
-    const [light, dark] = [painted(state), painted(state, { theme: { ...DEFAULT_THEME, dark: true } })];
+    const [light, dark] = [painted(state), painted(state, { theme: DIRECT_THEMES.dark })];
     expect([dark.w, dark.h]).toEqual([light.w, light.h]);
     expect(dark.commands[0]!.style.fill).not.toBe(light.commands[0]!.style.fill);
   });
