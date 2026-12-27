@@ -37,10 +37,11 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
       if (!value || typeof value !== "object" || typeof value.id !== "string" || typeof value.hostId !== "string" || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.id) || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.hostId)
         || typeof value.path !== "string" || !path.isAbsolute(value.path) || !["codex-app-v1", "orrery-v1", "orrery-mail"].includes(value.format)) throw new Error();
       if (value.format === "orrery-mail" && (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)) throw new Error();
+      if (value.watch !== undefined && (typeof value.watch !== "boolean" || value.format !== "orrery-v1")) throw new Error();
       const key = JSON.stringify([value.id, value.hostId]);
       if (identities.has(key)) throw new Error();
       identities.add(key);
-      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.format === "orrery-mail" ? { port: value.port } : {}) };
+      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.watch ? { watch: true } : {}), ...(value.format === "orrery-mail" ? { port: value.port } : {}) };
     });
   } catch { options.sources = []; options.configurationProblem = "configuration_invalid"; }
   return options;
@@ -73,14 +74,19 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
     for (const listener of listeners) { try { listener(structuredClone(snapshot)); } catch { /* isolate disconnected subscribers */ } }
   }
   let fileInputs: OrrerySnapshot[] = [];
-  function refresh(): void {
+  const failedWatches = new Set<number>();
+  const expiry = new Map<number, NodeJS.Timeout>();
+  function refresh(only?: number | "periodic"): void {
     if (closed) return;
     const timestamp = new Date(now()).toISOString();
-    fileInputs = configs.map((config): OrrerySnapshot => {
+    fileInputs = configs.map((config, index): OrrerySnapshot => {
+      if (only !== undefined && (only === "periodic" ? config.watch : index !== only)) return fileInputs[index]!;
+      clearTimeout(expiry.get(index));
       const key = keyFor(config), previous = lastGood.get(key);
       let value: OrrerySnapshot;
       let problem = "source_invalid";
       try {
+        if (failedWatches.has(index)) { problem = "source_unavailable"; throw new Error(); }
         // Opening once makes atomic file replacements safe; the byte cap also applies if the file grows.
         if (!fs.statSync(config.path).isFile()) throw new Error();
         const fd = fs.openSync(config.path, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
@@ -116,6 +122,14 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       }
       if (value.sources.some((source) => source.state === "connected" && now() - Date.parse(source.observedAt ?? value.generatedAt) > staleMs)) {
         value = { ...markOrrerySourceUnavailable(value, "source_stale"), sources: value.sources.map((source) => ({ ...source, state: "stale", problem: "source_stale" })) };
+      }
+      if (config.watch) {
+        // A silent producer can expire without a further filesystem notification.
+        const live = value.sources.filter(s => s.state === "connected");
+        if (live.length) {
+          const deadline = Math.min(...live.map(s => Date.parse(s.observedAt ?? value.generatedAt))) + staleMs + 1;
+          expiry.set(index, setTimeout(() => refresh(index), Math.max(1, Math.min(staleMs + 1, deadline - now()))).unref());
+        }
       }
       // This backend never advertises execution capability, even if a producer does.
       return { ...value, actors: value.actors.map((actor) => ({ ...actor, capabilities: [] })) };
@@ -153,13 +167,32 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       }
     }));
   }
+  // Observe the directory because producers replace snapshots atomically.
+  const watches: fs.FSWatcher[] = [];
+  configs.forEach((config, index) => {
+    if (!config.watch) return;
+    try {
+      const watcher = fs.watch(path.dirname(config.path), { persistent: false }, (_, name) => {
+        if (!name || name === path.basename(config.path)) refresh(index);
+      });
+      watcher.on("error", () => {
+        watcher.close();
+        if (closed) return;
+        failedWatches.add(index);
+        refresh(index);
+      });
+      watches.push(watcher);
+    } catch {
+      failedWatches.add(index);
+    }
+  });
   refresh();
-  const timer = configs.length ? setInterval(refresh, bounded(options.pollMs, 2000, 10, 60000)) : undefined;
+  const timer = configs.some(c => !c.watch) ? setInterval(() => refresh("periodic"), bounded(options.pollMs, 2000, 10, 60000)) : undefined;
   timer?.unref();
   return {
     snapshot: () => structuredClone(snapshot),
     subscribe(listener) { if (closed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
-    refresh,
+    refresh: () => refresh(),
     setMcpFocus(actorId, contextId, focus) {
       if (closed) return;
       if (focus) mcpFocus.set(actorId, { contextId, focus });
@@ -174,6 +207,14 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       focusRevision++;
       publish({ ...snapshot, generatedAt: new Date(now()).toISOString(), actors });
     },
-    close() { closed = true; stopMail.forEach(stop => stop()); if (timer) clearInterval(timer); listeners.clear(); mcpFocus.clear(); },
+    close() {
+      closed = true;
+      watches.forEach(w => w.close());
+      expiry.forEach(t => clearTimeout(t));
+      stopMail.forEach(stop => stop());
+      if (timer) clearInterval(timer);
+      listeners.clear();
+      mcpFocus.clear();
+    },
   };
 }

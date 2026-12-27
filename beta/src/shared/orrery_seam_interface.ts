@@ -145,4 +145,4 @@ export type OrrerySourceConfig = {
   id: string;
   hostId: string;
   path: string;
-} & ({ format: "codex-app-v1" | "orrery-v1" } | { format: "orrery-mail"; port: number });
+} & ({ format: "codex-app-v1" | "orrery-v1"; watch?: boolean } | { format: "orrery-mail"; port: number });

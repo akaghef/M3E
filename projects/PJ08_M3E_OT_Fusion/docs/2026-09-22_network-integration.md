@@ -27,7 +27,9 @@
 
 ファイルの場合の `format` は `codex-app-v1` または `orrery-v1`。最大 32 source、各ファイル 8 MiB。`M3E_ORRERY_POLL_MS` は既定 2000、`M3E_ORRERY_STALE_MS` は既定 120000。
 
-ORRERY Mail の場合は、観測対象のプロジェクト専用の Dashboard と通知ディレクトリを指定する。既存のファイル設定がある場合は同じ配列に次の要素を足し、Beta を再起動する。値は例である。
+複数端末の対局では各宛先の受信記録を同じ topic で集約し、送信元と宛先を端末付きの Mail アドレスで識別する。各端末で採番した message のキーは受信端末と宛先を含め、同報の各宛先を残す。観測元が生成する `orrery-v1` ファイルには `"watch":true` を指定できる。既存の親ディレクトリ内でファイルを原子的に置換する。更新はファイル通知で読み、周期取得の対象から外す。観測元は接続状態を期限内に更新する。切断時に過去の着信を再演しない。
+
+単一端末の ORRERY Mail の場合は、観測対象のプロジェクト専用の Dashboard と通知ディレクトリを指定する。既存のファイル設定がある場合は同じ配列に次の要素を足し、Beta を再起動する。値は例である。
 
 ```json
 {"id":"mail","hostId":"local","format":"orrery-mail","port":18080,"path":"/absolute/private/signals/projects/example/agents"}
