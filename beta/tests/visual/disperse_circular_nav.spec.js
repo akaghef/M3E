@@ -210,15 +210,19 @@ test("Circular keeps tree groups without treating a frame as a visible line", as
   await selected(page, "F");
 });
 
-test("the Disperse panel keeps the editing and Force tools visible in both placements", async ({ page }) => {
+test("Disperse shows no editing-mode buttons and keeps its layout tools in both placements", async ({ page }) => {
   await open(page, fixture());
   const panel = page.getByTestId("workbench-scatter-panel");
   for (const placement of ["Force", "Circular"]) {
     await toolbar(page, placement).click();
     await expect(toolbar(page, placement)).toHaveAttribute("aria-pressed", "true");
-    for (const name of ["Force", "Circular", "近傍の強調", "Normal", "Add Node", "Add Edge",
-      "Colorize", "Delete", "Animate", "折り畳み・展開", "Reflow"]) {
+    for (const name of ["Force", "Circular", "近傍の強調", "Animate", "折り畳み・展開", "Reflow"]) {
       await expect(toolbar(page, name)).toBeVisible();
+    }
+    // Decision Pool 2026-12-27-011: buttons like Add Node are banned. Editing
+    // happens through keys and the actions on the selection.
+    for (const name of ["Normal", "Add Node", "Add Edge", "Colorize", "Delete"]) {
+      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
     for (const name of ["Repel", "Length"]) {
       await expect(panel.getByRole("slider", { name })).toBeVisible();

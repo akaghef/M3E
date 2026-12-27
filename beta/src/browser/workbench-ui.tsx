@@ -152,7 +152,6 @@ type ProgressiveNodeId =
   | "radial-surface"
   | "agent-network"
   | "scatter-surface"
-  | "scatter-normal"
   | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
@@ -901,13 +900,6 @@ function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement |
         <button type="button" aria-pressed={circular} onClick={() => clickLegacy("scatter-circular")}>Circular</button>
         <button type="button" aria-pressed={pressed("scatter-neighbours")} onClick={() => clickLegacy("scatter-neighbours")}>近傍の強調</button>
       </div>
-      <div className="wb-scatter-modes">
-        <button type="button" onClick={() => clickLegacy("scatter-normal")}>Normal</button>
-        <button type="button" onClick={() => clickLegacy("scatter-add-node")}>Add Node</button>
-        <button type="button" onClick={() => clickLegacy("scatter-add-edge")}>Add Edge</button>
-        <button type="button" onClick={() => clickLegacy("scatter-colorize")}>Colorize</button>
-        <button type="button" onClick={() => clickLegacy("scatter-delete")}>Delete</button>
-      </div>
       <div className="wb-scatter-sim">
         <button type="button" disabled={circular} onClick={() => clickLegacy("scatter-animate")}>Animate</button>
         <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
@@ -1007,7 +999,6 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "layout-link-simple-bezier", label: "Simple Bezier", hint: "curved GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "simple-bezier" }), active: () => currentLinkRoute() === "simple-bezier" },
     { id: "layout-link-orthogonal", label: "Orthogonal", hint: "right-angle GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "orthogonal" }), active: () => currentLinkRoute() === "orthogonal" },
     { id: "layout-link-straight", label: "Straight", hint: "direct GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "straight" }), active: () => currentLinkRoute() === "straight" },
-    { id: "scatter-normal", label: "Normal", hint: "select scatter objects", parentId: "scatter", action: () => clickLegacy("scatter-normal") },
     { id: "scatter-force", label: "Force", hint: "force layout", parentId: "scatter", action: () => clickLegacy("scatter-force") },
     { id: "scatter-circular", label: "Circular", hint: "円形配置", parentId: "scatter", action: () => clickLegacy("scatter-circular") },
     { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },
