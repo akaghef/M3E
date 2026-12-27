@@ -5,6 +5,22 @@
 
 ---
 
+## 2026-12-27-009
+
+- Date: 2026-12-27
+- Topic: M3E の URL 仕様を破壊的に刷新し、安定運用版を `/m3e/viewer/...`、`beta` を `/m3e/beta/viewer/...` に固定する
+- Status: あかげふが指定。実装・検証は issue #125 で追跡する。
+- Decision:
+  - **Path prefix で製品名と channel を統一する。** 安定運用版（`final`）の base path は `/m3e`、`beta` を使う時だけ `/m3e/beta` とする。API も同じ base path 配下（`/m3e/api/...`、`/m3e/beta/api/...`）にまとめ、ローカルと Tailscale Serve で同一のパス規則を使う。`validateM3eApiUrl` も base path 付き URL を扱えるように改める。
+  - **viewer の明示。** Home は `/m3e/`（既定 `workspace`）または `/m3e/ws/{wsId}`、viewer は `/m3e/viewer/...` とし、安定運用版が M3E の viewer であることを URL に明示する（`beta` は `/m3e/beta/`、`/m3e/beta/viewer/...`）。
+  - **対象階層はパス、一時的な表示状態だけ query parameter。** `.html` の露出と旧クエリ別名（`workspaceId`・`localMapId`・`scopeId`・`mode`・`linkMode` 等）を廃止する。
+    - Viewer（`workspace` 明示）: `/m3e/viewer/ws/{wsId}/maps/{mapId}`、`/m3e/viewer/ws/{wsId}/maps/{mapId}/scopes/{scopeId}`
+    - Viewer（既定 `workspace` 省略形、MCP URI と対称）: `/m3e/viewer/maps/{mapId}`、`/m3e/viewer/maps/{mapId}/scopes/{scopeId}`
+    - 一時的な表示状態の query parameter: `?node={nodeId}`、`?surface=agent-network`、`?access=view` 等
+  - **旧 URL からの移行互換。** 旧 `/viewer.html?...`、`/home.html?...` へのアクセスはサーバー側で HTTP 308 / 302 リダイレクトにより新 canonical URL へ転送する移行期間を設ける。アプリ内リンク・ランチャー・アドレスバー（`history.replaceState`）はすべて新 URL に統一する。
+- Why: 従来の `http://localhost:38482/viewer.html?...` や `4173` は、URL を見ただけで M3E の viewer であることや `final` / `beta` の区別がつかず、`.html` 露出とクエリ別名の乱立も生じていた。`beta` は `beta` を使う時だけ意識し、安定運用版が M3E の viewer であることが明示される URL に揃えるため。
+- Source: 2026-12-27 あかげふ「そもそもURLの仕様について、破壊的な仕様は変更検討しているのだがどうしようか。今のところ、betaはbetaを使う時だけ意識すればよくて、安定的に運用する版がM3Eのビューアであることが明示されているURLの方がいいと思うんだよね」「案1で仕様を固定し、Claude Codeをorchestrationして変更を実施して、検証まで行ってください」
+
 ## 2026-12-27-008
 
 - Date: 2026-12-27
