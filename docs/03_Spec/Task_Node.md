@@ -1,6 +1,6 @@
 # Task node（タスクの取り扱い）
 
-状態: 方向はあかげふが指定（[Decision_Pool 2026-12-27-008](../06_Operations/Decision_Pool.md#2026-12-27-008)、[2026-12-20-002](../06_Operations/Decision_Pool.md#2026-12-20-002)）。欄は [Database_Spec.md](./Database_Spec.md) §10.5 の【決定】。順の規則、一覧、画面の語は Claude の設計（2026-12-27）。
+状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-27-008](../06_Operations/Decision_Pool.md#2026-12-27-008)、[2026-12-20-002](../06_Operations/Decision_Pool.md#2026-12-20-002)）。欄は [Database_Spec.md](./Database_Spec.md) §10.5 の【決定】。順の規則、一覧、画面の語は Claude の設計（2026-12-27）。
 
 ## 1. 何ができればよいか
 
@@ -26,11 +26,11 @@ Task は、拡張 `m3e:nodeType:task` を持つ node である。欄は §10.5 �
 | `status` | 状態 | `open` 未着手、`in_progress` 進行中、`blocked` 停止、`done` 完了、`dropped` 取りやめ |
 | `due` | 期限 | 選んだ日の終わり（端末の時刻の 23:59:59.999）を UTC で持つ。「12/11 まで」はその日を含む |
 | `priority` | 重要度 | 整数。小さいほど高い。0 最高、1 高、2 中、3 低。ほかの整数は数のまま描く |
-| `assignee` | 担当 | node の ID の配列。選べるのは拡張 `m3e:nodeType:agent` を持つ node（AI agent と human の両方）。描くのは名前で、ID は出さない |
+| `assignee` | 担当 | node の ID の配列。選べるのは、人か AI agent を表す node（拡張 `m3e:nodeType:agent-icon` か `m3e:nodeType:agent` を持つ node。付け方は 4.4）。描くのは名前で、ID は出さない |
 | `doneCondition` | 完了条件 | 文 |
 
 - 時間の差し迫り方は期限で、大事さは重要度で表す。「緊急度」の欄は持たない。
-- **待ち**: relation edge `m3e:blocks` の手前に、終わっていない Task があること。`status` が `open` の Task は「未着手」の代わりに「待ち」と描く。
+- **待ち**: エッジ `m3e:blocks` の手前に、終わっていない Task があること。`status` が `open` の Task は「未着手」の代わりに「待ち」と描く。
 - **進み具合**: 下に Task がある Task は「完了 n / m」を出す。m は `dropped` を除く。
 - **期限切れ**: `due` が今より前で、`done` でも `dropped` でもないこと。
 - 待ち・進み具合・期限切れは保存しない。Σ 値（§9.1）か、今の時刻との比較で求める。
@@ -47,46 +47,61 @@ Task は、拡張 `m3e:nodeType:task` を持つ node である。欄は §10.5 �
 
 ## 4. タスクの一覧
 
-一覧は node である。拡張 `m3e:nodeType:taskList` を持つ node が、自分の下にある Task を順に並べて描く。欄は `order`（enum: `due`・`priority`、既定 `due`）の一つで、map に保存する。
+一覧は node である。拡張 `m3e:nodeType:taskList`（[Database_Spec.md](./Database_Spec.md) §10.12）を持つ node が、自分の下にある Task を順に並べて描く。欄は `order`（`due`・`priority`、既定 `due`）の一つで、map に保存する。
 
 ### 4.1 範囲
 
 - Σ 値の `descendants`（§9.1）と同じ範囲である。一覧の node の下で、同じ scope にある Task を、何段下でも集める。alias はたどらない。
 - 途中の scope の中には入らない。入らなかった scope があれば、その数を一覧の下に書く。
-- まとめの node（例: Dominion ごとの node）に付ければ、その下の全体が一つの順で並ぶ。木を畳めば、一覧だけが残る。
+- まとめの node（例: Dominion ごとの node）に付ければ、その下の全体が一つの順で並ぶ。木を畳んでも、一覧は残る。
 
 ### 4.2 部品と配置
 
 - 見出し: 題、件数（未完了、期限切れ）、順の切り替え（期限順・重要度順）。
 - 行: 期限、重要度、状態、題、担当、場所。並べる元になる期限と重要度を左に置き、どちらの順でも列は動かさない。
 - 期限には、日付と、今日から見た言い方（今日、あす、あと n 日、n 日超過）を並べる。期限切れは警告の色で描く。
-- 場所は、一覧の node から Task までの間にある node の名前である。
-- 下: 「完了・取りやめ n 件」。押すと行が出る。40 行を超えたら「ほか n 件」を出し、押すと全部出る。行を黙って省かない。
-- Task が無いときは「この下にタスクはありません」と書く。
+- 場所は、一覧の node から Task までの間にある node の名前である。すぐ下にあれば「直下」と書く。入りきらないときは、最初と最後の名前を残す。
+- 下: 「完了・取りやめ n 件を出す」。40 行を超えたら「ほか n 件を出す」。押すと行が出て、もう一度押すと戻る。行を黙って省かない。
+- 入らなかった scope があれば「途中の scope n 個の中のタスクは入っていません」と書く。
+- Task が無いときは「この下にタスクはありません」、終わったものだけのときは「終わっていないタスクはありません」と書く。
 
 ### 4.3 操作
 
-- 順の切り替えを押すと `order` を書く。取り消し（undo）で戻る。
-- 行を押すと、その Task の node を選ぶ。一覧の中では、選んでいる行に色を付ける。上下の矢印で行を移る。
-- 期限・重要度・状態・担当を押すと、その場で値を変える。題はダブルクリックで変える。書き込む先は Task の node である（[Node_Field_Editing.md](./Node_Field_Editing.md)）。
+- 順の切り替えを押すと `order` を書く。取り消し（undo）で戻る。選んでいた行は選んだままである。
+- 行を押すと、その Task の node を選ぶ。一覧の中では、選んでいる行に色を付ける。選択への操作（取り消し、削除、Node Progressive Navigation など）は、木で選んだときと同じに効く。Node Progressive Navigation は、その行の横に開く。
+- 期限・重要度・状態・担当を押すと、その場で値を変える。書き込む先は Task の node である（[Node_Field_Editing.md](./Node_Field_Editing.md)）。
 - 場所を押すと、木の中のその Task へ移る。畳まれていれば開く。
+
+選んだ行へのキー:
+
+| キー | 動き |
+|---|---|
+| ↑ ↓ | 行を移る。Shift を付けると範囲を選ぶ（Shift を付けて押しても同じ） |
+| Enter、F2、ダブルクリック | 題を行の中で変える |
+| → | 木の中のその Task へ移る |
+| ← | 一覧の node を選ぶ |
+| Delete | Task を消す。空いた場所に来た行を選ぶので、続けて消せる |
+
 - 行はドラッグできない。親子を変える操作は木で行う。
 - 完了・取りやめを出すかどうかと、40 行より先を出すかどうかは、見ている人の画面の状態で、map に保存しない。読み取り専用のときは、順の切り替えも画面の状態だけを変える。
-- 操作できるのは Tree である。ほかの Surface View では、同じ一覧を描くだけである。
+- 押せるのは Tree である。ほかの Surface View では、同じ一覧を描くだけなので、順は語で書き、下の行は件数だけを書く。
 
 ### 4.4 付け方
 
-- node を選び、Inspector の「タスク」か「タスクの一覧」を押す。もう一度押すと外れる。欄の値は残る（§10.4）。
-- 「タスク」は、選んでいる node すべてに付く。
-- 一つの node は、Task か一覧のどちらかである。
+- node を選び、Node Progressive Navigation（Space）の「Node type」から「タスク」か「タスクの一覧」を選ぶ。もう一度選ぶと外れる。欄の値は残る（§10.4）。
+- 同じ所の「人・AI agent」は、選んだ node に `m3e:nodeType:agent-icon`（[Database_Spec.md](./Database_Spec.md) §10.11）を付ける。付けた node は肖像と名前で描かれ、担当に選べるようになる。
+- 選んでいる node すべてに付く。取り消し 1 回で戻る。
+- 一つの node に付くのは、この三つのうち一つである。一つを付けると、ほかは外れる。
+- alias には付かない。指している node に付ける。
+- 常に出ているボタンは置かない（[2026-12-27-011](../06_Operations/Decision_Pool.md#2026-12-27-011)）。
 
 ## 5. 描く大きさ
 
-カードと一覧の文字は、置かれた場所のふつうの node の文字を基準にする（題は 0.8 倍、13px を下回らない）。ふつうの node が読める倍率で、Task も読めるようにするためである。
+カードと一覧の文字は、置かれた場所のふつうの node の文字を基準にする（題は 0.8 倍、13px を下回らない）。ふつうの node が読める倍率で、Task も読めるようにするためである。カードの題は 2 行までで折り返す。
 
 ## 6. MCP
 
-- `m3e_get(kind="tasks")` は、対象の下の Task を順に返す。`order`（`due`・`priority`）、`include_closed`、`scope_depth`（途中の scope に入る深さ。既定 0）、`limit`・`offset`。
+- `m3e_get(kind="tasks")` は、対象の下の Task を順に返す。`order`（`due`・`priority`）、`include_finished`（終わったものも返す）、`scope_depth`（途中の scope に入る深さ。既定 0）、`limit`・`offset`。
 - `m3e_update` の `extensions: {add, remove}` は、今ある node に型を付け外しする。`m3e_create(kind="node")` は `extensions` を受ける。
 - Task の欄は、書くときに形を検査する。`due` に日付だけを渡すと、その日の終わりにする。`assignee` には node の URI も渡せる。型を付けたときに `status` が無ければ `open` を入れる。
 
@@ -101,7 +116,8 @@ Task は、拡張 `m3e:nodeType:task` を持つ node である。欄は §10.5 �
 
 ## 8. まだしないこと
 
-- 途中の scope の中と、alias が指す Task を、画面の一覧に入れること。MCP は `scope_depth` で読める。
+- 途中の scope の中と、alias が指す Task を、画面の一覧に入れること。MCP は `scope_depth` で途中の scope の中も読める。
+- Surface View ごとの置き方は変えていない。Lane は、scope の root とその子を見出しとして描くので、そこに付けた一覧は描かれない。Disperse は、scope の root を描かない。
 - 期間を帯で描く表示（[2026-12-24-003](../06_Operations/Decision_Pool.md#2026-12-24-003)）。
 - Task の欄を、確定のときに型で検査すること（§10.2）。viewer がまだ値を文字列で書くためである。MCP の書き込みは 6 節の検査を通る。
 - 一覧から Task を足すこと。

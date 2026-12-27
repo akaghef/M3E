@@ -1,6 +1,6 @@
 # node の欄の編集（カードと項目の木）
 
-状態: 【提案】。方向は Decision_Pool 2026-12-20-002（Task node）と 2026-12-20-003（カードと木の行き来）。最初の例は Task（[Task_Node.md](./Task_Node.md)）。描画は [Render_Pipeline.md](./Render_Pipeline.md) に従う。
+状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-20-002](../06_Operations/Decision_Pool.md#2026-12-20-002)、[2026-12-20-003](../06_Operations/Decision_Pool.md#2026-12-20-003)）。細部は Claude の設計。最初の例は Task（[Task_Node.md](./Task_Node.md)）。描画は [Render_Pipeline.md](./Render_Pipeline.md) に従う。
 
 ## 1. 二つの形
 
@@ -25,9 +25,9 @@
 
 ## 4. 行き来
 
-- node ごとに切り替える。選んだ node のカードの右端の印を押すか、キーで切り替える。
+- node ごとに切り替える。選んだ node のカードの右端の印を押すか、B で切り替える。
 - 編集中に切り替えたときは、その値を確定し、移った先の同じ欄で編集を続ける。
-- 項目の箱は破線、本物の子 node は今までどおりに描く。項目は、移動・削除・選択・relation edge の対象にしない。
+- 項目の箱は破線、本物の子 node は今までどおりに描く。項目は、移動・削除・選択の対象にせず、エッジも引けない。
 - layout は、項目の箱を本物の子より上に置き、重ならないようにする。
 
 ## 5. ほかの node の欄
@@ -35,6 +35,7 @@
 - node を並べて描く node type（[Task_Node.md](./Task_Node.md) の一覧）は、行ごとに、その行の node の欄を描いてよい。登録（`NodePainter`）の `rows` が行を集め、`rowFields` が欄の矩形を返す。
 - 行は、描く前に共通の側が求める。draw は求め終わった行だけを受け取り、ほかの node を受け取らない（§10.6）。
 - 押したときの編集は 3 節と同じで、書き込む先は行の node である。
+- 押せる部分は、登録の `parts` が矩形と動きの組で返す（node を選ぶ、木の中の node へ移る、自分の欄を書く、画面の状態を変える）。動きを行うのは共通の側で、viewer に node type ごとの分岐を足さない。
 
 ## 6. まだしないこと
 

@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 649
+- Indexed files: 651
 
 ## Reading Routes
 
@@ -74,6 +74,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Map_Structure_Index.md](<./03_Spec/Map_Structure_Index.md>) | Markdown | Map Structure Index | このファイルは索引のみ。canonical rule の本文を重複させない。 |
 | [03_Spec/Mindmap_Format.md](<./03_Spec/Mindmap_Format.md>) | Markdown | Mindmap Format | Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope を目的に合った形式で出力する仕様である。M3E の読み取り結果を LLM に渡す既定の形式は MF-T（TOON）。成果物... |
 | [03_Spec/Model_State_And_Schema_V2.md](<./03_Spec/Model_State_And_Schema_V2.md>) | Markdown | Model State 分離と Schema v2 仕様 | 本仕様は以下を明確化する。 |
+| [03_Spec/Node_Field_Editing.md](<./03_Spec/Node_Field_Editing.md>) | Markdown | node の欄の編集（カードと項目の木） | 状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-20-002](../06_Operations/Decision_Pool.md#2026-12-20-002)、[2026-12-20-00... |
 | [03_Spec/Node_Path_Notation.md](<./03_Spec/Node_Path_Notation.md>) | Markdown | Node Path Notation | M3E マップ上のノードを、会話・ログ・スキル指示・Map Manager 指示で指し示すための公式表記法。 |
 | [03_Spec/Obsidian_Vault_Integration.md](<./03_Spec/Obsidian_Vault_Integration.md>) | Markdown | Obsidian Vault 連携仕様（Import / Export / Live Mode） | 最終更新: 2026-04-15 |
 | [03_Spec/README.md](<./03_Spec/README.md>) | Markdown | 03_Spec/ | **役割**: 機能仕様。**何を作るか**を記述する。 |
@@ -87,6 +88,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Selection_Navigation.md](<./03_Spec/Selection_Navigation.md>) | Markdown | 選択の移動の向き（Selection Navigation） | 最終更新: 2026-12-24 |
 | [03_Spec/supabase_migration_docs_to_maps.sql](<./03_Spec/supabase_migration_docs_to_maps.sql>) | SQL | supabase migration docs to maps | -- ========================================================================== |
 | [03_Spec/supabase_schema.sql](<./03_Spec/supabase_schema.sql>) | SQL | supabase schema | -- ========================================================================== |
+| [03_Spec/Task_Node.md](<./03_Spec/Task_Node.md>) | Markdown | Task node（タスクの取り扱い） | 状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-27-008](../06_Operations/Decision_Pool.md#2026-12-27-008)、[2026-12-20-00... |
 | [03_Spec/Team_Collaboration.md](<./03_Spec/Team_Collaboration.md>) | Markdown | Team Collaboration | 最終更新: 2026-04-08 |
 | [03_Spec/UI_Seam_Integration_Contract_Evidence.md](<./03_Spec/UI_Seam_Integration_Contract_Evidence.md>) | Markdown | UI Seam Integration Contract — Evidence Appendix (Codex read-only investigati... | Line numbers are approximate as of dev-beta 43e8571. This file is the evidence base for |
 | [03_Spec/UI_Seam_Integration_Contract.md](<./03_Spec/UI_Seam_Integration_Contract.md>) | Markdown | UI Seam Integration Contract | 最終更新: 2026-07-02 |

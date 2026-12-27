@@ -66,6 +66,7 @@
 | `Shift` + クリック | アンカー〜クリックしたノードの範囲を選択 | `visibleOrder`（表示順）で範囲を決定 |
 | ダブルクリック | 子なし → `startEdit` / 子あり → `enterScope` | |
 | ノードをドラッグ → ドロップ | ドロップ先の子として reparent | |
+| 欄（状態・期限など）をクリック | その場で値を変える | Tree。[Node_Field_Editing.md](../03_Spec/Node_Field_Editing.md) |
 | 背景をドラッグ | キャンバスをパン | |
 | `Mod` + ホイール | ズームイン／アウト | ポインター位置を中心にズーム |
 | ホイール（縦） | 上下スクロール（pan Y） | |
@@ -92,7 +93,10 @@ Navigate はノードを選択・移動・操作する状態、Edit は選択ノ
 | Escape | cut 予約を解除。ノード選択は保持 | Navigate |
 | Delete / Backspace | 選択部分木を削除。root 保護、Backspace の scope 戻りは既存条件を維持 | Navigate |
 | Mod+C / X / V / A / Z | 部分木コピー / カット / 貼付 / 全ノード選択 / マップ Undo | Navigate |
+| B | 欄を持つ node の項目の木を開く・閉じる（Tree。[Node_Field_Editing.md](../03_Spec/Node_Field_Editing.md)） | Navigate |
 | 文字キー | 定義済みの操作のみ。自動で Edit に入らない | Navigate |
+
+タスクの一覧の行を選んでいるときは、↑ ↓ ← → と Enter・F2 が一覧の中の操作になる（[Task_Node.md](../03_Spec/Task_Node.md) 4.3）。ほかのキーは、木で選んだときと同じである。
 
 ### edge を選択・編集中
 

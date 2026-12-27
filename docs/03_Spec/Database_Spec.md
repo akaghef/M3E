@@ -586,6 +586,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 - key は `name` と `version` の組である。同じ名前の複数の版が並んで存在できる。
 - 【実装済み】同じ `name`・`version` で中身が違う定義は CONFLICT にする。`misc:` も例外にしない。
 - 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、`m3e:nodeType:image@1` と `m3e:nodeType:agent-icon@1`）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
+- 【実装済み】`m3e:nodeType:money`・`m3e:nodeType:task`・`m3e:nodeType:taskList` の定義も code にあるが、この検査には入れない。viewer が欄の値を文字列で書くからである。`task` と `taskList` の欄は、MCP の書き込みが形を検査する（[Task_Node.md](./Task_Node.md) 6 節）。
 - 【決定】`fields[].default`: 拡張を付ける Command の中で、required の欄の値が無ければ、server が `default` の値で埋めてから検査する。埋めた値は、その Command の ops に入る。
 - 【決定】`fields[].ref`（型が `nodeRef` の欄）: 参照先の node が、`ref` に書いた拡張を `extensions` に持つことを求める。参照先が無いときは broken として扱い、保存は許す。
 - 拡張は、agent を含む誰でも定義できる。権限の検査は後で足す。
@@ -614,7 +615,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 
 ### 10.5 最初の拡張
 
-- `m3e:nodeType:task`: 欄は `status`（enum: `open`・`in_progress`・`blocked`・`done`・`dropped`、required、default `open`）、`assignee`（`list<nodeRef>`。人か agent の node を指す。アカウントは、その node から引く）、`due`（time）、`priority`（int。小さいほど高い）、`doneCondition`（string）。待ち合わせは relationType `m3e:blocks` の relation edge で表す。
+- `m3e:nodeType:task`: 欄は `status`（enum: `open`・`in_progress`・`blocked`・`done`・`dropped`、required、default `open`）、`assignee`（`list<nodeRef>`。人か agent の node を指す。アカウントは、その node から引く）、`due`（time）、`priority`（int。小さいほど高い）、`doneCondition`（string）。待ち合わせは relationType `m3e:blocks` の relation edge で表す。画面の語、順の規則、一覧、MCP の操作は [Task_Node.md](./Task_Node.md)。
 - `m3e:parentEdge:polarity`: 欄 `value` に `preserve`（既定）か `invert`（key は `m3e:parentEdge:polarity/value`）。node の有効な極性はキャッシュ（9 節）。alias の有効な極性は、alias が置かれた位置の経路で決める案を推す。
 
 ### 10.6 描画の宣言
@@ -634,6 +635,7 @@ node type ごとの描画を、定義済みの規約と実装に限る。node ty
   - 位置（layout が決める）
 - node type の実装は、pure function の measure と draw の二つである。
   - 入力は、芯（`text`・本文）、宣言した attribute、位置、共通の状態だけである。宣言外のデータ、他の node、DOM は渡さない。
+  - 共通の側が求め終えた値は、入力に入れてよい: 欄が指す node の名前、Σ 値（10.8）、今の時刻、下の node を並べる型の行（10.12）。draw は求め終わった値だけを受け取り、ほかの node を引かない（Claude の設計、2026-12-27）。
   - measure は DOM を測らず、draw より前に答える。
   - 【決定】（2026-12-19、akaghef）draw の出力は、描画に依らない描画命令（`PaintCommand` の列。node の矩形の座標系で書く）である。SVG 文字列や DOM を返さない。node type は node 1 個の処理だけを持ち、全体の配置は layout、合成と表示は WebGL が持つ（[Render_Pipeline.md](Render_Pipeline.md)）。
   - 【決定】node type の measure と draw は、拡張の名前から引く登録表に一行で登録する。viewer に node type ごとの分岐を足さない。登録を外した node type はプレーンとして描かれ、値は残る。
@@ -741,6 +743,19 @@ agent（AI agent と human）1 人を、円い肖像と名前で描く node。OR
   - 正常系: 欄の各値で、上の印がその通りに描かれる。`m3e:spawned` の edge を足すと、両端の輪の色が変わる。
   - 境界系: 欄が一つも無い agent-icon は、今の描画と同じになる。`contextRemaining` が 0 と 100 で円弧の長さが 0 と 270° になる。
   - 失敗系: 範囲外の値（`contextRemaining` が 101、未知の `state`）は検査で拒否し、描画は値が無いときと同じになる。
+
+### 10.12 `m3e:nodeType:taskList`【実装済み】（Claude の設計、2026-12-27）
+
+自分の下にある Task（10.5）を、一つの順に並べて描く node。方向は [Decision_Pool 2026-12-27-008](../06_Operations/Decision_Pool.md#2026-12-27-008)、仕様は [Task_Node.md](./Task_Node.md) 3・4 節。
+
+| 欄 | 型 | 内容 |
+|---|---|---|
+| `order` | enum: `due`・`priority`。required、default `due` | 並べる順。期限の早い順か、重要度の高い順 |
+
+- どの Task が並ぶかは保存しない。範囲は Σ 値の `descendants`（9.1）と同じで、描くたびに求める。
+- 行は、登録の `rows`（pure function）が Task を選んで並べ、共通の側が行ごとの値（題、欄、名前、Σ 値）にして draw に渡す。
+- 描画の宣言は `order` を読む。大きさは行の数と文字から決まる（`size: "attribute"`）。
+- 一つの node は、`m3e:nodeType:task` か `m3e:nodeType:taskList` のどちらかを持つ。
 
 ## 11. 保存しないもの
 
