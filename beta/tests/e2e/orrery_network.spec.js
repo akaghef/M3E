@@ -1,5 +1,6 @@
 // Synthetic transport on the isolated e2e server; no ordinary workspace or port 4173.
 const { test, expect } = require('@playwright/test');
+const { openInspector } = require('../helpers/viewer_test_utils');
 const { networkNodes, canvasText, clickNode, nodeBox, nodeWorld, graphLinkCount, clickLink, nodeText, read } = require('../paint_scene');
 
 async function runtimeCards(page) {
@@ -36,7 +37,7 @@ async function isolatedMap(page, request) {
   return id;
 }
 
-async function setup(page, request) {
+async function setup(page, request, { inspector = false } = {}) {
   const id = await isolatedMap(page, request);
   await page.goto(`/viewer.html?localMapId=${id}&network=1`);
   await expect.poll(async () => {
@@ -45,6 +46,8 @@ async function setup(page, request) {
   }).toBe(2);
   await page.locator('#orrery-network-panel summary').click();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  // Some tests aim their clicks at the layout fitted beside the open Inspector.
+  if (inspector) await openInspector(page);
   await page.getByRole('button', { name: 'Fit map + NETWORK', exact: true }).click();
   return { id, before: await (await request.get(`/api/maps/${id}`)).json() };
 }
@@ -52,7 +55,7 @@ async function setup(page, request) {
 test('NETWORK shares the Viewer canvas, protects authoring, updates evidence, and rolls back', async ({ page, request }, info) => {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  const { id, before } = await setup(page, request);
+  const { id, before } = await setup(page, request, { inspector: true });
   const cardCount = async () => {
     const cards = await runtimeCards(page);
     return cards ? cards.length : await page.locator('#canvas [data-orrery-node-id]').count();
@@ -279,6 +282,7 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   const target = triangle.nodes.find(n => n.id === message.targetNodeId);
   expect(message.labelY + 5).toBeLessThan(target.y);
   await clickNode(page, multicast.actors[0].id);
+  await openInspector(page);
   await expect(page.locator('.wb-right-panel')).toContainText('Test Alpha');
   await page.locator('.wb-board-title').click();
   await page.getByRole('button', { name: 'マップに戻る' }).click();

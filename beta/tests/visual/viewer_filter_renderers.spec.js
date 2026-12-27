@@ -91,7 +91,8 @@ for(const surface of ['tree','timeline','logic-chart','system','scatter','lane']
 for(const renderer of ['svg','webgl'])test(`Tree ${renderer}: exact opacity sets, selection, counts, text/arrow paint and reset`,async({page})=>{
  const {read}=await open(page,fixture);const saved=await read();
  if(renderer==='webgl'){await page.goto(page.url().replace('renderer=svg','renderer=webgl'));await expect(page.locator('#board')).toHaveAttribute('data-ready','true');await activeWebGL(page);}
- await openInspector(page);await settled(page);
+ // Open the Inspector and fit again: the checks below sample the layout fitted beside it.
+ await openInspector(page);await page.locator('#board').focus();await page.keyboard.press('Alt+KeyV');await page.waitForTimeout(400);await settled(page);
  await expect(page.locator('#board')).not.toHaveAttribute('data-render-pending','true');
  const initial=await geometry(page),revision=await page.locator('#board').getAttribute('data-render-revision');
  const clip=renderer==='webgl'?await region(page,'low'):null;

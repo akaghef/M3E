@@ -42,6 +42,7 @@ for (const renderer of ['svg', 'webgl']) {
     await expect(page.locator('#board')).toHaveAttribute('data-render-revision', revision);
     await page.reload();
     await expect(page.locator('#board')).toHaveAttribute('data-ready', 'true');
+    await openInspector(page);
     await expect(panel).toBeVisible();
     await expect.poll(async () => Number(await count('render').textContent())).toBeGreaterThan(0);
     await page.screenshot({ path: test.info().outputPath(`inspector-${renderer}.png`) });

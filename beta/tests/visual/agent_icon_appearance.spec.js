@@ -115,8 +115,9 @@ test("Tree details suppress raw identifiers from text and fields", async ({ page
   await expect.poll(async () => (await paint(page)).rings).toEqual(["#ff9d2e", "#3fd6a0", "#9d7bff"]);
   await page.locator("#board").focus();
   await page.keyboard.press("Meta+0");
-  await clickNode(page, "A");
+  // Open it before the click: the tooltip follows the pointer on the node.
   await openInspector(page);
+  await clickNode(page, "A");
   for (const card of [page.getByRole("tooltip"), page.locator(".wb-selected-card")]) {
     await expect(card).toContainText("承認待ち");
     await expect(card).not.toContainText(/acct_|4388d692|bj5nil788|scope:|lane-/);
