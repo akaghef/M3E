@@ -1,5 +1,6 @@
+import { AGENT_ICON_COLORS } from "../shared/design_tokens";
 import { AGENT_ICON_REF } from "../shared/record_model/agent_icon";
-import { activityMarks, agentAppearance, contextColor, lineageColors, stateLabels, warningColor } from "./agent_appearance";
+import { activityMarks, agentAppearance, lineageColors, stateLabels } from "./agent_appearance";
 import type { DirectNode, DirectSceneRequest } from "./direct_types";
 
 export interface NodeDetails {
@@ -17,7 +18,7 @@ const legend = {
     { color: lineageColors.both, label: "親と子" },
   ],
   activities: Object.values(activityMarks),
-  contextColor, warningColor,
+  contextColor: AGENT_ICON_COLORS.context, warningColor: AGENT_ICON_COLORS.contextLow,
 };
 
 function details(node: DirectNode, values: ReturnType<typeof agentAppearance>): NodeDetails {

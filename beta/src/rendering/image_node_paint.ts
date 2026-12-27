@@ -3,7 +3,7 @@ import { IMAGE_EXTENSION, IMAGE_EXTENSION_DEF, imageFrame, readImage, type Image
 import type { PaintBounds, PaintCommand } from "./webgl_scene_tiles";
 import { boxCommand, confidenceCommand, scatterDisc, statusCommands } from "./builtin_node_draw";
 import {
-  circlePath, DEFAULT_THEME, fontCss, imageCommand, labelWidth, paintStyle, pathCommand, placeCommands, roundRectPath, textCommand, wrapText,
+  circlePath, fontCss, imageCommand, labelWidth, PAPER_THEME, paintStyle, pathCommand, placeCommands, roundRectPath, textCommand, wrapText,
 } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput } from "./node_draw_registry";
 
@@ -22,7 +22,6 @@ const NAME_SIZE = 26;
 const NAME_LINES = 4;
 /** The name of a narrow picture still gets this many characters in a line. */
 const NAME_CHARS = 9;
-const EMPTY = "#eef1f5";
 /** The words that stand where a picture is missing. */
 const WORD_SIZE = 20;
 
@@ -75,7 +74,7 @@ function pictureKey(image: ImageMeta): string {
 function drawDisc(input: NodePaintInput): PaintCommand[] {
   return scatterDisc(input, (box) => {
     const r = box.width / 2;
-    const empty = pathCommand(circlePath(box.x + r, box.y + r, r), paintStyle({ fill: EMPTY }), box);
+    const empty = pathCommand(circlePath(box.x + r, box.y + r, r), paintStyle({ fill: input.theme.tint }), box);
     return pictureCommands(input, readImage(input), box, empty, ["画像", "なし"], WORD_SIZE, (image) => ({
       ...imageCommand(pictureKey(image), box.x, box.y, box.width, box.height, "circle"), fit: "cover",
     }));
@@ -86,20 +85,19 @@ function drawCard(node: NodePaintInput): PaintCommand[] {
   const { image, frame, size, ratio, pad, margin, lineHeight, lines, nameTop, w: width, h: height } = cardOf(node);
   const input: NodePaintInput = {
     ...node, width, height, attributes: { ...node.attributes, "m3e:shape": undefined },
-    // The card is light in every colour theme, so the name on it is dark in every one.
-    theme: { ...node.theme, label: DEFAULT_THEME.label, accentSoft: DEFAULT_THEME.accentSoft },
+    theme: PAPER_THEME,
   };
   const box = { x: (width - frame.w) / 2, y: pad, width: frame.w, height: frame.h };
-  const empty = pathCommand(roundRectPath(box.x, box.y, frame.w, frame.h, 4), paintStyle({ fill: EMPTY }), box);
+  const empty = pathCommand(roundRectPath(box.x, box.y, frame.w, frame.h, 4), paintStyle({ fill: input.theme.tint }), box);
   const picture = pictureCommands(input, image, box, empty, ["画像なし"], WORD_SIZE * ratio, (meta) => {
     // A picture smaller than the smallest frame keeps its size.
     const w = Math.min(frame.w, meta.width * ratio), h = Math.min(frame.h, meta.height * ratio);
     return { ...imageCommand(pictureKey(meta), box.x + (frame.w - w) / 2, box.y + (frame.h - h) / 2, w, h, "rect"), fit: "contain" };
   });
-  const fill = input.attributes["m3e:color"] || (input.selected ? "#6f39ff" : input.theme.label);
+  const fill = input.attributes["m3e:color"] || (input.selected ? input.theme.accent : input.theme.ink);
   return placeCommands([
     // These two stay while the name is being edited.
-    ...[boxCommand(input, "#ffffff", "#cfd8e3", 1, 8), ...picture].map((command) => ({ ...command, editorBody: false })),
+    ...[boxCommand(input, input.theme.surface, input.theme.rule, 1, 8), ...picture].map((command) => ({ ...command, editorBody: false })),
     ...lines.map((line, index) => textCommand(
       line, (width - labelWidth(line, size)) / 2, nameTop + index * lineHeight + size * 0.95, size, paintStyle({ fill }), {
         font: fontCss(size, 450, false, input.theme.fontFamily),

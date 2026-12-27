@@ -1,5 +1,6 @@
 import { AGENT_ICON_AVATAR_KEY, AGENT_ICON_EXTENSION_NAME, agentIconAttributes } from "../shared/record_model/agent_icon";
-import { activityMarks, agentAppearance, contextColor, lineageColors, warningColor } from "./agent_appearance";
+import { AGENT_ICON_COLORS } from "../shared/design_tokens";
+import { activityMarks, agentAppearance, lineageColors } from "./agent_appearance";
 import type { PaintCommand } from "./webgl_scene_tiles";
 import { circlePath, fontCss, imageCommand, labelWidth, paintStyle, pathCommand, textCommand } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
@@ -7,18 +8,15 @@ import { registerNodePainter, type NodePaintInput, type NodePainter } from "./no
 export { AGENT_ICON_AVATAR_KEY, AGENT_ICON_EXTENSION_DEF, AGENT_ICON_EXTENSION_NAME } from "../shared/record_model/agent_icon";
 export const AVATAR_URL_MAX_LENGTH = 256 * 1024;
 const CIRCLE = 48;
-const providerColors = new Map([
-  ["anthropic", "#ac482b"], ["openai", "#087363"], ["google", "#225cca"], ["local", "#56576b"],
-]);
 
 // Both corner badges stay inside the fixed 48 px square.
 function badge(cy: number, glyph: string, color: string, size: number, family: string): PaintCommand[] {
   const cx = 40, r = 7;
   return [
-    pathCommand(circlePath(cx, cy, r), paintStyle({ fill: color, stroke: "#fff", width: 1.5 }),
+    pathCommand(circlePath(cx, cy, r), paintStyle({ fill: color, stroke: AGENT_ICON_COLORS.mark, width: 1.5 }),
       { x: cx - 8, y: cy - 8, width: 16, height: 16 }),
     textCommand(glyph, cx - labelWidth(glyph, size, 700) / 2, cy + size * 0.35, size,
-      paintStyle({ fill: "#fff" }), { font: fontCss(size, 700, false, family) }),
+      paintStyle({ fill: AGENT_ICON_COLORS.mark }), { font: fontCss(size, 700, false, family) }),
   ];
 }
 
@@ -28,7 +26,7 @@ function contextArc(remaining: number): PaintCommand {
   const point = (angle: number) => `${24 + 22.5 * Math.cos(angle)} ${24 + 22.5 * Math.sin(angle)}`;
   const start = Math.PI / 4;
   const path = `M ${point(start)} A 22.5 22.5 0 ${sweep > Math.PI ? 1 : 0} 1 ${point(start + sweep)}`;
-  return pathCommand(path, paintStyle({ stroke: remaining < 20 ? warningColor : contextColor, width: 3, cap: "butt" }),
+  return pathCommand(path, paintStyle({ stroke: remaining < 20 ? AGENT_ICON_COLORS.contextLow : AGENT_ICON_COLORS.context, width: 3, cap: "butt" }),
     { x: 0, y: 0, width: CIRCLE, height: CIRCLE });
 }
 
@@ -93,11 +91,11 @@ const painter: NodePainter = {
     }
     if (provider) {
       const initial = Array.from(provider.toUpperCase())[0]!;
-      commands.push(...badge(40, initial, providerColors.get(provider.toLowerCase()) ?? "#6947aa", 9, input.theme.fontFamily));
+      commands.push(...badge(40, initial, AGENT_ICON_COLORS.providers[provider.toLowerCase()] ?? AGENT_ICON_COLORS.otherProvider, 9, input.theme.fontFamily));
     }
     if (input.text) {
       const fontSize = input.fontSize || 16;
-      const fill = input.selected ? "#6f39ff" : (input.attributes["m3e:color"] || input.theme.label);
+      const fill = input.selected ? input.theme.accent : (input.attributes["m3e:color"] || input.theme.ink);
       commands.push(textCommand(input.text, CIRCLE + 10, CIRCLE / 2 + fontSize * 0.35 + (input.derived?.labelOffsetY ?? 0), fontSize, paintStyle({ fill }), {
         font: fontCss(fontSize, input.selected ? 600 : 450, false, input.theme.fontFamily),
         decoration: input.primary && !input.isRoot ? "underline" : "none",

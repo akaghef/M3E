@@ -1,3 +1,4 @@
+import { THEMES } from "../../src/shared/design_tokens";
 import { describe, expect, it } from "vitest";
 import "../../src/rendering/direct_scene";
 import { emptyPaintInput, ownNodeMeasure, painterFor, resolvePainter } from "../../src/rendering/node_draw_registry";
@@ -67,7 +68,7 @@ describe("direct kind painters", () => {
     expect(ownNodeMeasure(input)).toEqual(MEETING_CARD_SIZE);
     const commands = resolvePainter(input).draw({ ...input, width: 356, height: 200 });
     expect(commands.some((command) => command.text === "Standup")).toBe(true);
-    expect(commands.some((command) => command.style.fill === "#edf0ff")).toBe(true);
+    expect(commands.some((command) => command.style.fill === THEMES.light.states.normal.soft)).toBe(true);
     expect(commands.some((command) => command.text === "Ship the paint path")).toBe(true);
   });
 
@@ -91,7 +92,7 @@ describe("direct kind painters", () => {
     const hits = table?.hits?.(input) || [];
     const drawn = table?.draw(input) || [];
     expect(hits).toEqual([{ nodeId: "child-1", x: -20, y: 58 + 24, w: 600, h: 25 }]);
-    expect(drawn.some((command) => command.style.stroke === "#dddddd" && command.style.width === 2)).toBe(true);
+    expect(drawn.some((command) => command.style.stroke === THEMES.light.rule && command.style.width === 2)).toBe(true);
     expect(drawn.some((command) => String(command.style.fill).includes("106,53,255"))).toBe(false);
     expect(drawn.some((command) => command.text === "Alpha")).toBe(true);
     expect(drawn.some((command) => command.text === "OWNER")).toBe(true);
@@ -112,7 +113,7 @@ describe("direct kind painters", () => {
     const commands = resolvePainter(input).draw(input);
     const title = commands.find((command) => command.text === "Review the map");
     expect(title?.fontSize).toBe(17);
-    expect(commands.some((command) => command.style.stroke === "#3978d4" && command.style.strokeOpacity === 0.38)).toBe(true);
+    expect(commands.some((command) => command.style.stroke === THEMES.light.states.normal.line && command.style.strokeOpacity === 0.38)).toBe(true);
     const image = commands.find((command) => command.kind === "image");
     expect(image?.imageKey).toBe("/pets/cat.webp");
     expect(image?.sourceX).toBe(0);
@@ -159,7 +160,7 @@ describe("direct kind painters", () => {
     });
     const drawn = resolvePainter(input).draw(input);
     expect(drawn.some((command) => command.text === "SCOPE" && command.letterSpacing === "0.04em")).toBe(true);
-    const box = drawn.find((command) => command.kind === "path" && command.style.stroke === "#9a6b1f");
+    const box = drawn.find((command) => command.kind === "path" && command.style.stroke === THEMES.light.scopeLine);
     expect(box?.bounds.width).toBe(108);
     expect(box?.bounds.x).toBe(-14);
   });

@@ -1,3 +1,4 @@
+import type { Theme } from "../shared/design_tokens";
 import { PaintSlots } from "./paint_slots";
 import {
   GUTTER, PaintIndex, TILE_PIXELS, cameraBounds, paintCommand, tileCoordinates, tileScaleFor,
@@ -207,7 +208,7 @@ export class CanvasSceneTiles {
       const x = Math.min(line.x1, line.x2);
       const width = Math.abs(line.x2 - line.x1);
       context.save();
-      context.fillStyle = "#1b9c64";
+      context.fillStyle = chrome.theme.target;
       context.fillRect(x * zoom + this.camera.x, (line.y - 2) * zoom + this.camera.y, width * zoom, 4 * zoom);
       context.restore();
     }
@@ -215,9 +216,9 @@ export class CanvasSceneTiles {
     const selected = new Set(chrome.selectedIds);
     const dragged = new Set(chrome.draggedIds);
     for (const node of chrome.nodes) {
-      if (selected.has(node.id)) this.fillFrame(context, node, "#6f39ff", node.id === chrome.primaryId ? 4 : 2, node.opacity ?? 1);
-      if (dragged.has(node.id)) this.fillFrame(context, node, "#d99a16", 3, node.opacity ?? 1);
-      if (node.id === chrome.dropTargetId) this.fillFrame(context, node, "#1b9c64", 4, node.opacity ?? 1);
+      if (selected.has(node.id)) this.fillFrame(context, node, chrome.theme.accent, node.id === chrome.primaryId ? 4 : 2, node.opacity ?? 1);
+      if (dragged.has(node.id)) this.fillFrame(context, node, chrome.theme.muted, 3, node.opacity ?? 1);
+      if (node.id === chrome.dropTargetId) this.fillFrame(context, node, chrome.theme.target, 4, node.opacity ?? 1);
     }
   }
 
@@ -256,4 +257,5 @@ export interface CanvasChrome {
   dropTargetId: string;
   selectionInPaint: boolean;
   reorderLine?: { x1: number; x2: number; y: number } | null;
+  theme: Pick<Theme, "accent" | "muted" | "target">;
 }

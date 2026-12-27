@@ -8,7 +8,7 @@ import {
   AGENT_ICON_AVATAR_KEY, AGENT_ICON_EXTENSION_DEF, AGENT_ICON_EXTENSION_NAME, sanitizeAgentIconAvatar,
 } from "../../src/rendering/agent_icon";
 import type { DirectNode, DirectSceneRequest } from "../../src/rendering/direct_types";
-import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
+import { DEFAULT_THEME, DIRECT_THEMES, LABEL_HALO_WIDTH } from "../../src/rendering/paint_factory";
 
 setLabelMeasurer((text, fontSize) => text.length * fontSize * 0.5);
 
@@ -100,7 +100,7 @@ describe("node draw registry", () => {
     const alias = resolvePainter({ nodeType: "alias", isRoot: false, surface: "tree" }).draw(emptyPaintInput({
       nodeType: "alias", attributes: { "m3e:alias-state": "read" }, text: "See notes", width: 120, height: 38,
     }));
-    expect(alias.some((command) => command.style.stroke === "#3873ff" && command.style.dash?.[0] === 6)).toBe(true);
+    expect(alias.some((command) => command.style.stroke === DEFAULT_THEME.states.normal.line && command.style.dash?.[0] === 6)).toBe(true);
   });
 });
 
@@ -123,23 +123,21 @@ describe("direct scene builder", () => {
     expect(edgeLabel?.font).toContain("600");
     expect(edgeLabel?.font).toContain("11px");
     expect(edgeLabel?.x).toBeLessThan(40);
-    expect(commands.some((command) => command.style.stroke === "#7a35ff" && command.style.fill === "#efe7ff")).toBe(true);
+    expect(commands.some((command) => command.style.stroke === DEFAULT_THEME.accent && command.style.fill === DEFAULT_THEME.accentSoft)).toBe(true);
     expect(commands.some((command) => command.text === "3")).toBe(true);
     expect(commands.some((command) => command.text === "read")).toBe(true);
     expect(commands.some((command) => command.text === "lock")).toBe(true);
-    expect(commands.some((command) => command.style.stroke === "#1b9c64")).toBe(true);
+    expect(commands.some((command) => command.style.stroke === DEFAULT_THEME.target)).toBe(true);
     expect(built.snapshot.edges[0]?.points.length).toBeGreaterThanOrEqual(2);
     expect(built.collapseHits[0]?.nodeId).toBe("n");
     expect(typeof document === "undefined" || true).toBe(true);
   });
 
   test("a disperse collapsed group keeps the count in the label and dashes the disc", () => {
-    const theme = { ...DEFAULT_THEME, scatterFill: "#60a5fa", scatterStroke: "#0a0a12" };
     const built = buildDirectScene(request({
       surface: "scatter",
-      theme,
       nodes: [node({
-        surface: "scatter", text: "Packed ×1", collapsedCount: 1, theme,
+        surface: "scatter", text: "Packed ×1", collapsedCount: 1,
         visual: { x: 10, y: 10, w: 48, h: 48 },
         hit: { shape: "circle", x: 10, y: 10, w: 48, h: 48 },
       })],
@@ -147,7 +145,7 @@ describe("direct scene builder", () => {
     const commands = built.snapshot.paintScene?.commands || [];
     expect(commands.some((command) => command.text === "1")).toBe(false);
     expect(commands.some((command) => command.text === "Packed ×1")).toBe(true);
-    expect(commands.some((command) => command.style.fill === "#818cf8" && command.style.dash?.[0] === 5)).toBe(true);
+    expect(commands.some((command) => command.style.fill === DEFAULT_THEME.nodeLine && command.style.dash?.[0] === 5)).toBe(true);
     expect(built.collapseHits).toHaveLength(0);
   });
 
@@ -172,7 +170,7 @@ describe("direct scene builder", () => {
     scene.nodes[0]!.selected = true;
     const paint = nodePaintCommands(scene.nodes[0]!);
     expect(paint.every((command) => command.nodeId === "a")).toBe(true);
-    expect(paint.some((command) => command.style.stroke === "#7a35ff" && command.style.fill === "#efe7ff")).toBe(true);
+    expect(paint.some((command) => command.style.stroke === DEFAULT_THEME.accent && command.style.fill === DEFAULT_THEME.accentSoft)).toBe(true);
     expect(labelWidth("ab", 10)).toBe(10);
     const sample = textCommand("ab", 3, 4, 10, paintStyle({ fill: "#000" }));
     expect(placeCommands([sample], 5, 6)[0]?.x).toBe(3);
@@ -246,36 +244,33 @@ describe("edge hit test", () => {
 });
 
 describe("dark theme", () => {
-  test("root, folder, styled and alias boxes and the Disperse label halo take the theme's colours", async () => {
-    const { DEFAULT_THEME } = await import("../../src/rendering/paint_factory");
-    const theme = { ...DEFAULT_THEME, label: "#f8fafc", nodeFill: "rgba(15,23,42,0.96)", nodeStroke: "rgba(167,139,250,0.86)",
-      folderStroke: "rgba(167,139,250,0.86)", labelHalo: "rgba(15,23,42,0.72)", labelHaloWidth: 3 };
+  test("root, folder, styled and alias boxes and the Disperse label halo take the theme's colours", () => {
+    const theme = DIRECT_THEMES.dark;
     const draw = (partial: Parameters<typeof emptyPaintInput>[0]) => {
       const input = emptyPaintInput({ ...partial, theme });
       return resolvePainter(input).draw(input);
     };
     const fills = (commands: ReturnType<typeof draw>) => commands.filter((command) => command.kind === "path").map((command) => command.style.fill);
-    expect(fills(draw({ isRoot: true, text: "Root", width: 200, height: 80 }))).toContain(theme.nodeFill);
-    expect(fills(draw({ nodeType: "folder", text: "Folder", width: 140, height: 40 }))).toContain(theme.nodeFill);
-    expect(fills(draw({ text: "Styled", attributes: { "m3e:border": "#123456" }, width: 140, height: 40 }))).toContain(theme.nodeFill);
+    expect(fills(draw({ isRoot: true, text: "Root", width: 200, height: 80 }))).toContain(theme.node);
+    expect(fills(draw({ nodeType: "folder", text: "Folder", width: 140, height: 40 }))).toContain(theme.scope);
+    expect(fills(draw({ text: "Styled", attributes: { "m3e:border": "#123456" }, width: 140, height: 40 }))).toContain(theme.node);
     const label = draw({ text: "Disc", surface: "scatter", width: 40, height: 40 }).find((command) => command.kind === "text")!;
-    expect(label.style.fill).toBe("#f8fafc");
-    expect([label.style.stroke, label.style.width]).toEqual([theme.labelHalo, 3]);
+    expect(label.style.fill).toBe(theme.ink);
+    expect([label.style.stroke, label.style.width]).toEqual([theme.halo, LABEL_HALO_WIDTH]);
     for (const commands of [draw({ isRoot: true, text: "Root", width: 200, height: 80 }), draw({ nodeType: "folder", text: "F", width: 140, height: 40 })]) {
-      expect(fills(commands)).not.toContain("#ffffff");
+      expect(fills(commands)).not.toContain(DEFAULT_THEME.node);
     }
   });
 });
 
 describe("dark theme cards and tables", () => {
   test("a table takes the dark table colours", async () => {
-    const { DEFAULT_THEME } = await import("../../src/rendering/paint_factory");
     const { drawTable, tableModelFromChildren } = await import("../../src/rendering/tabular_paint");
     const table = tableModelFromChildren([{ id: "r", text: "Row", details: "", attributes: { owner: "Ada" } } as never], "regular", "medium", 0, 0);
-    const commands = drawTable(emptyPaintInput({ text: "T", theme: { ...DEFAULT_THEME, dark: true }, table, width: 120, height: 38 }));
-    expect(commands.find((command) => command.text === "Row")?.style.fill).toBe("#f8fafc");
-    expect(commands.some((command) => command.style.fill === "#ffffff")).toBe(false);
+    const commands = drawTable(emptyPaintInput({ text: "T", theme: DIRECT_THEMES.dark, table, width: 120, height: 38 }));
+    expect(commands.find((command) => command.text === "Row")?.style.fill).toBe(DIRECT_THEMES.dark.ink);
+    expect(commands.some((command) => command.style.fill === DEFAULT_THEME.surface)).toBe(false);
     const light = drawTable(emptyPaintInput({ text: "T", table, width: 120, height: 38 }));
-    expect(light.find((command) => command.text === "Row")?.style.fill).toBe("#232323");
+    expect(light.find((command) => command.text === "Row")?.style.fill).toBe(DEFAULT_THEME.ink);
   });
 });

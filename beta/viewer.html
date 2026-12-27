@@ -7,15 +7,12 @@
     <title>M3E</title>
         <script>
           (() => {
+            let theme = "light";
             try {
-              const storedTheme = localStorage.getItem("m3e:viewer-theme");
-              const theme = storedTheme === "light" || storedTheme === "dark" || storedTheme === "neon" ? storedTheme : "neon";
-              document.documentElement.dataset.theme = theme;
-              document.documentElement.style.colorScheme = theme;
-            } catch {
-              document.documentElement.dataset.theme = "neon";
-              document.documentElement.style.colorScheme = "dark";
-            }
+              if (localStorage.getItem("m3e:viewer-theme") === "dark") theme = "dark";
+            } catch { /* Storage may be unavailable. The light theme stands. */ }
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
           })();
         </script>
         <link rel="stylesheet" href="./viewer.css" />

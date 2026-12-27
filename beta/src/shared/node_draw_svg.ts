@@ -1,6 +1,6 @@
+import { certaintyColor, NODE_STATUS_STATE } from "./design_tokens";
 import { renderAgentCard } from "./agent_node";
 import {
-  nodeDrawConfidenceColor,
   type NodeDrawInput,
   type NodeDrawOutput,
   type NodeDrawStatus,
@@ -13,14 +13,19 @@ const NODE_INDICATOR_PAD = 18;
 const NODE_RIGHT_PAD = 180;
 const NODE_BOTTOM_PAD = 96;
 
-const STATUS_COLORS: Record<NodeDrawStatus, string> = {
-  placeholder: "#999",
-  confirmed: "#2d8c4e",
-  contested: "#d94040",
-  frozen: "#4a7fb5",
-  active: "#e89b1a",
-  review: "#9b59b6",
+/** Weight and dash of a status outline. Its colour is the state the status stands for. */
+const STATUS_OUTLINE: Record<NodeDrawStatus, string> = {
+  placeholder: "stroke-dasharray:4 4;stroke-width:3px",
+  confirmed: "stroke-width:6px",
+  contested: "stroke-width:6px",
+  frozen: "stroke-width:4.5px;stroke-dasharray:2 3",
+  active: "stroke-width:7.5px",
+  review: "stroke-width:6px;stroke-dasharray:6 3",
 };
+
+export function nodeStatusOutline(status: NodeDrawStatus): string {
+  return `stroke:var(--state-${NODE_STATUS_STATE[status]});${STATUS_OUTLINE[status]}`;
+}
 
 export function renderNode(input: NodeDrawInput): NodeDrawOutput {
   if (input.content.kind === "agent") return renderAgentNode(input, input.content.agent);
@@ -47,7 +52,7 @@ function renderMeetingCard(input: NodeDrawInput, card: Extract<NodeDrawInput["co
   const badge = (value: string) => value ? `<span class="meeting-pill" data-value="${escapeAttr(value)}">${escapeXml(value)}</span>` : "";
   const frame = `x="${fmt(x)}" y="${fmt(y - h / 2)}" width="${fmt(w)}" height="${fmt(h)}"`;
   const classes = nodeStateClasses(input, ["node-hit", "meeting-card-hit"]);
-  return `<foreignObject data-component-kind="meeting-card" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="meeting-card"><header>${badge(card.category)}${badge(card.status)}<small>${escapeXml(card.area)}</small><small>${escapeXml(card.priority)}</small></header><strong data-field="title">${escapeXml(input.node.label)}</strong><p>${escapeXml(card.summary)}</p><footer>${escapeXml(card.footer)}</footer></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="12" />`
+  return `<foreignObject data-component-kind="meeting-card" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="meeting-card paper"><header>${badge(card.category)}${badge(card.status)}<small>${escapeXml(card.area)}</small><small>${escapeXml(card.priority)}</small></header><strong data-field="title">${escapeXml(input.node.label)}</strong><p>${escapeXml(card.summary)}</p><footer>${escapeXml(card.footer)}</footer></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="12" />`
     + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
 }
 
@@ -61,7 +66,7 @@ function renderMoneyCard(input: NodeDrawInput, card: Extract<NodeDrawInput["cont
   const value = card.moneyKind === "明細" ? card.amount : card.totals.join("｜");
   const stated = card.stated ? `<span class="money-stated" data-gap="${card.gap}">${escapeXml(card.stated)}</span>` : "";
   const footer = card.footer ? `<small class="money-footer">${escapeXml(card.footer)}</small>` : "";
-  return `<foreignObject data-component-kind="money" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="money-card" data-money-kind="${escapeAttr(card.moneyKind)}" data-flow="${escapeAttr(card.flow)}"><div class="money-row">${pill(card.moneyKind, "money-kind")}${pill(card.status, "money-status")}<strong data-field="title">${escapeXml(input.node.label)}</strong><small class="money-wallet">${escapeXml(card.wallet)}</small></div><div class="money-row"><span class="money-amount" data-field="amount">${escapeXml(value)}</span>${stated}${footer}</div></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="8" />`
+  return `<foreignObject data-component-kind="money" data-node-id="${id}" ${frame} pointer-events="none"><article xmlns="http://www.w3.org/1999/xhtml" class="money-card paper" data-money-kind="${escapeAttr(card.moneyKind)}" data-flow="${escapeAttr(card.flow)}"><div class="money-row">${pill(card.moneyKind, "money-kind")}${pill(card.status, "money-status")}<strong data-field="title">${escapeXml(input.node.label)}</strong><small class="money-wallet">${escapeXml(card.wallet)}</small></div><div class="money-row"><span class="money-amount" data-field="amount">${escapeXml(value)}</span>${stated}${footer}</div></article></foreignObject><rect class="${classes.join(" ")}" data-node-id="${id}" ${frame} rx="8" />`
     + (input.view.collapsedCount ? renderCollapsedBadge(input, false) : "");
 }
 
@@ -231,17 +236,18 @@ function renderBadges(input: NodeDrawInput): string {
     parts.push(`<text class="alias-badge alias-badge-${escapeAttr(badge)}" x="${fmt(p.x + p.w + 18)}" y="${fmt(p.y)}" dominant-baseline="middle">${escapeXml(badge)}</text>`);
   }
   if (input.style.confidence !== undefined) {
-    const cColor = nodeDrawConfidenceColor(input.style.confidence);
+    const cColor = certaintyColor(input.style.confidence);
     const cLabel = `${(input.style.confidence * 100).toFixed(0)}%`;
     const cX = p.x + p.w + (badge ? 60 : 18);
     parts.push(`<rect class="confidence-badge" x="${fmt(cX)}" y="${fmt(p.y - 12)}" width="42" height="22" rx="11" style="fill:${cColor}" />`);
     parts.push(`<text class="confidence-badge-text" x="${fmt(cX + 21)}" y="${fmt(p.y + 1)}" text-anchor="middle" dominant-baseline="middle">${escapeXml(cLabel)}</text>`);
   }
   if (input.style.status) {
+    const state = NODE_STATUS_STATE[input.style.status];
     const sX = p.x + p.w + (badge ? 60 : 18) + (input.style.confidence !== undefined ? 56 : 0);
     const width = input.style.status.length * 8 + 12;
-    parts.push(`<rect class="status-badge" x="${fmt(sX)}" y="${fmt(p.y - 12)}" width="${fmt(width)}" height="22" rx="11" style="fill:${STATUS_COLORS[input.style.status]}" />`);
-    parts.push(`<text class="status-badge-text" x="${fmt(sX + input.style.status.length * 4 + 6)}" y="${fmt(p.y + 1)}" text-anchor="middle" dominant-baseline="middle">${escapeXml(input.style.status)}</text>`);
+    parts.push(`<rect class="status-badge" x="${fmt(sX)}" y="${fmt(p.y - 12)}" width="${fmt(width)}" height="22" rx="11" style="fill:var(--state-${state}-soft);stroke:var(--state-${state})" />`);
+    parts.push(`<text class="status-badge-text" x="${fmt(sX + input.style.status.length * 4 + 6)}" y="${fmt(p.y + 1)}" text-anchor="middle" dominant-baseline="middle" style="fill:var(--state-${state}-ink)">${escapeXml(input.style.status)}</text>`);
   }
   return parts.join("");
 }
@@ -304,15 +310,10 @@ function visualStyle(style: NodeDrawStyle): string {
     if (!style.borderStyle) parts.push("stroke-dasharray:6 4");
   } else if (style.band === "deep") {
     if (style.borderWidth === undefined) parts.push("stroke-width:4px");
-    if (!style.border) parts.push("stroke:#333");
+    if (!style.border) parts.push("stroke:var(--ink)");
   }
   if (style.status && !style.fill && !style.border) {
-    if (style.status === "placeholder") parts.push("stroke:#999;stroke-dasharray:4 4;stroke-width:3px");
-    if (style.status === "confirmed") parts.push("stroke:#2d8c4e;stroke-width:6px");
-    if (style.status === "contested") parts.push("stroke:#d94040;stroke-width:6px");
-    if (style.status === "frozen") parts.push("stroke:#4a7fb5;stroke-width:4.5px;stroke-dasharray:2 3");
-    if (style.status === "active") parts.push("stroke:#e89b1a;stroke-width:7.5px");
-    if (style.status === "review") parts.push("stroke:#9b59b6;stroke-width:6px;stroke-dasharray:6 3");
+    parts.push(nodeStatusOutline(style.status));
   }
   return parts.length ? ` style="${parts.join(";")}"` : "";
 }

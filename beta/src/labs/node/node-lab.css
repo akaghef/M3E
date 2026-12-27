@@ -1,3 +1,5 @@
+/* This lab does not load viewer.css, which brings the theme to the other pages. */
+@import "../../../dist/browser/theme.css";
 @import "../../shared/agent_node.css";
 * { box-sizing: border-box; }
 body { margin: 0; background: #edf0f4; color: #202631; font-family: Inter, "Segoe UI", "Yu Gothic UI", sans-serif; }
@@ -17,7 +19,7 @@ button, select, input { font: inherit; }
 .refresh-button { width: 100%; border: 1px solid #aeb7c5; border-radius: 7px; padding: 8px; background: white; color: #2d3748; cursor: pointer; }
 .lab-status { display: grid; gap: 4px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #e1e5eb; font-size: 11px; color: #687181; }
 .lab-status-pass { color: #25784a; }
-.lab-warning { border-left: 3px solid var(--agent-stalled); margin: 10px 0 0; padding: 2px 0 2px 9px; color: #80501e; font-size: 10px; line-height: 1.5; }
+.lab-warning { border-left: 3px solid var(--state-stalled); margin: 10px 0 0; padding: 2px 0 2px 9px; color: #80501e; font-size: 10px; line-height: 1.5; }
 .mapping-list { display: grid; gap: 5px; }
 .mapping-list label { display: grid; grid-template-columns: 1fr 96px; align-items: center; gap: 8px; font-size: 10px; }
 .mapping-list select { min-height: 27px; font-size: 10px; }
@@ -64,7 +66,7 @@ button, select, input { font: inherit; }
 .card-cell:hover,.card-cell.selected{outline:none}
 .agent-card-surface{stroke:var(--agent-color);stroke-width:1}
 .card-cell:hover .agent-card-surface[data-actor-layer="1"],.card-cell.selected .agent-card-surface[data-actor-layer="1"]{stroke:var(--agent-color);stroke-opacity:.8;stroke-width:1.6}
-.agent-card-surface.agent-card-attention{stroke:var(--agent-awaiting);stroke-opacity:1;stroke-width:2.5}
+.agent-card-surface.agent-card-attention{stroke:var(--state-awaiting);stroke-opacity:1;stroke-width:2.5}
 .card-grid{gap:12px}
 
 .lab-back { display:block; margin-bottom:12px; color:#245ca8; font-size:13px; text-decoration:none; }

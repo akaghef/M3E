@@ -24,7 +24,7 @@ export function laneNodeInput(input: NodeDrawInput, lane: boolean): NodeDrawInpu
   if (!lane) return input;
   const active = input.view.selected || input.view.multiSelected || input.view.linkSource || input.view.dragSource || input.view.dropTarget || input.view.reparentSource;
   return { ...input,
-    style: { ...input.style, fill: input.style.fill ?? (active ? undefined : "#ffffff"), shape: input.style.shape ?? "rounded" },
+    style: { ...input.style, fill: input.style.fill ?? (active ? undefined : "var(--node)"), shape: input.style.shape ?? "rounded" },
     surface: { ...input.surface, structuredMode: "Lane" },
     content: input.content.kind === "plainLabel" ? { ...input.content, textAnchor: "middle" } : input.content,
   };

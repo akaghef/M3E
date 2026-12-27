@@ -1,3 +1,4 @@
+import { nodeStatusColor, type NodeStatus } from "../shared/design_tokens";
 import type { PaintCommand } from "./webgl_scene_tiles";
 import { fontCss, paintStyle, pathCommand, roundRectPath, textCommand } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
@@ -6,17 +7,6 @@ import type { TablePaintModel } from "./paint_payloads";
 import { buildTableViewModel, normalizeTableStatus, type TableViewChild } from "../shared/table_view_model";
 
 export type { TablePaintModel, TablePaintRow } from "./paint_payloads";
-
-const STATUS_EDGE: Record<string, string> = {
-  confirmed: "#2d8c4e",
-  contested: "#d94040",
-  active: "#e89b1a",
-  review: "#9b59b6",
-};
-
-/** `.m3e-component--tabular` and `.m3e-table-view` in viewer.css, and their `:root[data-theme="dark"]` rules. */
-const TABLE_LIGHT = { fill: "#ffffff", border: "#e0e0e0", headerFill: "#f5f5f7", headerRule: "#dddddd", header: "#555555", name: "#232323", cell: "#333333", rowRule: "#eeeeee", empty: "#777777" };
-const TABLE_DARK = { fill: "rgba(30,41,59,0.78)", border: "rgba(148,163,184,0.22)", headerFill: "rgba(15,23,42,0.72)", headerRule: "rgba(148,163,184,0.2)", header: "#e2e8f0", name: "#f8fafc", cell: "#cbd5e1", rowRule: "rgba(148,163,184,0.18)", empty: "#94a3b8" };
 
 /** CSS content box of `.m3e-table-view`. The foreignObject's extra 16px is not painted. */
 function rowBox(density: TablePaintModel["density"]): { header: number; body: number; padX: number; padY: number } {
@@ -85,29 +75,29 @@ export function drawTable(input: NodePaintInput): PaintCommand[] {
   const x = model.localX;
   const y = model.localY;
   const family = input.theme.fontFamily;
-  const ink = input.theme.dark ? TABLE_DARK : TABLE_LIGHT;
+  const { theme } = input;
   const commands: PaintCommand[] = [
     pathCommand(roundRectPath(x, y, width, height, 8), paintStyle({
-      fill: ink.fill, stroke: ink.border, width: 1,
+      fill: theme.surface, stroke: theme.rule, width: 1,
     }), { x, y, width, height }),
     pathCommand(headerBand(x, y, width, headerHeight, 8), paintStyle({
-      fill: ink.headerFill, stroke: "none",
+      fill: theme.tint, stroke: "none",
     }), { x, y, width, height: headerHeight }),
     pathCommand(`M ${x} ${y + headerHeight} H ${x + width}`, paintStyle({
-      fill: "none", stroke: ink.headerRule, width: 2,
+      fill: "none", stroke: theme.rule, width: 2,
     }), { x, y: y + headerHeight - 1, width, height: 2 }),
   ];
   const headers = ["Name", ...model.columns, ...(model.includeDetails ? ["Details"] : [])];
   let cursor = x + padX;
   headers.forEach((header, index) => {
-    commands.push(textCommand(header.toUpperCase(), cursor, y + headerHeight - 8, 11, paintStyle({ fill: ink.header }), {
+    commands.push(textCommand(header.toUpperCase(), cursor, y + headerHeight - 8, 11, paintStyle({ fill: theme.inkSoft }), {
       font: fontCss(11, 600, false, family),
       letterSpacing: "0.04em",
     }));
     cursor += widths[index] || 150;
   });
   if (model.rows.length === 0) {
-    commands.push(textCommand("No rows", x + width / 2 - 28, y + headerHeight + rowHeight * 0.68, 13, paintStyle({ fill: ink.empty }), {
+    commands.push(textCommand("No rows", x + width / 2 - 28, y + headerHeight + rowHeight * 0.68, 13, paintStyle({ fill: theme.muted }), {
       font: fontCss(13, 450, true, family),
     }));
     return commands;
@@ -117,7 +107,7 @@ export function drawTable(input: NodePaintInput): PaintCommand[] {
     const rowY = y + headerHeight + rowHeight * index;
     const status = normalizeTableStatus(row.attributes["m3e:status"]);
     const opacity = status === "placeholder" ? 0.5 : status === "frozen" ? 0.7 : 1;
-    const edge = status ? STATUS_EDGE[status] : undefined;
+    const edge = status && opacity === 1 ? nodeStatusColor(theme, status as NodeStatus).line : undefined;
     if (edge) {
       commands.push(pathCommand(`M ${x} ${rowY} H ${x + 3} V ${rowY + rowHeight} H ${x} Z`, paintStyle({
         fill: edge, stroke: "none",
@@ -131,14 +121,14 @@ export function drawTable(input: NodePaintInput): PaintCommand[] {
     let cellX = x + padX;
     values.forEach((value, cell) => {
       commands.push(textCommand(cellText(value, (widths[cell] || 150) - 16), cellX, rowY + rowHeight - 8, 13, paintStyle({
-        fill: cell === 0 ? ink.name : ink.cell, opacity,
+        fill: cell === 0 ? theme.ink : theme.inkSoft, opacity,
       }), {
         font: fontCss(13, cell === 0 ? 500 : 450, false, family),
       }));
       cellX += widths[cell] || 150;
     });
     commands.push(pathCommand(`M ${x} ${rowY + rowHeight} H ${x + width}`, paintStyle({
-      fill: "none", stroke: ink.rowRule, width: 1, opacity,
+      fill: "none", stroke: theme.rule, width: 1, opacity,
     }), { x, y: rowY + rowHeight - 1, width, height: 1 }));
   });
   return commands;

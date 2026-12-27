@@ -1,3 +1,4 @@
+import { AUTHORED_COLORS } from "../shared/design_tokens";
 import { prepareNodePresentation, type NodePresentation } from "./node_presentation";
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
@@ -78,7 +79,7 @@ export function edgePaintOwner(edge: DirectEdge): string {
 export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
   const points = samplePath(edge.d) || [];
   const width = edge.emphasized ? edge.width + 3 : edge.selected ? Math.max(edge.width, 4.5) : edge.width;
-  const color = edge.emphasized ? theme.accent : edge.selected ? "#6f39ff" : edge.color;
+  const color = edge.emphasized ? theme.accent : edge.selected ? theme.accent : edge.color;
   const pad = Math.max(3, width * 2);
   const bounds = points.length ? boundsOfPoints(points, pad) : { x: 0, y: 0, width: 1, height: 1 };
   const scatterLink = surface === "scatter" && edge.kind === "graph-link" ? edge.id : undefined;
@@ -99,14 +100,14 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
   if (edge.progress != null) {
     const at = pointOnPath(edge.d, edge.progress);
     if (at) commands.push(pathCommand(circlePath(at.x, at.y, 7),
-      paintStyle({ fill: theme.accent, stroke: theme.scatterFill, width: 2 }),
+      paintStyle({ fill: theme.accent, stroke: theme.node, width: 2 }),
       { x: at.x - 9, y: at.y - 9, width: 18, height: 18 }));
   }
   if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
     const graphLink = edge.kind === "graph-link";
     const fontSize = graphLink ? 12 : 11;
     const weight = graphLink ? 700 : 600;
-    const fill = graphLink ? theme.linkLabel : theme.edgeLabel;
+    const fill = graphLink ? theme.lineLabel : theme.lineLabel;
     const textWidth = labelWidth(edge.label, fontSize);
     const textX = edge.labelX - textWidth / 2;
     if (graphLink && (surface === "tree" || edge.labelBackground)) {
@@ -114,7 +115,7 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
       const pillX = edge.labelX - pillW / 2;
       const pillY = edge.labelY - 14;
       commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
-        fill: theme.linkPill, stroke: theme.linkPillStroke, width: 1.2,
+        fill: theme.panel, stroke: theme.rule, width: 1.2,
       }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
         sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
       }));
@@ -206,8 +207,8 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
   for (const group of request.groups) {
     const path = roundRectPath(group.x, group.y, group.w, group.h, 12);
     commands.push(pathCommand(path, paintStyle({
-      fill: request.theme.groupFill,
-      stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+      fill: request.theme.group,
+      stroke: group.selected ? request.theme.accent : request.theme.groupLine,
       width: group.selected ? 3 : 1.5,
       dash: [6, 4],
     }), { x: group.x, y: group.y, width: group.w, height: group.h }, { groupId: group.id, editorBody: false }));
@@ -218,7 +219,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;
     const points = samplePath(d) || [{ x: x1, y: y1 }, { x: x2, y: y2 }];
     commands.push(pathCommand(d, paintStyle({
-      fill: "none", stroke: request.guide.emphasized ? request.theme.accent : request.theme.guideStroke,
+      fill: "none", stroke: request.guide.emphasized ? request.theme.accent : request.theme.guide,
       width: request.guide.emphasized ? 6 : request.surface === "scatter" ? 3 : 1.4,
     }), boundsOfPoints(points, 4), { editorBody: false }));
   }
@@ -233,13 +234,13 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
       const points = samplePath(annotation.d) || [];
       commands.push(pathCommand(annotation.d, paintStyle({
         fill: "none",
-        stroke: annotation.stroke || "#111111",
+        stroke: annotation.stroke || AUTHORED_COLORS.pen,
         width: annotation.strokeWidth || 2,
         opacity: annotation.opacity ?? 1,
       }), points.length ? boundsOfPoints(points, 4) : { x: 0, y: 0, width: 1, height: 1 }, { editorBody: false }));
     } else if (annotation.kind === "text" && annotation.text) {
       commands.push(textCommand(annotation.text, annotation.x || 0, annotation.y || 0, annotation.fontSize || 16, paintStyle({
-        fill: request.theme.annotationText,
+        fill: request.theme.ink,
       }), { editorBody: false }));
     }
   }
@@ -260,9 +261,9 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     label: node.text,
     labelLines: node.labelLines,
     fontSize: node.fontSize,
-    textColor: node.attributes["m3e:color"] || node.theme.label,
+    textColor: node.attributes["m3e:color"] || node.theme.ink,
     shape: node.hit.shape,
-    fill: node.attributes["m3e:bg"] || "#ffffff",
+    fill: node.attributes["m3e:bg"] || node.theme.node,
     stroke: node.attributes["m3e:border"] || node.theme.accent,
   }));
   const toEdge = (edge: DirectEdge): RenderEdge => ({
@@ -284,8 +285,8 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     y: group.y,
     width: group.w,
     height: group.h,
-    fill: request.theme.groupFill,
-    stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+    fill: request.theme.group,
+    stroke: group.selected ? request.theme.accent : request.theme.groupLine,
     strokeWidth: group.selected ? 3 : 1.5,
     dash: [6, 4],
   }));
@@ -299,7 +300,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
         sourceNodeId: request.guide.parentNodeId || "",
         targetNodeId: request.guide.childNodeId || "",
         points: [{ x: request.guide.x1, y: request.guide.y1 }, { x: request.guide.x2, y: request.guide.y2 }],
-        color: request.theme.guideStroke,
+        color: request.theme.guide,
         width: request.surface === "scatter" ? 3 : 1.4,
         kind: "edge" as const,
         direction: "none" as const,
