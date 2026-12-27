@@ -589,6 +589,17 @@
 - Open: 自動で取得して置く形が GPLv3 の「配布」に当たるかは、最初の客先案件の前に弁護士に確かめる。
 - Source: akaghef の 2026-11-28 の決定（「同梱せず、間接導入で確定」）。
 
+## 2026-11-27-002
+
+- Date: 2026-11-27（本流への記録は 2026-12-27）
+- Topic: HTML を載せる node の種別と、射影の役割
+- Status: あかげふが決定。仕様と実装は本流に入っていない（issue #123）。
+- Decision:
+  - HTML を載せる node の種別は `m3e:nodeType:html`（生の HTML）、`m3e:nodeType:component`（登録済みの component）、`m3e:nodeType:browser`（URL のページ）の三つである。生の HTML を node に保存することを禁じない。開発の速さを優先するためである。
+  - 射影が作るのは、組み替えるための面だけである。構造の変更は下書きであり、書き戻しで確定する。射影はモードを持たない。体系を読むためだけの面は extract で作る。
+- 本流との食い違い: 本流の `Database_Spec.md` は「生の HTML は node に保存しない」「射影のモードは observe と work」のままで、実装も observe モードを使っている。この決定に合わせて直す（issue #123）。
+- Source: ブランチ `codex/html-node-types` の `docs/03_Spec/Database_Spec.md` 10.5 節と 12 節の【決定】（akaghef、2026-11-27）、`.kiro/specs/rapid-persistence-redesign/record-schema.md` DA41。あかげふの発言そのものは、この記録に写していない。
+
 ## 2026-11-27-001
 
 - Date: 2026-11-27
