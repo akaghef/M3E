@@ -5,6 +5,25 @@
 
 ---
 
+## 2026-12-27-011
+
+- Date: 2026-12-27
+- Topic: 「Add Node」のような編集操作のボタンを常に出すことを禁止し、GUI は「開発」map の整理に従う
+- Status: あかげふが指定。どこまでを「Add Node のような」ボタンとするかの線引きは、記録者の Claude の読み（下記）。
+- Decision:
+  - **「Add Node」のようなボタンは全面禁止とする。**
+  - **GUI は、M3E の「開発」map にある整理に従う。** 正本は front ノード（`m3e://maps/map_BG9BZP6NRDTEH1JYNDFGS6S3T5/nodes/n_1792114117819_ro2juq`）の下の 2 つの scope である。
+    - viewer: window > tab の下に、Panel（inspector・actions・detail・minimap・legends・home・colab・zoom・chat・player・annotation・Conflict・shortcuts）、surface、viewport、Pane、dialog、modal、popup を置く。Panel の actions の意味は「選択対象に対して、子の追加などの編集操作を行う」。
+    - action: Menu の下の Progressive Navigation に、Board・View と、Scatter・Mindmap・Annotation・Panel の道具をまとめる。親を押すと子が出る（1 UI = 1 click）。
+  - **2026-12-25-004（Disperse の操作欄を常に見せる）を取り消す。** これは監督の Claude のレビューで、上の整理に反していた。
+- 線引き（記録者の Claude の読み）: 「Add Node のような」ボタンとは、選択とは関係なく画面に常に出ていて、押すと node・edge の追加、接続、色付け、削除などの編集の状態に切り替わるボタンを指す。Disperse の常設欄の Normal・Add Node・Add Edge・Colorize・Delete の 5 つがこれに当たる。これらの操作は、キー（v・e・c・d・Esc）と、選択したものに対する操作（Panel の actions）で行う。同じ操作は、2026-10-22 の commit `f70e9240` で Progressive Navigation の Disperse から「置き場所の誤り」として外し、テスト `beta/tests/visual/workbench_progressive_nav.spec.js` もそれが無いことを確かめている。常設欄にだけ残っていた。
+- Why: Disperse の常設欄は、Progressive Navigation と同じ道具を二重に出していた。そのうえ、Progressive Navigation から外した編集操作のボタンも残していた。2026-12-25 に Codex がこの欄の道具を畳んだが、監督の Claude は「依頼の範囲の外」として常に見せる形に戻し、2026-12-25-004 に記録した。GUI の整理は map の中にしか無かった。repository の規則（`AGENTS.md`）からも仕様からも参照されていなかったので、viewer を直す AI agent はそれを読まなかった。
+- Open（Claude の推奨）:
+  - 常設欄の残りも、Progressive Navigation の Disperse と重なっている（Force・Circular・近傍の強調・Animate・Reflow、Repel と Length の 2 本のスライダー）。推奨: 常設欄そのものを無くし、2 本のスライダーを Progressive Navigation の Disperse に移す。
+  - 「折り畳み・展開」も選択したものに対する操作で、同じ種類に当たる。ただし Disperse ではこのボタンのほかに入口が無い。推奨: Disperse でもキーで折り畳めるようにしてから、ボタンを外す。
+- Promoted: [../../AGENTS.md](../../AGENTS.md) の GUI Design Order
+- Source: 2026-12-27 あかげふ「[Add Node]のようなクソボタンは前面禁止とする。イライラする。」「過去にGUIについてM3E上で整理したものがあり、それが全然守られていない」（「前面禁止」は「全面禁止」の意と記録者の Claude が読んだ）
+
 ## 2026-12-27-010
 
 - Date: 2026-12-27
@@ -157,7 +176,7 @@
 
 - Date: 2026-12-25（Codex が 001 として書いた記録を直した）
 - Topic: Disperse の操作欄
-- Status: accepted
+- Status: 取り消し（2026-12-27-011。「開発」map の GUI の整理に反していた）
 - Decision: Disperse の既存の操作と 2 本のスライダーは常に見せ、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なるときは、折り畳まずに報告する。
 - Why: 依頼の範囲は新しい 3 つのボタンを足すことだけで、既存の道具を畳むのは範囲の外だった。
 - Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
