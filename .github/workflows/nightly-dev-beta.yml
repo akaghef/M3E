@@ -1,0 +1,212 @@
+name: Nightly dev-beta Verification
+
+on:
+  schedule:
+    # Daily at 19:00 UTC (04:00 JST)
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or ref to verify"
+        required: false
+        default: "dev-beta"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref || 'dev-beta' }}
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    name: Beta build and test
+    runs-on: ubuntu-latest
+
+    # The record store's database. Unit tests make stores of their own names in it.
+    services:
+      neo4j:
+        image: neo4j:2026.10.2-community
+        env:
+          NEO4J_AUTH: none
+        ports:
+          - 7688:7687
+        options: >-
+          --health-cmd "cypher-shell -a bolt://localhost:7687 'RETURN 1'"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
+
+    env:
+      M3E_TEST_NEO4J_BOLT: bolt://127.0.0.1:7688
+
+    defaults:
+      run:
+        working-directory: beta
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'dev-beta' }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            beta/package-lock.json
+            final/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Agent icon validation dependency
+        run: python3 -m pip install Pillow
+
+      - name: Typecheck
+        run: bash ../scripts/ops/preflight.sh --check typecheck
+
+      - name: Check dependency boundaries
+        run: bash ../scripts/ops/preflight.sh --check lint-deps
+
+      - name: Check source copy drift
+        run: bash ../scripts/ops/preflight.sh --check lint-copy
+
+      # Build node + browser artifacts first. Some unit tests load built browser
+      # bundles (dist/browser/*.js); `npm test` only runs build:node, so a clean
+      # checkout would be missing them. `npm run build` covers node + browser.
+      - name: Build
+        run: bash ../scripts/ops/preflight.sh --check build
+
+      - name: Validate repository-local semantic source specimen
+        run: bash ../scripts/ops/preflight.sh --check semantic-source
+
+      - name: Run tests
+        run: bash ../scripts/ops/preflight.sh --check test
+
+  final:
+    name: Final build
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: final
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'dev-beta' }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            beta/package-lock.json
+            final/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Agent icon validation dependency
+        run: python3 -m pip install Pillow
+
+      - name: Build
+        # Same as a Final build on a device (scripts/ops/channel-runtime.mjs): the agent icon gate
+        # checks repository sources and runs in the Beta job, not in the Final build.
+        env:
+          M3E_AGENT_ICON_GATE: "off"
+        run: npm run build
+
+  flash-gateway:
+    name: Flash gateway source and tests
+    runs-on: ubuntu-latest
+    env:
+      FLASH_FFMPEG: ffmpeg
+      FLASH_FFPROBE: ffprobe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'dev-beta' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/m3e-flash-gateway/package-lock.json
+      - run: bash scripts/ops/preflight.sh --check flash-source
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm ci --ignore-scripts
+        working-directory: apps/m3e-flash-gateway
+      - run: npm test
+        working-directory: apps/m3e-flash-gateway
+
+  ops-and-lint:
+    name: Ops, installer, policy, and icon checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'dev-beta' }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python and CLI lint dependencies
+        run: |
+          python -m pip install Pillow==11.3.0
+          if ! command -v shellcheck >/dev/null 2>&1 || ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck zstd
+          fi
+
+      - name: Reject retired personal identifier in tracked files
+        run: bash scripts/ops/check-personal-path.sh
+
+      - name: Reject file names Git for Windows cannot check out
+        run: node scripts/ops/check-windows-filenames.mjs
+
+      - name: Check docs index
+        run: node scripts/ops/check-docs-index.mjs
+
+      - name: Installer checks
+        run: bash scripts/ops/preflight.sh --check installer-lint
+
+      - name: Shell scripts pass shellcheck
+        run: bash scripts/ops/preflight.sh --check shellcheck
+
+      - name: Check persistent rule gate
+        run: bash scripts/ops/check-persistent-rule-gate.sh
+
+      - name: Check delivery policy and skill mirrors
+        run: bash scripts/ops/preflight.sh --check delivery-policy
+
+      - name: Test delivery safety boundaries
+        run: bash scripts/ops/preflight.sh --check delivery-tests
+
+      - name: Test channel boundaries
+        run: bash scripts/ops/preflight.sh --check channel-tests
+
+      - name: Test Beta launcher
+        run: bash scripts/ops/preflight.sh --check beta-launch-tests
+
+      - name: Test CI push gate
+        run: bash scripts/ops/preflight.sh --check ci-gate-tests
+
+      - name: Test Codex session search
+        run: bash scripts/ops/preflight.sh --check codex-grep-tests
+
+      - name: Test map loss guard
+        run: bash scripts/ops/preflight.sh --check map-loss-guard-tests
+
+      - name: Validate Agent node icons
+        run: |
+          python scripts/ops/test-agent-node-icons.py
+          python scripts/ops/check-agent-node-icons.py

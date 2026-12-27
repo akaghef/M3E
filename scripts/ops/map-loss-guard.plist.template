@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.m3e.map-loss-guard</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>@NODE@</string>
+        <string>@CHECKOUT@/scripts/ops/map-loss-guard.mjs</string>
+        <string>check</string>
+        <string>--notify</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>M3E_MAP_LOSS_GUARD_PORT</key>
+        <string>@M3E_PORT@</string>
+        <key>M3E_MAP_LOSS_GUARD_WORKSPACE</key>
+        <string>@M3E_WORKSPACE_ID@</string>
+        <key>M3E_MAP_LOSS_GUARD_TARGET</key>
+        <string>@M3E_GUARD_TARGET@</string>
+        <key>M3E_MAP_LOSS_GUARD_LEDGER</key>
+        <string>@M3E_GUARD_LEDGER@</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>1800</integer>
+    <key>StandardOutPath</key>
+    <string>@LOG_DIR@/map-loss-guard.log</string>
+    <key>StandardErrorPath</key>
+    <string>@LOG_DIR@/map-loss-guard.err.log</string>
+</dict>
+</plist>

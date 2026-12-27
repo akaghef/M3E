@@ -49,7 +49,7 @@
   ],
   "channel-tests": [
     ".",
-    "node --test scripts/ops/channel-runtime.test.mjs"
+    "node --test scripts/ops/channel-runtime.test.mjs scripts/ops/final-safeguards.test.mjs"
   ],
   "beta-launch-tests": [
     ".",
