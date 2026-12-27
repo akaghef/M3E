@@ -136,6 +136,27 @@ test("the arrow to the right and the place both go to the Task in the tree, thro
   await expect.poll(async () => (await read(page)).nodes.some((node) => node.id === "figure" && node.primary)).toBe(true);
 });
 
+test("a folded list opens to show the Task that its place leads to", async ({ page }) => {
+  const state = taskState();
+  state.nodes.root.collapsed = true;
+  await open(page, { state });
+  expect((await read(page)).nodes.map((node) => node.id)).toEqual(["root"]);
+  expect(await rows(page)).toEqual(DUE_ORDER);
+  await press(page, "reveal", (act) => act.nodeId === "talk");
+  await expect.poll(async () => (await read(page)).nodes.some((node) => node.id === "talk" && node.primary)).toBe(true);
+});
+
+test("holding M on a row takes hold of its Task where it stands in the tree", async ({ page }) => {
+  const state = taskState();
+  state.nodes.root.collapsed = true;
+  await open(page, { state });
+  await clickRow(page, "house");
+  await page.keyboard.down("m");
+  await expect(page.locator("#board")).toHaveAttribute("data-keyboard-mode", "grab");
+  expect((await read(page)).nodes.some((node) => node.id === "house" && node.primary)).toBe(true);
+  await page.keyboard.up("m");
+});
+
 test("a finished task leaves the rows and waits behind the foot line", async ({ page }) => {
   const map = await open(page);
   await clickBox(page, (await field(page, "house", "status")).viewport);
@@ -162,6 +183,10 @@ test("deleting a chosen row goes on in the list, and undo brings it back", async
   await expect.poll(() => selectedNodeId(page)).toBe("address");
   await page.keyboard.press("Meta+z");
   await expect.poll(() => rows(page)).toEqual(DUE_ORDER);
+  // Undo selects the Task it brought back. The keys go on from its row.
+  await expect.poll(() => selectedNodeId(page)).toBe("talk");
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => selectedNodeId(page)).toBe("contract");
 });
 
 test("a read-only link sorts for itself and writes nothing", async ({ page }) => {

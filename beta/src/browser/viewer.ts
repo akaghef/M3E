@@ -884,7 +884,7 @@ let paintContexts: PaintContexts | null = null;
 const nodePaintViews = new Map<string, Record<string, string>>();
 /** Set while the pointer is down on something a painter put in a node's box. `still` never becomes a drag. */
 let paintedPress: { hit: PaintedHit; still: boolean } | null = null;
-/** The row selected last. While its node stays selected, the arrow keys follow the rows. */
+/** The row selected last, and with it the list that is being worked in. Any other way to select a node clears it. */
 let rowCursor: { listId: string; nodeId: string; index: number } | null = null;
 let paintedAgentBand = "";
 let agentFrameHandle = 0;
@@ -8921,9 +8921,13 @@ function rowPart(listId: string, nodeId: string): DirectPart | undefined {
   return directParts.find(({ owner, act }) => owner === listId && act.kind === "select" && act.nodeId === nodeId);
 }
 
+/** The row the keys follow. Undo and redo choose a node by themselves: while the list shows it, that is still its row. */
 function currentRow(): { listId: string; nodeId: string; index: number } | null {
-  return rowCursor && viewState.surfaceViewMode === "tree" && rowCursor.nodeId === viewState.selectedNodeId
-    && directRequest?.nodes.some((node) => node.id === rowCursor!.listId) ? rowCursor : null;
+  if (!rowCursor || viewState.surfaceViewMode !== "tree" || !directRequest?.nodes.some((node) => node.id === rowCursor!.listId)) return null;
+  const { listId } = rowCursor, nodeId = viewState.selectedNodeId;
+  if (rowCursor.nodeId === nodeId) return rowCursor;
+  const index = rowIds(listId).indexOf(nodeId);
+  return index < 0 ? null : { listId, nodeId, index };
 }
 
 /** The scene box of the chosen row, up to the end of its title. What opens beside a selected node opens there. */
@@ -8986,7 +8990,11 @@ function revealNode(nodeId: string): void {
   const { nodes, rootId } = map.state;
   const scopeId = edgeScopeRootOf(nodes, rootId, nodeId) || rootId;
   if (scopeId !== normalizedCurrentScopeId()) EnterScopeCommand(scopeId);
-  for (let id = nodes[nodeId]!.parentId; id && id !== scopeId; id = nodes[id]?.parentId ?? null) viewState.collapsedIds.delete(id);
+  // Up to the scope's own root: that one can be folded too, and often is when it draws the list.
+  for (let id: string | null = nodeId; id && id !== scopeId;) {
+    id = nodes[id]?.parentId ?? null;
+    if (id) viewState.collapsedIds.delete(id);
+  }
   setSingleSelection(nodeId, false);
   render();
   centerOnNode(nodeId);
@@ -18773,7 +18781,7 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
       return;
     }
     // These change what stands beside the node in the tree, so go there first.
-    if (["tab", "b", "e"].includes(event.key.toLowerCase())) revealNode(row.nodeId);
+    if (["tab", "b", "e", "m"].includes(event.key.toLowerCase())) revealNode(row.nodeId);
   }
 
   if (
