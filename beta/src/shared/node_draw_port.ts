@@ -210,7 +210,7 @@ function sanitizeBand(raw: unknown): NodeDrawStyle["band"] | undefined {
   return undefined;
 }
 
-function sanitizeStatus(raw: unknown): NodeDrawStatus | undefined {
+export function sanitizeStatus(raw: unknown): NodeDrawStatus | undefined {
   if (typeof raw !== "string") return undefined;
   const status = raw.trim().toLowerCase() as NodeDrawStatus;
   return VALID_STATUSES.has(status) ? status : undefined;
