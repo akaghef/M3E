@@ -2,7 +2,7 @@ type ViewerTheme = "light" | "dark";
 const THEME_PREFS_KEY = "m3e:viewer-theme";
 const normalizeTheme = (value: unknown): ViewerTheme => value === "dark" ? "dark" : "light";
 
-/** Own the existing theme controls; surface colors remain defined by CSS. */
+/** Own the existing theme controls; the colors of each theme are in shared/design_tokens. */
 export function initializeViewerTheme(options: {
   redraw: () => void;
   setStatus: (message: string) => void;
