@@ -70,15 +70,34 @@ async function testNeo4jReady() {
     socket.once('timeout', () => { socket.destroy(); ok(false); });
     socket.once('error', () => ok(false));
   });
-  if (await reachable()) return '';
-  if (process.env.M3E_TEST_NEO4J_START) {
+  let up = await reachable();
+  if (!up && process.env.M3E_TEST_NEO4J_START) {
     command('bash', ['-c', process.env.M3E_TEST_NEO4J_START], {stdio: 'inherit'});
-    for (let i = 0; i < 60; i += 1) {
-      if (await reachable()) return '';
-      await new Promise((done) => setTimeout(done, 1000));
+    for (let i = 0; i < 60 && !up; i += 1) {
+      up = await reachable();
+      if (!up) await new Promise((done) => setTimeout(done, 1000));
     }
   }
+  if (up) return cleanTestNeo4j(uri);
   return `the test Neo4j at ${uri} does not answer. Start the disposable test instance (or set M3E_TEST_NEO4J_START); tests that need Neo4j are never skipped.`;
+}
+
+// Leftovers of earlier runs are deleted before the unit tests. The test instance must carry the mark
+// (scripts/neo4j/test-instance.mjs); without it nothing is written. A run in another process keeps its data.
+async function cleanTestNeo4j(uri) {
+  if (!fs.existsSync(resolve(root, 'beta/node_modules/neo4j-driver'))) return '';
+  const instance = await import('../neo4j/test-instance.mjs');
+  try {
+    const result = await instance.clean(uri);
+    console.log(`[preflight] test Neo4j cleaned: ${result.deleted} nodes deleted`);
+    return '';
+  } catch (error) {
+    if (error instanceof instance.Refusal && /test run\(s\) are using/.test(error.message)) {
+      console.log(`[preflight] test Neo4j not cleaned: ${error.message}`);
+      return '';
+    }
+    return error.message;
+  }
 }
 
 const childEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));

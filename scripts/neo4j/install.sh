@@ -8,6 +8,8 @@
 #   dist/temurin-jre-<v>/      the Java runtime
 #   instances/main/            real data (Final): bolt 127.0.0.1:7687, auth on, HTTP 127.0.0.1:7474
 #   instances/test/            disposable test data: bolt 127.0.0.1:7688, auth off, no HTTP
+#                              after the first install, mark it once: node scripts/neo4j/test-instance.mjs mark
+#                              (tests and cleanup refuse a server without the mark)
 #   instances/beta/            isolated Beta data: bolt 127.0.0.1:7689, auth on, HTTP 127.0.0.1:7475
 # Passwords are generated once into <M3E home>/secrets/neo4j-password (main) and
 # <M3E home>/secrets/neo4j-beta-password (beta) with mode 0600 and never printed.
