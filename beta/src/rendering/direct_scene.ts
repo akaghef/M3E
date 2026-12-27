@@ -8,11 +8,12 @@ import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { isBlobUrl } from "../shared/blob_ref";
 import { requestImage } from "./image_bitmaps";
 import type { RowHit } from "./scene_hit";
-import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
+import type { DirectEdge, DirectNode, DirectPart, DirectSceneRequest } from "./direct_types";
 import "./builtin_node_draw";
 import "./agent_icon";
 import "./image_node_paint";
 import "./task_card";
+import "./task_list";
 import "./meeting_card_paint";
 import "./money_card_paint";
 import "./agent_card_paint";
@@ -25,7 +26,7 @@ for (const key of ["meeting-card", "agent-card", "latex"]) {
 }
 
 export type { CollapseHit } from "./common_scene_paint";
-export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide } from "./direct_types";
+export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide, DirectPart } from "./direct_types";
 
 function paintInput(node: DirectNode): NodePaintInput {
   return {
@@ -57,29 +58,66 @@ function paintInput(node: DirectNode): NodePaintInput {
     ...(node.now !== undefined ? { now: node.now } : {}),
     ...(node.fieldsOpen ? { fieldsOpen: true } : {}),
     ...(node.readOnly ? { readOnly: true } : {}),
+    ...(node.picture ? { picture: true } : {}),
+    ...(node.rows ? { rows: node.rows } : {}),
+    ...(node.view ? { view: node.view } : {}),
   };
 }
 
-/** A dashed bracket from an open card to its field boxes, for columns that stand beside the card. */
-function fieldConnectors(request: DirectSceneRequest): PaintCommand[] {
-  const boxes = new Map<string, NonNullable<DirectSceneRequest["fields"]>>();
-  for (const field of request.fields ?? []) boxes.set(field.nodeId, [...(boxes.get(field.nodeId) ?? []), field]);
+const faint = (theme: DirectTheme): string => theme.dark ? "#94a3b8" : "#7b8494";
+
+/** The boxes of an open field form, a bracket that ties them to their card, and the mark that opens and closes it. */
+function fieldFormPaint(request: DirectSceneRequest): PaintCommand[] {
+  const { theme } = request;
   const commands: PaintCommand[] = [];
+  const columns = new Map<string, NonNullable<DirectSceneRequest["fields"]>>();
+  for (const field of request.fields ?? []) columns.set(field.nodeId, [...(columns.get(field.nodeId) ?? []), field]);
+  const line = (path: string, bounds: { x: number; y: number; width: number; height: number }, width: number, opacity: number) =>
+    commands.push(pathCommand(path, paintStyle({ stroke: faint(theme), width, opacity }), bounds, { editorBody: false }));
   for (const node of request.nodes) {
-    const column = boxes.get(node.id);
-    const first = column?.[0];
-    if (!column || !first || column.some((box) => box.x !== first.x)) continue;
-    const right = first.x >= node.visual.x + node.visual.w;
-    const card = right ? node.visual.x + node.visual.w : node.visual.x;
-    const edge = right ? first.x : first.x + first.w;
-    const spine = (card + edge) / 2;
-    const middles = column.map((box) => box.y + box.h / 2);
-    const cardMiddle = node.visual.y + node.visual.h / 2;
-    const top = Math.min(cardMiddle, ...middles), bottom = Math.max(cardMiddle, ...middles);
-    const path = [`M ${card} ${cardMiddle} H ${spine}`, `M ${spine} ${top} V ${bottom}`, ...middles.map((y) => `M ${spine} ${y} H ${edge}`)].join(" ");
-    commands.push(pathCommand(path, paintStyle({ fill: "none", stroke: request.theme.muted, width: 1 }), {
-      x: Math.min(card, edge), y: top, width: Math.abs(edge - card), height: Math.max(1, bottom - top),
-    }, { editorBody: false }));
+    const column = columns.get(node.id);
+    if (!column) continue;
+    const opacity = node.opacity ?? 1;
+    const first = column[0]!;
+    const { x, y, w, h } = node.visual;
+    const thin = first.fontSize / 12;
+    const last = column[column.length - 1]!;
+    if (first.x >= x + w || first.x + first.w <= x) {
+      const right = first.x >= x + w;
+      const card = right ? x + w : x;
+      const edge = right ? first.x : first.x + first.w;
+      const spine = (card + edge) / 2;
+      const middles = column.map((box) => box.y + box.h / 2);
+      const top = Math.min(y + h / 2, ...middles), bottom = Math.max(y + h / 2, ...middles);
+      line([`M ${card} ${y + h / 2} H ${spine}`, `M ${spine} ${top} V ${bottom}`, ...middles.map((middle) => `M ${spine} ${middle} H ${edge}`)].join(" "), {
+        x: Math.min(card, edge), y: top, width: Math.abs(edge - card), height: Math.max(1, bottom - top),
+      }, thin, opacity);
+    } else {
+      const below = first.y >= y + h;
+      const card = below ? y + h : y;
+      const edge = below ? first.y : last.y + last.h;
+      const from = x + w / 2, to = first.x + first.w / 2;
+      line(`M ${from} ${card} V ${(card + edge) / 2} H ${to} V ${edge}`, {
+        x: Math.min(from, to), y: Math.min(card, edge), width: Math.max(1, Math.abs(to - from)), height: Math.max(1, Math.abs(edge - card)),
+      }, thin, opacity);
+    }
+    for (const field of column) {
+      const size = field.fontSize;
+      const baseline = field.y + field.h / 2 + size * 0.36;
+      const text = (value: string, at: number, fill: string) => commands.push(textCommand(value, field.x + at, baseline, size, paintStyle({ fill, opacity }), {
+        font: fontCss(size, 450, false, theme.fontFamily), editorBody: false,
+      }));
+      commands.push(pathCommand(roundRectPath(field.x, field.y, field.w, field.h, size / 3), paintStyle({
+        fill: theme.nodeFill, stroke: faint(theme), width: thin, dash: [4 * thin, 3 * thin], opacity,
+      }), { x: field.x, y: field.y, width: field.w, height: field.h }, { editorBody: false }));
+      text(field.label, size * 0.5, faint(theme));
+      text(field.value, field.valueX, theme.label);
+    }
+  }
+  const opacityOf = new Map(request.nodes.map((node) => [node.id, node.opacity ?? 1]));
+  for (const { nodeId, open, x, y, w, h } of request.toggles ?? []) {
+    const [tail, tip] = open ? [0.65, 0.35] : [0.35, 0.65];
+    line(`M ${x + w * tail} ${y + h * 0.2} L ${x + w * tip} ${y + h / 2} L ${x + w * tail} ${y + h * 0.8}`, { x, y, width: w, height: h }, w / 8, opacityOf.get(nodeId) ?? 1);
   }
   return commands;
 }
@@ -211,6 +249,8 @@ export interface BuiltDirectScene {
   snapshot: RenderSnapshot;
   collapseHits: CollapseHit[];
   rowHits: RowHit[];
+  /** Pressable parts that node types put in their boxes. */
+  parts: DirectPart[];
   sceneElementCount: 0;
   svgSceneBuilt: false;
 }
@@ -231,11 +271,19 @@ function tableExtras(node: DirectNode): { commands: PaintCommand[]; hits: RowHit
   return { commands, hits };
 }
 
+function placedParts(node: DirectNode): DirectPart[] {
+  if (node.surface !== "tree") return [];
+  return (resolvePainter(node).parts?.(paintInput(node)) ?? []).map((part) => ({
+    ...part, x: part.x + node.visual.x, y: part.y + node.visual.y, owner: node.id,
+  }));
+}
+
 export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene {
   const presentation = prepareNodePresentation(request);
   const commands: PaintCommand[] = [];
   const collapseHits: CollapseHit[] = [];
   const rowHits: RowHit[] = [];
+  const parts: DirectPart[] = [];
   if (request.extraCommands?.length) commands.push(...request.extraCommands);
   for (const group of request.groups) {
     const path = roundRectPath(group.x, group.y, group.w, group.h, 12);
@@ -261,35 +309,9 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     if (common.collapse) collapseHits.push(common.collapse);
     commands.push(...nodePaintCommands(node));
     rowHits.push(...tableExtras(node).hits);
+    parts.push(...placedParts(node));
   }
-  commands.push(...fieldConnectors(request));
-  for (const field of request.fields ?? []) {
-    const path = roundRectPath(field.x, field.y, field.w, field.h, 4);
-    commands.push(pathCommand(path, paintStyle({
-      fill: "#ffffff",
-      stroke: request.theme.muted,
-      width: 1,
-      dash: [4, 3],
-    }), { x: field.x, y: field.y, width: field.w, height: field.h }, { editorBody: false }));
-    commands.push(textCommand(field.text, field.x + 6, field.y + field.h * 0.72, 12, paintStyle({
-      fill: request.theme.ink,
-    }), { font: fontCss(12, 450, false, request.theme.fontFamily), editorBody: false }));
-  }
-  for (const toggle of request.toggles ?? []) {
-    const path = roundRectPath(toggle.x, toggle.y, toggle.w, toggle.h, 2);
-    commands.push(pathCommand(path, paintStyle({
-      fill: request.theme.accentSoft,
-      stroke: request.theme.accent,
-      width: 1,
-    }), { x: toggle.x, y: toggle.y, width: toggle.w, height: toggle.h }, { editorBody: false }));
-    const mid = toggle.y + toggle.h / 2;
-    const bar = `M ${toggle.x + 2} ${mid} H ${toggle.x + toggle.w - 2}`;
-    commands.push(pathCommand(bar, paintStyle({
-      fill: "none",
-      stroke: request.theme.accent,
-      width: 1.4,
-    }), { x: toggle.x, y: toggle.y, width: toggle.w, height: toggle.h }, { editorBody: false }));
-  }
+  commands.push(...fieldFormPaint(request));
   for (const annotation of request.annotations) {
     if (annotation.kind === "pen" && annotation.d) {
       const points = samplePath(annotation.d) || [];
@@ -372,5 +394,5 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     bounds: { minX, minY, maxX, maxY },
     paintScene: { commands },
   };
-  return { snapshot, presentation, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
+  return { snapshot, presentation, collapseHits, rowHits, parts, sceneElementCount: 0, svgSceneBuilt: false };
 }

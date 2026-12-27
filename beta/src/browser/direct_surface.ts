@@ -8,6 +8,7 @@ import { componentKind, tabularProps } from "../rendering/component_kind";
 import { latexOf } from "../rendering/latex_paint";
 import { tableModelFromChildren } from "../rendering/tabular_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
+import type { PaintContext } from "../rendering/paint_context";
 import type { TableViewChild } from "./table_view";
 
 export interface DirectCollectHooks {
@@ -36,13 +37,8 @@ export interface DirectCollectHooks {
   badge(node: TreeNode): string;
   collapsedCount(node: TreeNode): number | undefined;
   styleAttributes(node: TreeNode): Record<string, string | undefined>;
-  /** Called only when the resolved painter sets fieldContext. */
-  fieldContext?(node: TreeNode): {
-    refLabels?: Record<string, string>;
-    now?: number;
-    fieldsOpen?: boolean;
-    readOnly?: boolean;
-  } | undefined;
+  /** What the painter reads besides the node. Called only when the resolved painter sets fieldContext. */
+  fieldContext?(node: TreeNode): PaintContext | undefined;
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
   dimmed(id: string, kind?: "node" | "link"): boolean;
@@ -158,9 +154,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       table,
       agent,
       preview: hooks.preview(id, visual, place.h) ?? undefined,
-      derived: hooks.derived(node),
       theme: hooks.theme,
-      ...(painter.fieldContext ? hooks.fieldContext?.(node) : {}),
+      ...((painter.fieldContext && hooks.fieldContext?.(node)) || { derived: hooks.derived(node) }),
     });
   }
   const visible = new Set(nodes.map((node) => node.id));

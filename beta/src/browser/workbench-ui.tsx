@@ -62,6 +62,8 @@ type ProgressiveLinkRoute = "simple-bezier" | "orthogonal" | "straight";
 type ProgressiveMode = "gui" | "active-node";
 type RapidGenerateAction = "detail" | "examples" | "classify" | "related";
 type ViewerTheme = "light" | "dark";
+/** A hidden button in viewer.html that puts a node type on the selected nodes. */
+type NodeTypeButtonId = "component-task" | "component-task-list";
 type ProgressiveNodeId =
   | "gui"
   | "active-root"
@@ -94,6 +96,8 @@ type ProgressiveNodeId =
   | "rapid-unknowns"
   | "rapid-evidence"
   | "rapid-output"
+  | "node-type"
+  | NodeTypeButtonId
   | "node-export-json"
   | "node-export-mm"
   | "node-export-vault"
@@ -191,8 +195,6 @@ type UiSnapshot = {
   displayName: string;
   meetingCardEnabled: boolean;
   meetingCardActive: boolean;
-  taskEnabled: boolean;
-  taskActive: boolean;
   cameraFollow: boolean;
   joinTokenRequired: boolean;
   savedAt: string;
@@ -331,8 +333,6 @@ function readSnapshot(): UiSnapshot {
     displayName,
     meetingCardEnabled: byId<HTMLButtonElement>("component-meeting-card")?.disabled === false,
     meetingCardActive: byId("component-meeting-card")?.getAttribute("aria-pressed") === "true",
-    taskEnabled: byId<HTMLButtonElement>("component-task")?.disabled === false,
-    taskActive: byId("component-task")?.getAttribute("aria-pressed") === "true",
     cameraFollow: byId("camera-follow-btn")?.getAttribute("aria-pressed") === "true",
     joinTokenRequired: !(byId<HTMLInputElement>("collab-join-token")?.hidden ?? true),
     savedAt: parseField(meta, "savedAt"),
@@ -817,8 +817,6 @@ function RightPanel({
         </div>
         {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
           onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
-        {snapshot.taskEnabled && <button type="button" aria-pressed={snapshot.taskActive}
-          onClick={() => clickLegacy("component-task")}>タスク</button>}
         {!observingNetwork && <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />}
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>
@@ -1039,6 +1037,9 @@ function makeActiveNodeProgressiveNodes(rootLabel: string): ProgressiveNode[] {
   const exportSubtree = (format: "json" | "mm" | "vault") => () => {
     window.dispatchEvent(new CustomEvent("m3e:export-subtree", { detail: { format } }));
   };
+  const nodeType = (id: NodeTypeButtonId, label: string, hint: string): ProgressiveNode => ({
+    id, label, hint, parentId: "node-type", action: () => clickLegacy(id), active: () => byId(id)?.getAttribute("aria-pressed") === "true",
+  });
   return [
     { id: "active-root", label: rootLabel, hint: "active node" },
     { id: "rapid-expand", label: "N2 展開", hint: "node/subtree を広げる", parentId: "active-root" },
@@ -1065,6 +1066,9 @@ function makeActiveNodeProgressiveNodes(rootLabel: string): ProgressiveNode[] {
     { id: "node-export-json", label: "Export JSON", hint: "部分木をダウンロード", parentId: "rapid-output", action: exportSubtree("json") },
     { id: "node-export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "rapid-output", action: exportSubtree("mm") },
     { id: "node-export-vault", label: "Export to Vault", hint: "部分木を Markdown へ出力", parentId: "rapid-output", action: exportSubtree("vault") },
+    { id: "node-type", label: "Node type", hint: "付ける・外す", parentId: "active-root" },
+    nodeType("component-task", "タスク", "期限と重要度を持つ"),
+    nodeType("component-task-list", "タスクの一覧", "下のタスクを並べる"),
   ];
 }
 

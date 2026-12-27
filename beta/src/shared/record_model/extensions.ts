@@ -115,6 +115,25 @@ export function extensionsListError(list: unknown): string | undefined {
   return undefined;
 }
 
+/** True when the list carries an extension of this name, at any version. */
+export function carriesExtensionName(extensions: readonly string[] | undefined, name: string): boolean {
+  return Boolean(extensions?.some((entry) => entry === name || entry.startsWith(`${name}@`)));
+}
+
+/**
+ * The set after an attach and a detach (10.4): `add` holds `name@version`, `remove` holds names.
+ * An added version replaces another version of the same name. Undefined when nothing is left.
+ */
+export function extensionsAfter(
+  extensions: readonly string[] | undefined,
+  change: { add?: readonly string[]; remove?: readonly string[] },
+): string[] | undefined {
+  const add = change.add ?? [];
+  const gone = [...(change.remove ?? []), ...add.map((ref) => parseExtensionRef(ref)?.name ?? ref)];
+  const kept = (extensions ?? []).filter((entry) => !gone.some((name) => carriesExtensionName([entry], name)));
+  return writtenExtensions([...kept, ...new Set(add)]);
+}
+
 function valueError(type: string, value: JsonValue, field: ExtensionField): string | undefined {
   const list = /^list<([^<>]+)>$/.exec(type);
   if (list) {

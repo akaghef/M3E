@@ -1,6 +1,6 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
-import type { DirectSurface, NodeDerivedValues } from "./node_draw_registry";
+import type { DirectSurface, NodeDerivedValues, PaintAct, PaintRows } from "./node_draw_registry";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export interface DirectBox { x: number; y: number; w: number; h: number }
@@ -43,6 +43,10 @@ export interface DirectNode {
   now?: number;
   fieldsOpen?: boolean;
   readOnly?: boolean;
+  picture?: boolean;
+  /** Present only when this node's painter gathers rows. */
+  rows?: PaintRows;
+  view?: Readonly<Record<string, string>>;
 }
 
 export interface DirectEdge {
@@ -103,23 +107,27 @@ export interface DirectGuide {
 }
 
 /** A dashed field box. It is paint, not a node. */
-export interface DirectFieldBox {
+export interface DirectFieldBox extends DirectBox {
   nodeId: string;
   key: string;
-  text: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  label: string;
+  value: string;
+  /** Where the value starts, from the left edge of the box. */
+  valueX: number;
+  fontSize: number;
 }
 
 /** The mark at the right end of a card that switches the field form. */
-export interface DirectToggleBox {
+export interface DirectToggleBox extends DirectBox {
   nodeId: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  open: boolean;
+}
+
+/** A pressable part of a node's box, where it stands on the map. */
+export interface DirectPart extends DirectBox {
+  /** The node whose box this is a part of. */
+  owner: string;
+  act: PaintAct;
 }
 
 export interface DirectSceneRequest {

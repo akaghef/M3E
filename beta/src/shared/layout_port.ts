@@ -88,8 +88,6 @@ export interface LayoutLeadSlot {
   y: number;
   w: number;
   h: number;
-  /** Axis the boxes stack along, in the coordinates of this result. */
-  stack: "x" | "y";
 }
 
 export interface LayoutNodePosition extends LayoutNodeMetric {
@@ -458,8 +456,8 @@ function recordLead(
   const depthStart = toward > 0 ? nodeX + nodeDepth + 8 : nodeX - 8 - depthSize;
   const y = childCount === 0 ? centerY : topY + lead.breadth / 2;
   leads.push(vertical
-    ? { nodeId, x: depthStart, y, w: lead.breadth, h: depthSize, stack: "y" }
-    : { nodeId, x: depthStart, y, w: depthSize, h: lead.breadth, stack: "y" });
+    ? { nodeId, x: depthStart, y, w: lead.breadth, h: depthSize }
+    : { nodeId, x: depthStart, y, w: depthSize, h: lead.breadth });
 }
 
 function orientLeadSlot(
@@ -469,13 +467,12 @@ function orientLeadSlot(
 ): LayoutLeadSlot {
   if (direction === "left") return { ...lead, x: frame.minX + frame.maxX - (lead.x + lead.w) };
   if (direction === "down") {
-    return { ...lead, x: lead.y - lead.w / 2, y: lead.x + lead.h / 2, stack: lead.stack === "y" ? "x" : "y" };
+    return { ...lead, x: lead.y - lead.w / 2, y: lead.x + lead.h / 2 };
   }
   return {
     ...lead,
     x: frame.minBreadth + (frame.maxBreadth - (lead.y + lead.w / 2)),
     y: frame.maxDepth - lead.x - lead.h / 2,
-    stack: lead.stack === "y" ? "x" : "y",
   };
 }
 

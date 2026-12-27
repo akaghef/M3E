@@ -3,12 +3,14 @@
 // overdue are Σ or a comparison with the clock: they are never stored.
 // `assignee` is a JSON array of node ids because viewer attributes are strings.
 
+import { carriesExtensionName } from "./record_model/extensions";
 import type { ExtensionDefRecord } from "./record_model/types";
 import type { SigmaDef, SigmaTypeDef } from "./derived_values";
 
 export const TASK_EXTENSION = "m3e:nodeType:task";
 export const TASK_EXTENSION_REF = `${TASK_EXTENSION}@1`;
-export const TASK_AGENT_EXTENSION = "m3e:nodeType:agent";
+/** Nodes that stand for a person or an AI agent. The assignee choices are the nodes that carry one of these. */
+export const TASK_ASSIGNEE_EXTENSIONS = ["m3e:nodeType:agent", "m3e:nodeType:agent-icon"] as const;
 
 const key = (field: string) => `${TASK_EXTENSION}/${field}`;
 export const TASK_ATTR = {
@@ -40,9 +42,12 @@ export const TASK_FIELD_LABEL = {
   status: "状態",
   assignee: "担当",
   due: "期限",
-  priority: "優先度",
+  priority: "重要度",
   doneCondition: "完了条件",
 } as const;
+
+/** Screen words for the first ranks of `priority`. A lower number is more important. */
+export const TASK_PRIORITY_LABEL: Readonly<Record<string, string>> = { "0": "最高", "1": "高", "2": "中", "3": "低" };
 
 const ACTIVE = ["open", "in_progress", "blocked"] as const;
 
@@ -71,31 +76,37 @@ export const TASK_EXTENSION_DEF: SigmaTypeDef & ExtensionDefRecord = {
   label: "タスク",
   fields: [
     { name: "status", type: "enum", values: [...TASK_STATUS_VALUES], required: true, default: "open" },
-    { name: "assignee", type: "list<nodeRef>", ref: TASK_AGENT_EXTENSION },
+    { name: "assignee", type: "list<nodeRef>" },
     { name: "due", type: "time" },
     { name: "priority", type: "int" },
     { name: "doneCondition", type: "string" },
   ],
-  render: { attributes: Object.values(TASK_ATTR), size: "fixed" },
+  render: { attributes: Object.values(TASK_ATTR), size: "text" },
   rev: 1,
   derived: [waiting, byStatus],
 };
 
 export function carriesTask(node: { extensions?: readonly string[] } | undefined): boolean {
-  return Boolean(node?.extensions?.some((entry) => entry === TASK_EXTENSION_REF || entry.startsWith(`${TASK_EXTENSION}@`)));
+  return carriesExtensionName(node?.extensions, TASK_EXTENSION);
 }
 
-/** Attach or detach the extension. Detach keeps the field attributes (10.4). One name, string order. */
-export function extensionsWithTask(extensions: readonly string[] | undefined, attach: boolean): string[] | undefined {
-  const rest = (extensions ?? []).filter((entry) => entry !== TASK_EXTENSION && !entry.startsWith(`${TASK_EXTENSION}@`));
-  if (!attach) return rest.length ? rest : undefined;
-  rest.push(TASK_EXTENSION_REF);
-  rest.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return rest;
+type Attributes = Readonly<Record<string, unknown>> | undefined;
+
+export function isTaskStatus(value: unknown): value is TaskStatus {
+  return (TASK_STATUS_VALUES as readonly unknown[]).includes(value);
 }
 
-export function isTaskStatus(value: string): value is TaskStatus {
-  return (TASK_STATUS_VALUES as readonly string[]).includes(value);
+/** The stored status, or the default when it is missing or not one of the five. */
+export function taskStatus(attributes: Attributes): TaskStatus {
+  const status = attributes?.[TASK_ATTR.status];
+  return isTaskStatus(status) ? status : "open";
+}
+
+/** The stored integer, or undefined when nothing readable is set. */
+export function taskPriority(attributes: Attributes): number | undefined {
+  const raw = attributes?.[TASK_ATTR.priority];
+  if (typeof raw === "number") return Number.isInteger(raw) ? raw : undefined;
+  return typeof raw === "string" && /^[+-]?\d+$/.test(raw.trim()) ? Number(raw.trim()) : undefined;
 }
 
 /** End of the chosen local day, as a UTC ISO string. An invalid calendar day returns undefined. */
@@ -127,6 +138,35 @@ export function isTaskOverdue(due: string | undefined, status: string | undefine
   const ms = Date.parse(due);
   if (!Number.isFinite(ms) || !Number.isFinite(now)) return false;
   return ms < now;
+}
+
+/** A due as the screen writes it: the date, and how far it is from today. */
+export interface TaskDueText {
+  date: string;
+  /** 今日, あす, あと n日, n日超過. Empty for a task that is over. */
+  distance: string;
+  /** `late` is overdue; `near` is today or tomorrow. */
+  tone: "late" | "near" | "far" | "over";
+}
+
+const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
+
+/** Undefined when no readable due is set. The year is written only when it is not this year. */
+export function taskDueText(due: string | undefined, status: TaskStatus, now: number): TaskDueText | undefined {
+  const ms = due ? Date.parse(due) : Number.NaN;
+  if (!Number.isFinite(ms)) return undefined;
+  const day = new Date(ms);
+  const today = new Date(Number.isFinite(now) ? now : ms);
+  const date = day.getFullYear() === today.getFullYear()
+    ? `${day.getMonth() + 1}/${day.getDate()}(${WEEKDAY[day.getDay()]})`
+    : `${day.getFullYear()}/${day.getMonth() + 1}/${day.getDate()}`;
+  if (status === "done" || status === "dropped") return { date, distance: "", tone: "over" };
+  // Calendar days, not 24-hour spans: counted in UTC so that a clock change does not shift them.
+  const dayNumber = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86_400_000;
+  const days = dayNumber(day) - dayNumber(today);
+  if (isTaskOverdue(due, status, now)) return { date, distance: days < 0 ? `${-days}日超過` : "期限切れ", tone: "late" };
+  if (days <= 1) return { date, distance: days <= 0 ? "今日" : "あす", tone: "near" };
+  return { date, distance: `あと${days}日`, tone: "far" };
 }
 
 /** A JSON array of node ids. A bare string is not an id. */

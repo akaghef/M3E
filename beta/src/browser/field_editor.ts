@@ -3,40 +3,52 @@
 
 import { enterConfirms, NAMELESS, type FieldEditorKind } from "../rendering/node_fields";
 
+/** The field that is being edited. */
 export interface FieldEditTarget {
   nodeId: string;
   key: string;
+  /** The node in whose box the field stands, when that is another node. */
+  owner?: string;
+}
+
+export interface FieldEditSession extends FieldEditTarget {
   editor: FieldEditorKind;
   control: string;
   options?: string[];
   optionLabels?: Record<string, string>;
   choices?: Array<{ id: string; name: string }>;
   anchor: { x: number; y: number; w: number; h: number };
+  /** Size of the painted text under the editor, before zoom. */
+  fontSize: number;
 }
 
 export interface FieldEditor {
-  open(target: FieldEditTarget): void;
+  open(session: FieldEditSession): void;
   close(): void;
   commit(): void;
-  current(): { nodeId: string; key: string } | null;
+  current(): FieldEditTarget | null;
   reposition(): void;
 }
 
 export interface FieldEditorHooks {
   worldToClient(point: { x: number; y: number }): { x: number; y: number };
-  onCommit(nodeId: string, key: string, control: string): void;
+  onCommit(target: FieldEditTarget, control: string): void;
   onCancel(): void;
   onToggle(): void;
   readOnly(): boolean;
 }
 
-interface Session extends FieldEditTarget {
+interface OpenSession extends FieldEditSession {
   read(): string;
   letterTypes: boolean;
 }
 
+/** Text of the control on the screen. Smaller cannot be read, and larger does not fit beside its neighbours. */
+const FONT_MIN = 13;
+const FONT_MAX = 40;
+
 export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): FieldEditor {
-  let session: Session | null = null;
+  let session: OpenSession | null = null;
   let root: HTMLElement | null = null;
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -80,39 +92,36 @@ export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): F
 
   function commit(): void {
     if (!session) return;
-    const { nodeId, key, read } = session;
+    const { nodeId, key, owner, read } = session;
     const control = read();
     close();
-    hooks.onCommit(nodeId, key, control);
+    hooks.onCommit({ nodeId, key, owner }, control);
   }
 
   function reposition(): void {
     if (!root || !session) return;
-    const origin = hooks.worldToClient({ x: session.anchor.x, y: session.anchor.y });
-    const far = hooks.worldToClient({ x: session.anchor.x + session.anchor.w, y: session.anchor.y + session.anchor.h });
-    root.style.left = `${origin.x}px`;
-    root.style.top = `${origin.y}px`;
-    root.style.width = `${Math.max(session.editor === "nodeRef" || session.editor === "nodeRefList" ? 180 : 96, far.x - origin.x)}px`;
-    const font = Math.max(12, Math.min(18, (far.y - origin.y) * 0.72));
+    const { anchor, editor, fontSize } = session;
+    const origin = hooks.worldToClient({ x: anchor.x, y: anchor.y });
+    const far = hooks.worldToClient({ x: anchor.x + anchor.w, y: anchor.y + anchor.h });
+    const font = Math.max(FONT_MIN, Math.min(FONT_MAX, fontSize * (far.y - origin.y) / anchor.h));
+    const least = editor === "nodeRef" || editor === "nodeRefList" ? 11 : editor === "time" ? 9 : 6;
     root.style.fontSize = `${font}px`;
+    root.style.width = `${Math.max(font * least, far.x - origin.x)}px`;
+    root.style.left = `${origin.x}px`;
+    // A list of names hangs from the field. Everything else covers it.
+    const slack = editor === "nodeRef" || editor === "nodeRefList" ? 0 : (far.y - origin.y - root.offsetHeight) / 2;
+    root.style.top = `${origin.y + Math.min(0, slack)}px`;
+    // Near the edge of the window the editor moves in, so that all of it can be used.
+    const box = root.getBoundingClientRect();
+    if (box.right > window.innerWidth - 8) root.style.left = `${Math.max(8, window.innerWidth - 8 - box.width)}px`;
+    if (box.bottom > window.innerHeight - 8) root.style.top = `${Math.max(8, window.innerHeight - 8 - box.height)}px`;
   }
 
-  function open(target: FieldEditTarget): void {
+  function open(target: FieldEditSession): void {
     if (hooks.readOnly()) return;
     close();
     const element = document.createElement("div");
     element.className = "m3e-field-editor";
-    Object.assign(element.style, {
-      position: "fixed",
-      zIndex: "80",
-      boxSizing: "border-box",
-      background: "#ffffff",
-      border: "1px solid #7a35ff",
-      borderRadius: "6px",
-      padding: "2px",
-      boxShadow: "0 6px 18px rgba(0,0,0,0.16)",
-      fontFamily: "\"Segoe UI\", \"Yu Gothic UI\", sans-serif",
-    });
     const built = buildControl(element, target, commit);
     session = { ...target, read: built.read, letterTypes: built.letterTypes };
     root = element;
@@ -127,15 +136,14 @@ export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): F
     open,
     close,
     commit,
-    current: () => (session ? { nodeId: session.nodeId, key: session.key } : null),
+    current: () => (session ? { nodeId: session.nodeId, key: session.key, owner: session.owner } : null),
     reposition,
   };
 }
 
-function buildControl(root: HTMLElement, target: FieldEditTarget, commit: () => void): { read(): string; focus(): void; letterTypes: boolean } {
+function buildControl(root: HTMLElement, target: FieldEditSession, commit: () => void): { read(): string; focus(): void; letterTypes: boolean } {
   if (target.editor === "enum") {
     const select = document.createElement("select");
-    select.style.width = "100%";
     for (const option of target.options ?? []) {
       const item = document.createElement("option");
       item.value = option;
@@ -162,14 +170,10 @@ function buildControl(root: HTMLElement, target: FieldEditTarget, commit: () => 
       if (!choices.some((choice) => choice.id === id)) choices.push({ id, name: NAMELESS });
     }
     const list = document.createElement("div");
-    list.style.maxHeight = "180px";
-    list.style.overflow = "auto";
+    list.className = "m3e-field-choices";
     const boxes: Array<{ id: string; box: HTMLInputElement }> = [];
     for (const choice of choices) {
       const label = document.createElement("label");
-      label.style.display = "flex";
-      label.style.gap = "6px";
-      label.style.alignItems = "center";
       const box = document.createElement("input");
       box.type = "checkbox";
       box.checked = selected.has(choice.id);
@@ -186,20 +190,19 @@ function buildControl(root: HTMLElement, target: FieldEditTarget, commit: () => 
       boxes.push({ id: choice.id, box });
     }
     if (choices.length === 0) {
-      const empty = document.createElement("div");
-      empty.textContent = NAMELESS;
+      const empty = document.createElement("p");
+      empty.textContent = "この map に選べる node がありません";
       list.appendChild(empty);
     }
+    list.tabIndex = -1;
     root.appendChild(list);
     return {
       read: () => JSON.stringify(boxes.filter((item) => item.box.checked).map((item) => item.id)),
-      focus: () => (boxes[0]?.box ?? list).focus(),
+      focus: () => (boxes.find((item) => item.box.checked)?.box ?? boxes[0]?.box ?? list).focus(),
       letterTypes: false,
     };
   }
   const input = document.createElement("input");
-  input.style.width = "100%";
-  input.style.boxSizing = "border-box";
   input.autocomplete = "off";
   if (target.editor === "time") {
     input.type = "date";
@@ -213,7 +216,16 @@ function buildControl(root: HTMLElement, target: FieldEditTarget, commit: () => 
     input.value = target.control;
   }
   root.appendChild(input);
-  return { read: () => input.value, focus: () => { input.focus(); input.select(); }, letterTypes: target.editor !== "time" };
+  return {
+    read: () => input.value,
+    focus: () => {
+      input.focus();
+      input.select();
+      // Selecting everything scrolls to the end. A long text starts at its beginning.
+      input.scrollLeft = 0;
+    },
+    letterTypes: target.editor !== "time",
+  };
 }
 
 function parseControlIds(control: string): string[] {

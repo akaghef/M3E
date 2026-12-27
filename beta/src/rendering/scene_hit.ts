@@ -1,17 +1,23 @@
-import type { DirectEdge, DirectNode } from "./direct_types";
+import type { DirectEdge, DirectNode, DirectPart } from "./direct_types";
 import type { CollapseHit } from "./common_scene_paint";
 import { samplePath } from "./paint_factory";
 
+/** Something a painter put in a node's box: the field-form mark, a field, or a part. */
+export type PaintedHit =
+  | { kind: "toggle-fields"; nodeId: string }
+  | { kind: "field"; nodeId: string; key: string; owner?: string }
+  | { kind: "part"; part: DirectPart };
+
 export type DirectHit =
   | { kind: "collapse"; nodeId: string }
-  | { kind: "toggle-fields"; nodeId: string }
-  | { kind: "field"; nodeId: string; key: string }
   | { kind: "node"; nodeId: string }
   | { kind: "edge" | "graph-link"; edgeId: string };
 
 export interface DirectFieldTarget {
   nodeId: string;
   key: string;
+  /** The node whose box draws the field, when that is another node. */
+  owner?: string;
   x: number;
   y: number;
   w: number;
@@ -50,7 +56,26 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Collapse, the field-form mark, a field, table rows, the front-most node, then edges. Geometry only; no DOM. */
+/** The mark, then a field, then the front-most part that holds the point. */
+export function hitTestPainted(
+  point: { x: number; y: number },
+  toggles: readonly DirectToggleTarget[],
+  fields: readonly DirectFieldTarget[],
+  parts: readonly DirectPart[],
+): PaintedHit | null {
+  const last = <T extends { x: number; y: number; w: number; h: number }>(boxes: readonly T[]): T | undefined => {
+    for (let index = boxes.length - 1; index >= 0; index -= 1) if (inRect(point.x, point.y, boxes[index]!)) return boxes[index]!;
+    return undefined;
+  };
+  const toggle = last(toggles);
+  if (toggle) return { kind: "toggle-fields", nodeId: toggle.nodeId };
+  const field = last(fields);
+  if (field) return { kind: "field", nodeId: field.nodeId, key: field.key, ...(field.owner ? { owner: field.owner } : {}) };
+  const part = last(parts);
+  return part ? { kind: "part", part } : null;
+}
+
+/** Collapse badges first, then table rows, then the front-most node, then the nearest edge. Geometry only; no DOM. */
 export function hitTestDirect(
   nodes: readonly DirectNode[],
   edges: readonly DirectEdge[],
@@ -58,20 +83,10 @@ export function hitTestDirect(
   point: { x: number; y: number },
   tolerance = 8,
   rowHits: readonly RowHit[] = [],
-  fields: readonly DirectFieldTarget[] = [],
-  toggles: readonly DirectToggleTarget[] = [],
 ): DirectHit | null {
   for (let index = collapseHits.length - 1; index >= 0; index -= 1) {
     const hit = collapseHits[index]!;
     if (inRect(point.x, point.y, hit)) return { kind: "collapse", nodeId: hit.nodeId };
-  }
-  for (let index = toggles.length - 1; index >= 0; index -= 1) {
-    const hit = toggles[index]!;
-    if (inRect(point.x, point.y, hit)) return { kind: "toggle-fields", nodeId: hit.nodeId };
-  }
-  for (let index = fields.length - 1; index >= 0; index -= 1) {
-    const hit = fields[index]!;
-    if (inRect(point.x, point.y, hit)) return { kind: "field", nodeId: hit.nodeId, key: hit.key };
   }
   for (let index = rowHits.length - 1; index >= 0; index -= 1) {
     const hit = rowHits[index]!;

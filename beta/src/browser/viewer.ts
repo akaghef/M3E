@@ -122,17 +122,20 @@ import { DirectSelection } from "../rendering/direct_selection";
 import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands, paintInputFor } from "../rendering/direct_scene";
 
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
-import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
+import { hitTestDirect, hitTestPainted, type PaintedHit, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
 import { AUTHORED_COLORS, branchColor } from "../shared/design_tokens";
 import { DIRECT_THEMES, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageChange } from "../rendering/image_bitmaps";
-import { fieldLeadMetric, layoutFieldHits, referenceIds, NAMELESS, type DecoratedField, type DecoratedToggle } from "../rendering/node_fields";
+import { fieldLeadMetric, layoutFieldHits, NAMELESS, type DecoratedField, type DecoratedToggle } from "../rendering/node_fields";
+import { markRows, PaintContexts } from "../rendering/paint_context";
 import { createFieldEditor, type FieldEditor } from "./field_editor";
-import { carriesTask, extensionsWithTask, TASK_ATTR } from "../shared/task_node";
+import { TASK_ATTR, TASK_EXTENSION, TASK_EXTENSION_REF } from "../shared/task_node";
+import { TASK_LIST_EXTENSION, TASK_LIST_EXTENSION_REF, TASK_LIST_ORDER_ATTR } from "../shared/task_order";
+import { carriesExtensionName, extensionsAfter } from "../shared/record_model/extensions";
 import type { CollapseHit } from "../rendering/common_scene_paint";
-import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
+import type { DirectAnnotation, DirectPart, DirectSceneRequest } from "../rendering/direct_types";
 
 type PublicLayoutOptions = Pick<LayoutOptions, "spacing" | "direction" | "depthAlign" | "edge" | "link">;
 
@@ -324,7 +327,11 @@ function nodeCardSize(node: TreeNode | undefined): { w: number; h: number } | un
   return undefined;
 }
 const meetingCardButton = document.getElementById("component-meeting-card") as HTMLButtonElement | null;
-const taskButton = document.getElementById("component-task") as HTMLButtonElement | null;
+/** Node types that Node PN puts on the selected nodes. Each draws the whole node, so one replaces the other. */
+const nodeTypeButtons = [
+  { button: document.getElementById("component-task") as HTMLButtonElement | null, name: TASK_EXTENSION, ref: TASK_EXTENSION_REF, first: { [TASK_ATTR.status]: "open" } },
+  { button: document.getElementById("component-task-list") as HTMLButtonElement | null, name: TASK_LIST_EXTENSION, ref: TASK_LIST_EXTENSION_REF, first: { [TASK_LIST_ORDER_ATTR]: "due" } },
+];
 
 const DEFAULT_TABULAR_PROPS: TabularComponentProps = {
   density: "regular",
@@ -866,8 +873,17 @@ let directCollapseHits: CollapseHit[] = [];
 const fieldTreeOpen = new Set<string>();
 let directFields: DecoratedField[] = [];
 let directToggles: DecoratedToggle[] = [];
+let directParts: DirectPart[] = [];
 let fieldEditorInstance: FieldEditor | null = null;
 let directRowHits: RowHit[] = [];
+/** What painters read besides their node. Made anew for every drawing. */
+let paintContexts: PaintContexts | null = null;
+/** Switches of painted nodes that only this page knows. Not stored on the map. */
+const nodePaintViews = new Map<string, Record<string, string>>();
+/** Set while the pointer is down on something a painter put in a node's box. `still` never becomes a drag. */
+let paintedPress: { hit: PaintedHit; still: boolean } | null = null;
+/** The row selected last. While its node stays selected, the arrow keys follow the rows. */
+let rowCursor: { listId: string; nodeId: string; index: number } | null = null;
 let paintedAgentBand = "";
 let agentFrameHandle = 0;
 let webglActivationFrame: number | null = null;
@@ -1308,17 +1324,47 @@ function syncNodeComponentUi(): void {
     meetingCardButton.disabled = !selected || isReadOnlyLink() || isFolderNode(selected) || isAliasNode(selected)
       || Boolean(selected.nodeType && selected.nodeType !== "text" && !active) || isTabular;
   }
-  if (taskButton) {
-    const active = carriesTask(selected ?? undefined);
-    taskButton.classList.toggle("is-active", active);
-    taskButton.setAttribute("aria-pressed", String(active));
-    taskButton.disabled = !selected || isReadOnlyLink() || isAliasNode(selected);
+  const typed = nodesForType();
+  for (const { button, name } of nodeTypeButtons) {
+    if (!button) continue;
+    const active = typed.length > 0 && typed.every((node) => carriesExtensionName(node.extensions, name));
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
   }
   if (componentTabularToggleBtn) {
     componentTabularToggleBtn.classList.toggle("is-active", isTabular);
     componentTabularToggleBtn.setAttribute("aria-pressed", isTabular ? "true" : "false");
     componentTabularToggleBtn.disabled = !selected || isAliasNode(selected) || selected.nodeType === "meeting-card" || isMoneyNode(selected);
   }
+}
+
+/** The selected nodes that can carry a node type. An alias draws its target. */
+function nodesForType(): TreeNode[] {
+  if (!map) return [];
+  return [...viewState.selectedNodeIds].flatMap((id) => map!.state.nodes[id] ?? []).filter((node) => !isAliasNode(node));
+}
+
+/** Puts a node type on every selected node, or takes it off when all of them carry it. The values stay (Database_Spec 10.4). */
+function toggleNodeType({ name, ref, first }: (typeof nodeTypeButtons)[number]): void {
+  if (blockReadOnlyAction()) return;
+  const nodes = nodesForType();
+  if (!nodes.length) {
+    setStatus("alias には付けられません。指している node に付けてください。", true);
+    return;
+  }
+  const attach = !nodes.every((node) => carriesExtensionName(node.extensions, name));
+  const touched = { nodes: nodes.map((node) => node.id) };
+  pushUndoSnapshot(touched, ["extensions", "attributes"]);
+  for (const node of nodes) {
+    const next = extensionsAfter(node.extensions, attach ? { add: [ref], remove: nodeTypeButtons.map((type) => type.name) } : { remove: [name] });
+    if (next) node.extensions = next;
+    else delete node.extensions;
+    if (!attach) continue;
+    const attributes = ensureNodeAttributes(node);
+    for (const [key, value] of Object.entries(first)) attributes[key] ||= value;
+  }
+  touchDocument(false, touched);
+  focusBoard(board);
 }
 
 function syncAccessModeUi(): void {
@@ -1911,10 +1957,10 @@ function eventNodeId(target: EventTarget | null): string | null {
 
 let directHoverNodeId: string | null = null;
 
-/** DOM id when the SVG scene still has one; otherwise the paint hit. */
+/** DOM id when the SVG scene still has one; otherwise the paint hit. A row stands for its own node. */
 function paintNodeId(event: { clientX: number; clientY: number; target: EventTarget | null }): string | null {
   const target = event.target instanceof Element ? event.target : null;
-  return eventNodeId(target) ?? directPointerHit(event, target)?.nodeId ?? null;
+  return eventNodeId(target) ?? paintedHitNodeId(paintedHitAt(event)) ?? directPointerHit(event, target)?.nodeId ?? null;
 }
 
 function syncPaintHover(event: PointerEvent): void {
@@ -1922,6 +1968,7 @@ function syncPaintHover(event: PointerEvent): void {
   if (viewState.dragState || viewState.panState || viewState.pinchState) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
+  board.classList.toggle("over-painted-press", Boolean(paintedHitAt(event)));
   const nodeId = paintNodeId(event);
   if (nodeId === directHoverNodeId) return;
   directHoverNodeId = nodeId;
@@ -5326,6 +5373,20 @@ function directClientToWorld(clientX: number, clientY: number): { x: number; y: 
   };
 }
 
+/** What a painter put under the pointer that can be pressed: the field-form mark, a field, or a part. Tree only. */
+function paintedHitAt(event: { clientX: number; clientY: number }): PaintedHit | null {
+  if (viewState.surfaceViewMode !== "tree" || !directRequest) return null;
+  const world = directClientToWorld(event.clientX, event.clientY);
+  return world && hitTestPainted(world, directToggles, directFields.filter((field) => !field.unpainted), directParts);
+}
+
+/** The node a painted hit is about: that of the row, or the one whose box was hit. */
+function paintedHitNodeId(hit: PaintedHit | null): string | null {
+  if (!hit) return null;
+  if (hit.kind !== "part") return hit.nodeId;
+  return "nodeId" in hit.part.act ? hit.part.act.nodeId : hit.part.owner;
+}
+
 function directPointerHit(event: { clientX: number; clientY: number }, target: Element | null): { nodeId?: string; linkId?: string; collapseId?: string } | null {
   // Geometry only. Authoring keeps its own left-button check. NETWORK selects a runtime card on the middle button.
   if (canvas.dataset.directPaint !== "1" || !directRequest) return null;
@@ -5845,8 +5906,8 @@ function syncInlineEditorPosition(): void {
     Object.assign(inlineEditor.input.style, {
       left: `${cameraX + (nodePos.x + ownLabel.x) * zoom}px`, top: `${cameraY + (nodePos.y - nodePos.h / 2 + ownLabel.y) * zoom}px`,
       width: `${ownLabel.w}px`, minWidth: "0", minHeight: `${ownLabel.lineHeight}px`,
-      fontFamily: TEXT_MEASURE_FONT_FAMILY, fontSize: `${ownLabel.fontSize}px`, lineHeight: `${ownLabel.lineHeight}px`, fontWeight: "450",
-      transform: `scale(${zoom})`, transformOrigin: "top left", textAlign: "center",
+      fontFamily: TEXT_MEASURE_FONT_FAMILY, fontSize: `${ownLabel.fontSize}px`, lineHeight: `${ownLabel.lineHeight}px`, fontWeight: String(ownLabel.weight ?? 450),
+      transform: `scale(${zoom})`, transformOrigin: "top left", textAlign: ownLabel.align ?? "center",
     });
     if (!isWebGLRendererActive()) setEditedSvgLabelVisibility(nodeId, false);
     return;
@@ -6111,9 +6172,10 @@ function activeSafeViewport(): { left: number; right: number; top: number; botto
 
 function nudgeNodeIntoView(nodeId: string, options: CameraMoveOptions = {}): boolean {
   const rect = nodeViewportRect(nodeId);
-  if (!rect) {
-    return false;
-  }
+  return rect ? nudgeRectIntoView(rect, options) : false;
+}
+
+function nudgeRectIntoView(rect: { left: number; right: number; top: number; bottom: number }, options: CameraMoveOptions = {}): boolean {
   const safe = activeSafeViewport();
   let dx = 0;
   let dy = 0;
@@ -8137,7 +8199,7 @@ function cachedLayoutNode(state: AppState, id: string, root: string, config: Str
   const key = JSON.stringify([uiLabel(node), node.text, isLatexNode(node), id === root,
     visibleChildren(node).length === 0, explicitNodeLabelWidth(node), defaultWrapCharacters,
     readAgentNode(node), parseNodeComponent(node)?.kind, node.extensions, node.attributes, config,
-    viewState.surfaceViewMode, leadOn]);
+    viewState.surfaceViewMode, leadOn && viewState.surfaceLayoutDirection, currentPaintContexts().key(node)]);
   return layoutMetricCache.get(id, key, () => {
     const metric = measureLayoutNode(state, id, root, config);
     if (!leadOn) return metric;
@@ -8148,8 +8210,9 @@ function cachedLayoutNode(state: AppState, id: string, root: string, config: Str
       surface: "tree",
     });
     if (!painter.fields) return metric;
-    const count = painter.fields(directMeasureInput(node, metric.fontSize || config.fontSize, "tree")).length;
-    const lead = fieldLeadMetric(count);
+    const fontSize = metric.fontSize || config.fontSize;
+    const beside = !/up|down/.test(viewState.surfaceLayoutDirection);
+    const lead = fieldLeadMetric(painter.fields(directMeasureInput(node, fontSize, "tree")).length, fontSize, beside);
     return lead ? { ...metric, lead } : metric;
   });
 }
@@ -8337,7 +8400,7 @@ function buildLayout(state: AppState): LayoutResult {
       const label = diagramLabel(node, nodeStyles);
       const previewLayout = buildFlowPreviewLayout(node);
       const metricKey = JSON.stringify([label, isLatexNode(node), node.text, parseNodeComponent(node)?.kind, nodeCardSize(node), previewLayout?.totalWidth, previewLayout?.totalHeight,
-        node.extensions?.length ? [node.extensions, node.attributes] : null]);
+        node.extensions?.length ? [node.extensions, node.attributes, currentPaintContexts().key(node)] : null]);
       boxSizes[nodeId] = layoutMetricCache.get(nodeId, metricKey, () => {
         const cardSize = ownNodeMeasure(directMeasureInput(node, VIEWER_TUNING.typography.nodeFont, "tree")) ?? nodeCardSize(node);
         if (cardSize) return cardSize;
@@ -8513,6 +8576,24 @@ function directStyleAttributes(node: TreeNode): Record<string, string | undefine
   return attributes;
 }
 
+function currentPaintContexts(): PaintContexts {
+  if (paintContexts) return paintContexts;
+  const state = map!.state;
+  const sigma = sigmaContextFor(state);
+  return paintContexts = new PaintContexts({
+    state,
+    surface: currentSurfaceIsScatterMode() ? "scatter" : "tree",
+    now: Date.now(),
+    readOnly: isReadOnlyLink(),
+    picture: viewState.surfaceViewMode !== "tree",
+    label: uiLabel,
+    derived: (node) => sigma.defsFor(node).length ? evaluateDerived(state, sigma, node.id) : undefined,
+    fieldsOpen: fieldsAreOpen,
+    view: (id) => nodePaintViews.get(id),
+    unloaded: (id) => Boolean(scopeView.entryChildCount(id)),
+  });
+}
+
 function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | "scatter"): NodePaintInput {
   const formula = isLatexNode(node);
   const text = formula ? (node.text || "") : directNodeLabel(node, surface === "scatter");
@@ -8536,6 +8617,7 @@ function directMeasureInput(node: TreeNode, fontSize: number, surface: "tree" | 
     surface,
     isRoot: false,
     zoom: viewState.zoom,
+    ...currentPaintContexts().of(node),
   });
 }
 
@@ -8721,23 +8803,26 @@ function activeFieldEditor(): FieldEditor {
     fieldEditorInstance = createFieldEditor(document.body, {
       worldToClient: fieldWorldToClient,
       readOnly: isReadOnlyLink,
-      onCommit: commitNodeField,
+      onCommit: ({ nodeId, key, owner }, control) => {
+        if (key === ROW_TITLE) applyNodeTextEdit(nodeId, control, "node-text", owner);
+        else commitNodeField(nodeId, key, control, owner);
+      },
       onCancel: () => undefined,
       onToggle: () => {
         const current = fieldEditorInstance?.current();
-        if (current) toggleFieldForm(current.nodeId);
+        if (current && !current.owner) toggleFieldForm(current.nodeId);
       },
     });
   }
   return fieldEditorInstance;
 }
 
-function nodesCarrying(extensionName: string): Array<{ id: string; name: string }> {
+/** Nodes that a reference field can name: those that carry one of these extensions. */
+function nodesCarrying(extensionNames: readonly string[]): Array<{ id: string; name: string }> {
   if (!map) return [];
-  const prefix = `${extensionName}@`;
   const choices: Array<{ id: string; name: string }> = [];
   for (const node of Object.values(map.state.nodes)) {
-    if (!node.extensions?.some((entry) => entry === extensionName || entry.startsWith(prefix))) continue;
+    if (isAliasNode(node) || !extensionNames.some((name) => carriesExtensionName(node.extensions, name))) continue;
     const label = uiLabel(node).trim();
     choices.push({ id: node.id, name: !label || label === node.id ? NAMELESS : label });
   }
@@ -8745,36 +8830,15 @@ function nodesCarrying(extensionName: string): Array<{ id: string; name: string 
   return choices;
 }
 
-function fieldContextFor(state: AppState, node: TreeNode): {
-  refLabels?: Record<string, string>;
-  now: number;
-  fieldsOpen?: boolean;
-  readOnly?: boolean;
-} {
-  const painter = resolvePainter({
-    extensions: node.extensions,
-    nodeType: node.nodeType || "text",
-    isRoot: node.id === currentScopeRootId() && viewState.surfaceViewMode === "tree",
-    surface: viewState.surfaceViewMode === "scatter" ? "scatter" : "tree",
-  });
-  const refLabels: Record<string, string> = {};
-  for (const key of painter.references ?? []) {
-    for (const id of referenceIds(node.attributes?.[key], (candidate) => Boolean(state.nodes[candidate]))) {
-      const target = state.nodes[id];
-      if (!target) continue;
-      const label = uiLabel(target).trim();
-      refLabels[id] = !label || label === id ? NAMELESS : label;
-    }
-  }
-  return {
-    ...(Object.keys(refLabels).length ? { refLabels } : {}),
-    now: Date.now(),
-    ...(fieldsAreOpen(node.id) ? { fieldsOpen: true } : {}),
-    ...(isReadOnlyLink() ? { readOnly: true } : {}),
-  };
+/** Runs an edit made in the box of a node, and leaves that box where it was on the screen. */
+function keepInPlace(nodeId: string, edit: () => void): void {
+  const before = nodeViewportAnchor(nodeId);
+  edit();
+  preserveNodeViewportAnchor(nodeId, before);
 }
 
-function commitNodeField(nodeId: string, key: string, control: string): void {
+/** `owner` is the node in whose box the field was edited, when that is another node. */
+function commitNodeField(nodeId: string, key: string, control: string, owner = nodeId): void {
   if (!map || isReadOnlyLink()) return;
   const node = map.state.nodes[nodeId];
   if (!node) return;
@@ -8795,22 +8859,24 @@ function commitNodeField(nodeId: string, key: string, control: string): void {
   const attrs = ensureNodeAttributes(node);
   if (stored === null) delete attrs[key];
   else attrs[key] = stored;
-  touchDocument(false, { nodes: [nodeId] });
+  keepInPlace(owner, () => touchDocument(false, { nodes: [nodeId] }));
 }
 
-function openNodeField(nodeId: string, key: string): void {
+function openNodeField(nodeId: string, key: string, owner?: string): void {
   if (isReadOnlyLink()) return;
-  const field = directFields.find((item) => item.nodeId === nodeId && item.key === key);
+  const field = directFields.find((item) => item.nodeId === nodeId && item.key === key && item.owner === owner);
   if (!field) return;
   activeFieldEditor().open({
     nodeId,
     key,
+    owner,
     editor: field.editor,
     control: field.control,
     options: field.options,
     optionLabels: field.optionLabels,
-    choices: field.refExtension ? nodesCarrying(field.refExtension) : undefined,
+    choices: field.refExtensions ? nodesCarrying(field.refExtensions) : undefined,
     anchor: { x: field.x, y: field.y, w: field.w, h: field.h },
+    fontSize: field.fontSize,
   });
 }
 
@@ -8829,29 +8895,108 @@ function toggleFieldForm(nodeId: string): void {
   if (session) fieldEditorInstance!.commit();
   if (fieldTreeOpen.has(nodeId)) fieldTreeOpen.delete(nodeId);
   else fieldTreeOpen.add(nodeId);
-  render();
+  keepInPlace(nodeId, render);
   if (session?.nodeId === nodeId) openNodeField(nodeId, session.key);
 }
 
+/** Changes how this page shows a node. Nothing is saved. */
+function showNodeView(nodeId: string, name: string, value: string): void {
+  nodePaintViews.set(nodeId, { ...nodePaintViews.get(nodeId), [name]: value });
+  keepInPlace(nodeId, render);
+}
+
+/** Key of the field editor's session while it edits the text of a row's node. */
+const ROW_TITLE = "$text";
+
+function rowIds(listId: string): string[] {
+  return directRequest?.nodes.find((node) => node.id === listId)?.rows?.rows.map((row) => row.nodeId) ?? [];
+}
+
+function rowPart(listId: string, nodeId: string): DirectPart | undefined {
+  return directParts.find(({ owner, act }) => owner === listId && act.kind === "select" && act.nodeId === nodeId);
+}
+
+function currentRow(): { listId: string; nodeId: string; index: number } | null {
+  return rowCursor && viewState.surfaceViewMode === "tree" && rowCursor.nodeId === viewState.selectedNodeId
+    && directRequest?.nodes.some((node) => node.id === rowCursor!.listId) ? rowCursor : null;
+}
+
+function selectRow(listId: string, nodeId: string, keys: { toggle: boolean; range: boolean }): void {
+  const ids = rowIds(listId);
+  if (keys.range) setRangeSelection(nodeId, ids);
+  else selectByPointerModifiers(nodeId, keys);
+  rowCursor = { listId, nodeId, index: ids.indexOf(nodeId) };
+}
+
+function moveRow(row: { listId: string; nodeId: string; index: number }, direction: -1 | 1, extend: boolean): void {
+  const at = rowIds(row.listId).indexOf(row.nodeId);
+  // A task that was finished may have left the list. The one that took its place is then the next one down.
+  selectRowAt(row.listId, at >= 0 ? at + direction : row.index + Math.min(0, direction), extend);
+}
+
+/** Selects the row at a place, or the nearest one there is. An empty list is selected itself. */
+function selectRowAt(listId: string, index: number, extend = false): void {
+  const ids = rowIds(listId);
+  const nodeId = ids[Math.min(ids.length - 1, Math.max(0, index))];
+  if (!nodeId) {
+    selectNode(listId);
+    return;
+  }
+  selectRow(listId, nodeId, { toggle: false, range: extend });
+  const part = rowPart(listId, nodeId);
+  if (!part) return;
+  const { left, right } = activeSafeViewport();
+  const top = viewState.cameraY + part.y * viewState.zoom;
+  // Rows can be wider than the window. Moving along them never moves the map sideways.
+  nudgeRectIntoView({ left, right, top, bottom: top + part.h * viewState.zoom });
+}
+
+/** Edits the text of a row's node where the row shows it. */
+function editRowTitle(listId: string, nodeId: string): void {
+  const part = rowPart(listId, nodeId);
+  const box = directRequest?.nodes.find((node) => node.id === listId)?.visual;
+  const node = map?.state.nodes[nodeId];
+  if (!part || part.act.kind !== "select" || !box || !node || isReadOnlyLink()) return;
+  const { x, y, w, lineHeight, fontSize } = part.act.label;
+  activeFieldEditor().open({
+    nodeId, key: ROW_TITLE, owner: listId, editor: "string", fontSize,
+    control: editInputForMarkdownLinkNode({ text: node.text || "", link: node.link || "", attributes: node.attributes || {} }),
+    anchor: { x: box.x + x, y: box.y + y, w, h: lineHeight },
+  });
+}
+
+/** Goes to a node where it stands in the tree: opens what hides it, selects it, and brings it to the middle. */
+function revealNode(nodeId: string): void {
+  if (!map?.state.nodes[nodeId]) return;
+  const { nodes, rootId } = map.state;
+  const scopeId = edgeScopeRootOf(nodes, rootId, nodeId) || rootId;
+  if (scopeId !== normalizedCurrentScopeId()) EnterScopeCommand(scopeId);
+  for (let id = nodes[nodeId]!.parentId; id && id !== scopeId; id = nodes[id]?.parentId ?? null) viewState.collapsedIds.delete(id);
+  setSingleSelection(nodeId, false);
+  render();
+  centerOnNode(nodeId);
+  focusBoard(board);
+}
+
 function decorateDirectFields(layout: LayoutResult, request: DirectSceneRequest): void {
-  const byId = new Map(request.nodes.map((node) => [node.id, node]));
+  const inputs = new Map(request.nodes.map((node) => [node.id, { painter: resolvePainter(node), node }]));
   const decorated = layoutFieldHits({
     nodes: request.nodes,
     leads: layout.leads,
     fieldsOpen: fieldsAreOpen,
     regionsFor: (id) => {
-      const node = byId.get(id);
-      if (!node) return null;
-      const painter = resolvePainter(node);
+      const { painter, node } = inputs.get(id)!;
       return painter.fields?.(paintInputFor(node)) ?? null;
+    },
+    rowRegionsFor: (id) => {
+      const { painter, node } = inputs.get(id)!;
+      return painter.rowFields?.(paintInputFor(node)) ?? null;
     },
   });
   directFields = decorated.fields;
   directToggles = decorated.toggles;
-  const painted = decorated.fields.filter((field) => fieldsAreOpen(field.nodeId));
-  if (painted.length) {
-    request.fields = painted.map(({ nodeId, key, text, x, y, w, h }) => ({ nodeId, key, text, x, y, w, h }));
-  }
+  const painted = decorated.fields.filter((field) => !field.owner && fieldsAreOpen(field.nodeId));
+  if (painted.length) request.fields = painted;
   if (decorated.toggles.length) request.toggles = decorated.toggles;
 }
 
@@ -8869,6 +9014,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     directCollapseHits = [];
     directFields = [];
     directToggles = [];
+    directParts = [];
     directRowHits = [];
     if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
     agentFrameHandle = 0;
@@ -8885,6 +9031,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   viewerFilter.enterMap(LOCAL_MAP_ID);
   const structuredMode = structuredSurfaceMode() || "tree";
   const pos = layout.pos;
+  const filteredOut = (id: string, kind: "node" | "link" = "node"): boolean => {
+    const { result } = viewerFilter.getSnapshot();
+    return result.active && !(kind === "link" ? result.links : result.nodes).has(id);
+  };
   const request = collectDirectScene({
     stateNodes: state.nodes,
     links: state.links || {},
@@ -8913,8 +9063,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     scriptNode: (id) => scriptPaint.node(id),
     scriptEdge: (source, target, linkId) => scriptPaint.edge(source, target, linkId),
     dimmed: (id, kind = "node") => {
-      const { result } = viewerFilter.getSnapshot();
-      return result.active && !(kind === "link" ? result.links : result.nodes).has(id);
+      if (kind === "node" && state.nodes[id] && currentPaintContexts().of(state.nodes[id]!)?.rows) return false;
+      return filteredOut(id, kind);
     },
     parentPath: (parent, child) => {
       const routed = layoutEdgePath(structuredMode, parent, child);
@@ -8927,7 +9077,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     onGraph: (key, link, source, target) => lineSelection.graph(key, link, source, target),
     onParent: (parent, child) => lineSelection.parent(parent, child),
     annotations: directAnnotations(state),
-    fieldContext: (node) => fieldContextFor(state, node),
+    fieldContext: (node) => {
+      const context = currentPaintContexts().of(node);
+      return context?.rows ? { ...context, rows: markRows(context.rows, (id) => viewState.selectedNodeIds.has(id), filteredOut) } : context;
+    },
     zoom: viewState.zoom,
     derived: (node) => {
       const sigma = sigmaContextFor(state);
@@ -8999,10 +9152,12 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directRequest = request;
   directCollapseHits = built.collapseHits;
   directRowHits = built.rowHits;
+  directParts = built.parts;
   // The SVG scene is empty, so the filter reads the nodes and graph links that were painted.
+  const paintedIds = new Set(request.nodes.flatMap((node) => [node.id, ...(node.rows?.rows.map((row) => row.nodeId) ?? [])]));
   viewerFilter.setScene(LOCAL_MAP_ID, {
-    nodes: request.nodes.flatMap((node) => {
-      const source = state.nodes[node.id];
+    nodes: [...paintedIds].flatMap((id) => {
+      const source = state.nodes[id];
       return source ? [{ id: source.id, attributes: source.attributes }] : [];
     }),
     links: request.edges.flatMap((edge) => {
@@ -9089,8 +9244,23 @@ function render(incremental = false): void {
   }
 }
 
+let paintedDay = "";
+/** Words such as 「あす」 turn at midnight, also on a page that nobody touches or that slept through it. */
+function refreshAfterMidnight(): void {
+  if (map && paintedDay && paintedDay !== new Date().toDateString()) scheduleRender();
+}
+function awaitMidnight(): void {
+  const midnight = new Date();
+  midnight.setHours(24, 0, 1, 0);
+  window.setTimeout(() => { refreshAfterMidnight(); awaitMidnight(); }, midnight.getTime() - Date.now());
+}
+awaitMidnight();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refreshAfterMidnight(); });
+
 function renderScene(incremental: boolean): void {
   patchDocumentScene = null; retainedTree = null;
+  paintContexts = null;
+  paintedDay = new Date().toDateString();
   if (map) { agentNodePresence.change(map.state, undefined, true); aliasIndex.change(map.state,undefined,true); }
   scopeView.guardScope();
   prepareConcretenessView();
@@ -10782,6 +10952,15 @@ function refreshDisperseSelection(request: DirectSceneRequest, selection: Direct
   updateDirectPaint({ commands }, changed);
 }
 
+/** Rows show the selection too, so a node that draws one of the changed nodes is painted again with them. */
+function markSelectedRows(request: DirectSceneRequest, changed: Set<string>): void {
+  for (const node of request.nodes) {
+    if (!node.rows?.rows.some((row) => changed.has(row.nodeId))) continue;
+    for (const row of node.rows.rows) row.selected = viewState.selectedNodeIds.has(row.nodeId);
+    changed.add(node.id);
+  }
+}
+
 function scheduleSelectionRefresh(): void {
   if (!lastLayout || webglPaintedLink !== selectedGraphLinkId) {
     scheduleRender();
@@ -10799,6 +10978,7 @@ function scheduleSelectionRefresh(): void {
       changed.add(webglPaintedPrimary); changed.add(viewState.selectedNodeId);
     }
     changed.delete("");
+    if (directRequest) markSelectedRows(directRequest, changed);
     if (directSelection && directRequest) {
       refreshDisperseSelection(directRequest, directSelection, changed);
     } else if (changed.size && !webgl && canvas.dataset.directPaint === "1" && directRequest) {
@@ -10853,6 +11033,7 @@ function setSingleSelection(nodeId: string, renderNow = true): void {
   if (!isNodeInScope(nodeId)) {
     return;
   }
+  rowCursor = null;
   viewState.selectedLinkId = "";
   selectedGraphLinkId = null;
   lineSelection.node(nodeId);
@@ -10866,18 +11047,19 @@ function setSingleSelection(nodeId: string, renderNow = true): void {
   }
 }
 
-function getVisibleRangeSelection(anchorId: string, targetId: string): Set<string> {
-  const anchorIndex = visibleOrder.indexOf(anchorId);
-  const targetIndex = visibleOrder.indexOf(targetId);
+function getVisibleRangeSelection(anchorId: string, targetId: string, order: readonly string[] = visibleOrder): Set<string> {
+  const anchorIndex = order.indexOf(anchorId);
+  const targetIndex = order.indexOf(targetId);
   if (anchorIndex < 0 || targetIndex < 0) {
     return new Set([targetId]);
   }
   const start = Math.min(anchorIndex, targetIndex);
   const end = Math.max(anchorIndex, targetIndex);
-  return new Set(visibleOrder.slice(start, end + 1));
+  return new Set(order.slice(start, end + 1));
 }
 
-function setRangeSelection(targetId: string): void {
+function setRangeSelection(targetId: string, order: readonly string[] = visibleOrder): void {
+  rowCursor = null;
   lineSelection.node(targetId);
   viewState.selectedLinkId = "";
   selectedGraphLinkId = null;
@@ -10890,13 +11072,14 @@ function setRangeSelection(targetId: string): void {
   }
   viewState.selectedNodeId = targetId;
   viewState.selectionAnchorId = anchorId;
-  viewState.selectedNodeIds = getVisibleRangeSelection(anchorId, targetId);
+  viewState.selectedNodeIds = getVisibleRangeSelection(anchorId, targetId, order);
   viewState.selectedNodeIds.add(targetId);
   syncV4Panel(false);
   scheduleSelectionRefresh();
 }
 
 function toggleNodeSelection(nodeId: string): void {
+  rowCursor = null;
   lineSelection.node(nodeId);
   viewState.selectedLinkId = "";
   selectedGraphLinkId = null;
@@ -13610,9 +13793,14 @@ function touchNodeFields(ids: string[], fields: string[]): void {
   touchDocument(true,patch.touches,false,patch);
 }
 
-function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | "alias-label" | "target-text" = "node-text"): boolean {
+/** `shownIn` is the node in whose box the text was edited: a row stands in the box of another node. */
+function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | "alias-label" | "target-text" = "node-text", shownIn = nodeId): boolean {
   const node = getNode(nodeId);
-  const viewportAnchorBefore = nodeViewportAnchor(nodeId);
+  const viewportAnchorBefore = nodeViewportAnchor(shownIn);
+  const settle = (): void => {
+    preserveNodeViewportAnchor(shownIn, viewportAnchorBefore);
+    if (shownIn === nodeId) nudgeNodeIntoView(nodeId, { animate: false });
+  };
   const next = String(nextRaw || "").trim();
   if (next === "") {
     setStatus("Node text cannot be empty.", true);
@@ -13634,8 +13822,7 @@ function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | 
       target.text = next;
       const aliases = syncAliasDisplayForTarget(target.id);
       touchNodeFields([target.id,...aliases],["text"]);
-      preserveNodeViewportAnchor(nodeId, viewportAnchorBefore);
-      nudgeNodeIntoView(nodeId, { animate: false });
+      settle();
       return true;
     }
     if ((node.aliasLabel || node.text) === next) {
@@ -13645,8 +13832,7 @@ function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | 
     node.aliasLabel = next;
     node.text = next;
     touchNodeFields([node.id],["text","aliasLabel"]);
-    preserveNodeViewportAnchor(nodeId, viewportAnchorBefore);
-    nudgeNodeIntoView(nodeId, { animate: false });
+    settle();
     return true;
   }
   if (mode === "node-text") {
@@ -13670,8 +13856,7 @@ function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | 
     node.attributes = applied.attributes;
     const aliases = syncAliasDisplayForTarget(node.id);
     touchNodeFields([node.id,...aliases],["text","link","attributes"]);
-    preserveNodeViewportAnchor(nodeId, viewportAnchorBefore);
-    nudgeNodeIntoView(nodeId, { animate: false });
+    settle();
     return true;
   }
   if (node.text === next) {
@@ -13683,8 +13868,7 @@ function applyNodeTextEdit(nodeId: string, nextRaw: string, mode: "node-text" | 
   node.text = next;
   const aliases = syncAliasDisplayForTarget(node.id);
   touchNodeFields([node.id,...aliases],["text"]);
-  preserveNodeViewportAnchor(nodeId, viewportAnchorBefore);
-  nudgeNodeIntoView(nodeId, { animate: false });
+  settle();
   return true;
 }
 
@@ -14137,6 +14321,8 @@ function deleteSelected(): void {
   }
 
   if (scopeView.refusesDelete(deletableRoots, map!.state.nodes)) return;
+  const row = currentRow();
+  const rowAt = row ? rowIds(row.listId).indexOf(row.nodeId) : -1;
   const firstRootParentId = getNode(deletableRoots[0]!).parentId;
   const sortedRoots = [...deletableRoots].sort((a, b) => nodeDepth(b) - nodeDepth(a));
   pushUndoSnapshot();
@@ -14179,6 +14365,8 @@ function deleteSelected(): void {
   }
   touchDocument();
   flushAutosaveNow();
+  // Deleting in a list goes on in that list.
+  if (row && map!.state.nodes[row.listId]) selectRowAt(row.listId, rowAt);
 }
 
 function toggleCollapse(): void {
@@ -16886,22 +17074,7 @@ meetingCardButton?.addEventListener("click", () => {
   focusBoard(board);
 });
 
-taskButton?.addEventListener("click", () => {
-  if (taskButton.disabled || !map || !viewState.selectedNodeId || isReadOnlyLink()) return;
-  const node = getNode(viewState.selectedNodeId);
-  if (isAliasNode(node)) return;
-  const attach = !carriesTask(node);
-  pushUndoSnapshot({ nodes: [node.id] }, ["extensions", "attributes"]);
-  const next = extensionsWithTask(node.extensions, attach);
-  if (next) node.extensions = next;
-  else delete node.extensions;
-  if (attach) {
-    const attrs = ensureNodeAttributes(node);
-    if (!attrs[TASK_ATTR.status]) attrs[TASK_ATTR.status] = "open";
-  }
-  touchDocument(false, { nodes: [node.id] });
-  focusBoard(board);
-});
+for (const type of nodeTypeButtons) type.button?.addEventListener("click", () => toggleNodeType(type));
 
 componentTabularToggleBtn?.addEventListener("click", () => {
   toggleSelectedTabularComponent();
@@ -17451,26 +17624,8 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
         focusBoard(board);
         return;
       }
-      const fieldHit = hitTestDirect([], [], [], world, 8, [], directFields.filter((field) => !field.unpainted), directToggles);
-      if (fieldHit?.kind === "field" || fieldHit?.kind === "toggle-fields") {
-        event.preventDefault();
-        event.stopPropagation();
-        if (isReadOnlyLink()) {
-          setSingleSelection(fieldHit.nodeId, false);
-          focusBoard(board);
-          return;
-        }
-        beginStructureNodeDrag(
-          fieldHit.nodeId,
-          event,
-          event.currentTarget as Element,
-          fieldHit.kind === "toggle-fields"
-            ? { kind: "toggle-fields" }
-            : { kind: "field", key: fieldHit.key, tree: fieldsAreOpen(fieldHit.nodeId) },
-        );
-        return;
-      }
     }
+    if (beginPaintedPress(event, webglCanvas)) return;
   }
   const hit = webglProjection.hitTest(event.clientX, event.clientY);
   if (!hit) {
@@ -17630,11 +17785,7 @@ webglCanvas?.addEventListener("dblclick", (event: MouseEvent) => {
   if (hit?.kind !== "node") {
     return;
   }
-  if (fieldEditorInstance?.current()?.nodeId === hit.nodeId) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
+  if (editPaintedAt(event)) return;
   event.preventDefault();
   event.stopPropagation();
   selectNode(hit.nodeId);
@@ -17703,6 +17854,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
     focusBoard(board);
     return;
   }
+  if (event.button === 0 && beginPaintedPress(event, canvas)) return;
   const directHit = directPointerHit(event, targetEl);
   const linkId = targetEl?.getAttribute("data-link-id") ?? directHit?.linkId ?? null;
   if (map && currentSurfaceIsScatterMode() && linkId && event.button === 0) {
@@ -17792,10 +17944,11 @@ function beginStructureNodeDrag(
   nodeId: string,
   event: PointerEvent,
   surface: Element,
-  fieldAction?: { kind: "field" | "toggle-fields"; key?: string; tree?: boolean },
+  press: typeof paintedPress = null,
 ): void {
   event.stopPropagation();
   cancelCameraMotion();
+  paintedPress = press;
   viewState.dragState = {
     mode: "structure",
     pointerId: event.pointerId,
@@ -17809,10 +17962,51 @@ function beginStructureNodeDrag(
     dragged: false,
     toggleKey: event.ctrlKey || event.metaKey,
     shiftKey: event.shiftKey,
-    fieldAction,
   };
   surface.setPointerCapture(event.pointerId);
   focusBoard(board);
+}
+
+/**
+ * A press on something a painter put in a node's box. It acts when the pointer is released in place.
+ * A field of a card lets a moving pointer drag the card; a box beside it, a row and a button do not.
+ */
+function beginPaintedPress(event: PointerEvent, surface: Element): boolean {
+  const hit = paintedHitAt(event);
+  if (!hit) return false;
+  event.preventDefault();
+  const owner = hit.kind === "part" ? hit.part.owner : hit.kind === "field" ? hit.owner : undefined;
+  const nodeId = owner ?? paintedHitNodeId(hit)!;
+  beginStructureNodeDrag(nodeId, event, surface, { hit, still: Boolean(owner) || fieldsAreOpen(nodeId) || isReadOnlyLink() });
+  return true;
+}
+
+function finishPaintedPress(hit: PaintedHit, keys: { toggle: boolean; range: boolean }): void {
+  const act = hit.kind === "part" ? hit.part.act : hit;
+  const owner = hit.kind === "part" ? hit.part.owner : hit.kind === "field" ? hit.owner : undefined;
+  const nodeId = paintedHitNodeId(hit)!;
+  if (owner && owner !== nodeId) selectRow(owner, nodeId, keys);
+  // A switch of the list leaves the chosen row chosen, so that its new place can be seen.
+  else if (!owner || currentRow()?.listId !== owner) selectByPointerModifiers(nodeId, keys);
+  pinMarkdownHoverPreviewForNode(nodeId);
+  focusBoard(board);
+  // With a modifier key a press selects and does nothing else.
+  if (keys.toggle || keys.range) return;
+  if (act.kind === "toggle-fields") toggleFieldForm(nodeId);
+  else if (act.kind === "field") openNodeField(nodeId, act.key, owner);
+  else if (act.kind === "reveal") revealNode(nodeId);
+  else if (act.kind === "set") commitNodeField(nodeId, act.key, act.value);
+  else if (act.kind === "view") showNodeView(nodeId, act.name, act.value);
+}
+
+/** A double click on a row edits its title there. Everything else a painter put here acted on the first click. */
+function editPaintedAt(event: MouseEvent): boolean {
+  const hit = paintedHitAt(event);
+  if (!hit) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  if (hit.kind === "part" && hit.part.act.kind === "select") editRowTitle(hit.part.owner, hit.part.act.nodeId);
+  return true;
 }
 
 function updateStructureNodeDrag(event: PointerEvent): void {
@@ -17820,7 +18014,7 @@ function updateStructureNodeDrag(event: PointerEvent): void {
   if (!drag || drag.mode !== "structure" || drag.pointerId !== event.pointerId) return;
   if (!drag.dragged && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < VIEWER_TUNING.drag.reparentThreshold) return;
   drag.dragged = true;
-  if (drag.fieldAction?.tree) return;
+  if (paintedPress?.still) return;
   drag.proposal = proposeDropForSources(drag.sourceRootIds, event.clientX, event.clientY);
   dragOverlayFrame.invalidate();
 }
@@ -17835,6 +18029,7 @@ function cancelStructureNodeDrag(event?: PointerEvent): void {
   const drag = viewState.dragState;
   if (!drag || drag.mode !== "structure" || (event && drag.pointerId !== event.pointerId)) return;
   viewState.dragState = null;
+  paintedPress = null;
   releaseNodeDragCapture(drag.pointerId);
   dragOverlayFrame.invalidate();
 }
@@ -17903,12 +18098,18 @@ function finishNodeDrag(event: PointerEvent): void {
     // or missing. Never commit a stale preview from a previous target.
     updateStructureNodeDrag(event);
   }
-  const { sourceNodeId, sourceRootIds, proposal, dragged, mode, fieldAction } = viewState.dragState;
+  const { sourceNodeId, sourceRootIds, proposal, dragged, mode } = viewState.dragState;
   const { toggleKey, shiftKey } = viewState.dragState;
+  const press = paintedPress;
   viewState.dragState = null;
+  paintedPress = null;
   releaseNodeDragCapture(event.pointerId);
   dragOverlayFrame.invalidate();
 
+  if (!dragged && press) {
+    finishPaintedPress(press.hit, { toggle: toggleKey, range: shiftKey });
+    return;
+  }
   if (!dragged) {
     selectByPointerModifiers(sourceNodeId, {
       toggle: toggleKey,
@@ -17916,13 +18117,9 @@ function finishNodeDrag(event: PointerEvent): void {
     });
     pinMarkdownHoverPreviewForNode(sourceNodeId);
     focusBoard(board);
-    if (fieldAction && !isReadOnlyLink()) {
-      if (fieldAction.kind === "toggle-fields") toggleFieldForm(sourceNodeId);
-      else if (fieldAction.key) openNodeField(sourceNodeId, fieldAction.key);
-    }
     return;
   }
-  if (fieldAction?.tree) {
+  if (press?.still) {
     focusBoard(board);
     return;
   }
@@ -17983,6 +18180,7 @@ canvas.addEventListener("pointercancel", finishNodeDrag);
 canvas.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 webglCanvas?.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 function openInlineEditAt(event: MouseEvent): void {
+  if (editPaintedAt(event)) return;
   const nodeId = paintNodeId(event);
   if (!map || !nodeId) return;
   selectNode(nodeId);
@@ -18130,6 +18328,7 @@ function handleDirectBoardPointer(event: PointerEvent): boolean {
   // #paint-canvas does not receive hits. The cleared SVG still covers the picture, so a click on it uses the paint hit test.
   if (!target || (target !== board && target !== paintCanvas && target !== canvas)) return false;
   if (target.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return false;
+  if (beginPaintedPress(event, canvas)) return true;
   const hit = directPointerHit(event, target);
   if (hit?.linkId && map) {
     event.preventDefault();
@@ -18534,6 +18733,32 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     event.preventDefault();
     showTemplateCompletion();
     return;
+  }
+
+  const row = currentRow();
+  if (row && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      moveRow(row, event.key === "ArrowUp" ? -1 : 1, event.shiftKey);
+      return;
+    }
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      selectNode(row.listId);
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      revealNode(row.nodeId);
+      return;
+    }
+    if (event.key === "Enter" || event.key === "F2") {
+      event.preventDefault();
+      editRowTitle(row.listId, row.nodeId);
+      return;
+    }
+    // These change what stands beside the node in the tree, so go there first.
+    if (["tab", "b", "e"].includes(event.key.toLowerCase())) revealNode(row.nodeId);
   }
 
   if (
@@ -19497,6 +19722,11 @@ function m3ePaintRead(): Record<string, unknown> | null {
       };
     })(),
     rows: directRowHits.map((hit) => ({ ...hit, viewport: paintViewportBox(hit.x, hit.y, hit.w, hit.h) })),
+    fields: directFields.map(({ nodeId, key, owner, value, control, unpainted, x, y, w, h }) => ({
+      nodeId, key, owner, value, control, unpainted, viewport: paintViewportBox(x, y, w, h),
+    })),
+    fieldToggles: directToggles.map(({ nodeId, open, x, y, w, h }) => ({ nodeId, open, viewport: paintViewportBox(x, y, w, h) })),
+    parts: directParts.map(({ owner, act, x, y, w, h }) => ({ owner, act, viewport: paintViewportBox(x, y, w, h) })),
     tabularCount: request.nodes.filter((node) => node.table).length,
     tabularTexts: request.nodes.filter((node) => node.table).flatMap((node) => textsByNode.get(node.id) || []),
     reorderLine: (() => {

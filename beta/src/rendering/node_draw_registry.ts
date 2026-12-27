@@ -2,8 +2,9 @@ import type { Lineage } from "./agent_appearance";
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
 import { DEFAULT_THEME } from "./paint_factory";
-import type { FieldRegion } from "./node_fields";
+import type { FieldRegion, RowFieldRegion } from "./node_fields";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
+import type { TreeNode } from "../shared/types";
 
 export type DirectSurface = "tree" | "scatter";
 
@@ -22,8 +23,62 @@ export interface NodeDerivedValues {
   labelOffsetY?: number;
 }
 
+/** Another node as one row in the box of the node that draws it. The common side fills it in; no painter looks one up. */
+export interface PaintRow {
+  nodeId: string;
+  text: string;
+  attributes: Record<string, string | undefined>;
+  /** Names of the nodes between the drawing node and this one, from the top. */
+  place: string[];
+  refLabels?: Record<string, string>;
+  derived?: NodeDerivedValues;
+  selected?: boolean;
+  /** A view filter leaves this node out. */
+  dimmed?: boolean;
+}
+
+export interface PaintRows {
+  rows: PaintRow[];
+  /** Finished counts, under the names the node type gave them. */
+  counts: Record<string, number>;
+}
+
+/** What gathering rows may read: the map, and how this page shows the node. */
+export interface RowSource {
+  state: { nodes: Record<string, TreeNode>; rootId: string };
+  nodeId: string;
+  view: Readonly<Record<string, string>>;
+  now: number;
+  /** True for a scope whose inside this page has not loaded. */
+  unloaded(scopeRootId: string): boolean;
+}
+
+export interface GatheredRows {
+  rows: Array<{ nodeId: string; path: string[] }>;
+  counts: Record<string, number>;
+}
+
+/** What pressing a part of a node's box does. The common side carries it out. */
+export type PaintAct =
+  /** Select the node of a row. A double click edits its text in `label`. */
+  | { kind: "select"; nodeId: string; label: LabelBox }
+  /** Go to a node in the tree. */
+  | { kind: "reveal"; nodeId: string }
+  /** Write a field of this node. */
+  | { kind: "set"; key: string; value: string }
+  /** Change how this page shows this node. Nothing is saved. */
+  | { kind: "view"; name: string; value: string };
+
+export interface PaintPart {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  act: PaintAct;
+}
+
 /**
- * Everything a node painter may read. No DOM, no other nodes.
+ * Everything a node painter may read. No DOM, no other nodes: `rows` holds finished values.
  * `width` and `height` are the rectangle the painter draws inside.
  */
 export interface NodePaintInput {
@@ -63,6 +118,12 @@ export interface NodePaintInput {
   /** The decomposed field column is open on the Tree surface. */
   fieldsOpen?: boolean;
   readOnly?: boolean;
+  /** The surface only shows the box. Nothing in it can be pressed, so the painter draws no button. */
+  picture?: boolean;
+  /** Present when the painter gathers rows. */
+  rows?: PaintRows;
+  /** How this page shows the node, by switch name. Set by the acts of `parts`. */
+  view?: Readonly<Record<string, string>>;
 }
 
 /** Circle in the painter's box, origin at the visual top-left. The common side uses it for edge ends. */
@@ -79,6 +140,10 @@ export interface LabelBox {
   w: number;
   fontSize: number;
   lineHeight: number;
+  /** Absent is centred. */
+  align?: "left";
+  /** Font weight. Absent is that of plain text. */
+  weight?: number;
 }
 
 export interface NodePainter {
@@ -93,7 +158,7 @@ export interface NodePainter {
   layout?: "default" | "own" | "own-in-box";
   /** Surfaces that still draw SVG measure and draw this content in their own way. */
   directOnly?: boolean;
-  /** Where the centred label stands in a box of its own. The label editor is laid over it. */
+  /** Where the label stands in a box of its own. The label editor is laid over it. */
   labelBox?(input: NodePaintInput): LabelBox;
   /** Ask the common side for reference names, the clock, and the open flag. */
   fieldContext?: boolean;
@@ -101,6 +166,15 @@ export interface NodePainter {
   references?: readonly string[];
   /** Node-local hit boxes and the editor kind for each definition field. */
   fields?(input: NodePaintInput): FieldRegion[];
+  /**
+   * Other nodes this node draws in its own box. Pure. The common side calls it before measure and draw,
+   * and hands them the finished rows (Database_Spec 10.6).
+   */
+  rows?(source: RowSource): GatheredRows;
+  /** Hit boxes of the fields of those rows. A change is written to the node of the row. */
+  rowFields?(input: NodePaintInput): RowFieldRegion[];
+  /** Pressable parts of the box. A later part lies over an earlier one. Tree only, like the fields. */
+  parts?(input: NodePaintInput): PaintPart[];
   /**
    * Control text from the editor to the stored attribute.
    * Null deletes an optional field. The caller skips the write when nothing changed.
@@ -271,5 +345,8 @@ export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePain
     ...(partial.now !== undefined ? { now: partial.now } : {}),
     ...(partial.fieldsOpen !== undefined ? { fieldsOpen: partial.fieldsOpen } : {}),
     ...(partial.readOnly !== undefined ? { readOnly: partial.readOnly } : {}),
+    ...(partial.picture !== undefined ? { picture: partial.picture } : {}),
+    ...(partial.rows !== undefined ? { rows: partial.rows } : {}),
+    ...(partial.view !== undefined ? { view: partial.view } : {}),
   };
 }

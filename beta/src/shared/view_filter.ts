@@ -1,4 +1,4 @@
-import { attributeScore, VIEW_FILTER_AXES, type FilterAxis, type FilterValue } from "./view_filter_axes";
+import { attributeScore, rankScore, VIEW_FILTER_AXES, type FilterAxis, type FilterValue } from "./view_filter_axes";
 export interface FilterNode { id: string; attributes?: Record<string, string> }
 export interface FilterLink extends FilterNode { sourceNodeId: string; targetNodeId: string }
 export interface FilterInput { nodes: readonly FilterNode[]; links: readonly FilterLink[] }
@@ -10,8 +10,16 @@ export interface FilterResult {
 }
 export const defaultFilterSelection = (axes = VIEW_FILTER_AXES): FilterSelection =>
   Object.fromEntries(axes.map(axis => [axis.id, Array.isArray(axis.all) ? [...axis.all] : axis.all]));
+function heldKey(node: FilterNode, axis: FilterAxis): string | undefined {
+  return axis.keys.find(key => node.attributes?.[key] != null);
+}
 export function attributeValue(node: FilterNode, axis: FilterAxis): string | undefined {
-  return axis.keys.map(key => node.attributes?.[key]).find(value => value != null);
+  const key = heldKey(node, axis);
+  return key === undefined ? undefined : node.attributes?.[key];
+}
+function scoreOf(node: FilterNode, axis: FilterAxis): number {
+  const key = heldKey(node, axis), raw = attributeValue(node, axis);
+  return key !== undefined && axis.rankKeys?.includes(key) ? rankScore(raw) : attributeScore(raw);
 }
 export function domainNames(raw: string | undefined): string[] {
   return [...new Set((raw || "").split(",").map(value => value.trim()).filter(Boolean))];
@@ -22,7 +30,7 @@ export function axisMatches(node: FilterNode, axis: FilterAxis, value: FilterVal
   if (value === axis.all) return true;
   if (axis.kind === "exact") return raw === value;
   const option = axis.options.find(option => option.value === value);
-  return option?.minimum !== undefined && attributeScore(raw) >= option.minimum;
+  return option?.minimum !== undefined && scoreOf(node, axis) >= option.minimum;
 }
 export function evaluateViewFilter(input: FilterInput, selection: FilterSelection, definitions = VIEW_FILTER_AXES): FilterResult {
   const axes: Record<string, AxisState> = {};

@@ -1,6 +1,6 @@
 # node の欄の編集（カードと項目の木）
 
-状態: 【提案】。方向は Decision_Pool 2026-12-20-002（Task node）と 2026-12-20-003（カードと木の行き来）。最初の例は `m3e:nodeType:task`（[Database_Spec.md](./Database_Spec.md) §10.5）。描画は [Render_Pipeline.md](./Render_Pipeline.md) に従う。
+状態: 【提案】。方向は Decision_Pool 2026-12-20-002（Task node）と 2026-12-20-003（カードと木の行き来）。最初の例は Task（[Task_Node.md](./Task_Node.md)）。描画は [Render_Pipeline.md](./Render_Pipeline.md) に従う。
 
 ## 1. 二つの形
 
@@ -30,14 +30,11 @@
 - 項目の箱は破線、本物の子 node は今までどおりに描く。項目は、移動・削除・選択・relation edge の対象にしない。
 - layout は、項目の箱を本物の子より上に置き、重ならないようにする。
 
-## 5. Task
+## 5. ほかの node の欄
 
-- 欄は §10.5 のとおり。画面の語は、`open` 未着手、`in_progress` 進行中、`blocked` 停止、`done` 完了、`dropped` 取りやめ。
-- `due` は、選んだ日の終わり（端末の時刻の 23:59:59.999）を UTC で持つ。fixed 2026-12-20 Claude（規則 d。「12/11 まで」はその日を含む）。
-- `assignee` は node の ID の配列である。選べるのは、拡張 `m3e:nodeType:agent` を持つ node である（`agent` は AI agent と human の両方）。描くのは参照先の名前で、ID は出さない。
-- **待ち**: `m3e:blocks` の relation edge の手前に、`done` でも `dropped` でもない task があること。Σ 値 `m3e:derived:taskWaiting`（`over: {relation: "m3e:blocks", direction: "in"}`、`fn: "count"`、`where` で `status` が `open`・`in_progress`・`blocked`）が 1 以上のとき。値としては保存しない。`status` が `open` の task は「未着手」の代わりに「待ち」と描く。
-- **進み具合**: Σ 値 `m3e:derived:taskByStatus`（`descendants`、`count`、`by` が `status`、`nested: "all"`）。下に task がある task のカードは「完了 n / m」を出す。m は `dropped` を除く。
-- **期限切れ**: `due` が今より前で、`done` でも `dropped` でもないこと。
+- node を並べて描く node type（[Task_Node.md](./Task_Node.md) の一覧）は、行ごとに、その行の node の欄を描いてよい。登録（`NodePainter`）の `rows` が行を集め、`rowFields` が欄の矩形を返す。
+- 行は、描く前に共通の側が求める。draw は求め終わった行だけを受け取り、ほかの node を受け取らない（§10.6）。
+- 押したときの編集は 3 節と同じで、書き込む先は行の node である。
 
 ## 6. まだしないこと
 
