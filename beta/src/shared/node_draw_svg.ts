@@ -1,4 +1,5 @@
 import { renderAgentCard } from "./agent_node";
+import { detailsIndicatorSvg } from "../rendering/details_indicator";
 import {
   nodeDrawConfidenceColor,
   type NodeDrawInput,
@@ -23,6 +24,16 @@ const STATUS_COLORS: Record<NodeDrawStatus, string> = {
 };
 
 export function renderNode(input: NodeDrawInput): NodeDrawOutput {
+  const output = renderNodeBody(input);
+  if (input.node.hasDetails) {
+    const box = output.bounds;
+    const h = Math.max(NODE_HIT_HEIGHT, box.h);
+    output.svg += detailsIndicatorSvg({ x: box.x, y: box.y - (h - box.h) / 2, w: box.w, h });
+  }
+  return output;
+}
+
+function renderNodeBody(input: NodeDrawInput): NodeDrawOutput {
   if (input.content.kind === "agent") return renderAgentNode(input, input.content.agent);
   const svg = input.content.kind === "meeting-card" ? renderMeetingCard(input, input.content)
     : input.content.kind === "money" ? renderMoneyCard(input, input.content)

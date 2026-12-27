@@ -73,7 +73,7 @@ interface MermaidBlock {
  * blocks that must be post-processed asynchronously (since Mermaid ships as
  * an async module and we lazy-load it).
  */
-function renderMarkdownToHtml(src: string): { html: string; mermaid: MermaidBlock[] } {
+function renderMarkdownToHtml(src: string, options: { preserveBreaks?: boolean } = {}): { html: string; mermaid: MermaidBlock[] } {
   const lines = String(src || "").replace(/\r\n?/g, "\n").split("\n");
   const htmlParts: string[] = [];
   const mermaidBlocks: MermaidBlock[] = [];
@@ -84,7 +84,7 @@ function renderMarkdownToHtml(src: string): { html: string; mermaid: MermaidBloc
 
   const flushParagraph = () => {
     if (paragraphBuf.length === 0) return;
-    htmlParts.push(`<p>${renderInline(paragraphBuf.join(" "))}</p>`);
+    htmlParts.push(`<p>${options.preserveBreaks ? paragraphBuf.map(renderInline).join("<br>\n") : renderInline(paragraphBuf.join(" "))}</p>`);
     paragraphBuf = [];
   };
   const closeList = () => {
@@ -166,7 +166,7 @@ function renderMarkdownToHtml(src: string): { html: string; mermaid: MermaidBloc
         qLines.push(m[1]);
         i++;
       }
-      htmlParts.push(`<blockquote>${renderInline(qLines.join(" "))}</blockquote>`);
+      htmlParts.push(`<blockquote>${options.preserveBreaks ? qLines.map(renderInline).join("<br>\n") : renderInline(qLines.join(" "))}</blockquote>`);
       continue;
     }
 
@@ -249,8 +249,8 @@ function loadMermaid(): Promise<MermaidLike | null> {
  * in asynchronously once the library loads. Returns a promise that resolves
  * when all Mermaid diagrams have been rendered (or skipped on failure).
  */
-async function renderMarkdownInto(target: HTMLElement, src: string): Promise<void> {
-  const { html, mermaid } = renderMarkdownToHtml(src);
+async function renderMarkdownInto(target: HTMLElement, src: string, options: { preserveBreaks?: boolean } = {}): Promise<void> {
+  const { html, mermaid } = renderMarkdownToHtml(src, options);
   target.innerHTML = html;
   if (mermaid.length === 0) return;
 

@@ -9,6 +9,7 @@ export interface DirectNode {
   id: string;
   text: string;
   body: string;
+  hasDetails?: boolean;
   nodeType: string;
   extensions: string[];
   attributes: Record<string, string | undefined>;

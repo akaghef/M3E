@@ -3237,7 +3237,7 @@
          Markdown preview panel (Alt+D)
          ------------------------------------------------------------------ */
       .markdown-preview-panel {
-        position: absolute;
+        position: fixed;
         top: 60px;
         right: 326px;
         z-index: 13;
@@ -3271,7 +3271,6 @@
       .markdown-preview-title {
         font-size: 13px;
         font-weight: 700;
-        text-transform: uppercase;
         letter-spacing: 0.06em;
         color: var(--accent, #3b6ea8);
         overflow: hidden;
@@ -3307,12 +3306,27 @@
       }
 
       .markdown-preview-body {
+        min-height: 0;
         padding: 12px 16px;
         overflow: auto;
         font-size: 13px;
         line-height: 1.55;
         color: #222;
       }
+
+      #markdown-preview-switch {
+        flex-shrink: 0;
+        margin-left: 8px;
+        color: var(--accent, #3b6ea8);
+        background: transparent;
+        border: 1px solid currentColor;
+        border-radius: 6px;
+        padding: 3px 7px;
+        cursor: pointer;
+      }
+
+      #canvas[data-details-indicators="hidden"] .node-details-indicator { display: none; }
+      :root[data-theme="dark"], :root[data-theme="neon"] { --details-indicator-halo: #0f172a; }
 
       .markdown-preview-body h1,
       .markdown-preview-body h2,

@@ -27,6 +27,7 @@ export interface NodeDrawNode {
   isScatterGroup?: boolean;
   scatterRole?: "upstream" | "sample" | "downstream" | null;
   badge?: string;
+  hasDetails?: boolean;
 }
 
 export interface NodeDrawStyle {

@@ -1,6 +1,7 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import { fontCss, paintStyle, pathCommand, roundRectPath, textCommand } from "./paint_factory";
 import type { DirectNode } from "./direct_types";
+import { detailsIndicatorPaint, detailsIndicatorVisible } from "./details_indicator";
 
 const ROOT_INDICATOR_PAD = 28;
 const NODE_INDICATOR_PAD = 18;
@@ -22,6 +23,9 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
   const commands: PaintCommand[] = [];
   const box = node.visual;
   const theme = node.theme;
+  if (node.hasDetails && detailsIndicatorVisible(node.zoom ?? 1)) {
+    commands.push(...detailsIndicatorPaint(box, theme).map((command) => owned(command, node.id)));
+  }
   if (node.dropTarget) {
     const path = roundRectPath(box.x - 6, box.y - 6, box.w + 12, box.h + 12, 12);
     commands.push(owned(pathCommand(path, paintStyle({ fill: "none", stroke: "#1b9c64", width: 4, dash: [10, 6] }), {
