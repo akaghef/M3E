@@ -279,8 +279,25 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   const triangle = await read(page);
   const message = triangle.graphLinks.at(-1);
   expect(message.label).toBe("応答");
+  expect(message.labelCaption).toBe("担当 3 → Test Beta");
+  expect(triangle.graphLinks.slice(0, -1).every(e => e.width < message.width)).toBeTruthy();
   const target = triangle.nodes.find(n => n.id === message.targetNodeId);
   expect(message.labelY + 5).toBeLessThan(target.y);
+  const reply = structuredClone(closing);
+  const response = { ...reply.evidence.at(-1), id: "receipt", replyToId: "closure",
+    sourceActorId: pair.targetActorId, targetActorId: pair.sourceActorId, body: "受領", caption: "全員が受領" };
+  reply.evidence.push(response);
+  reply.relations.push({ ...reply.relations[0], id: "received", evidenceIds: [response.id],
+    sourceActorId: response.sourceActorId, targetActorId: response.targetActorId });
+  await send(reply);
+  await expect(page.locator("#status")).toContainText("Test Beta → 担当 3  受領");
+  expect((await read(page)).graphLinks.at(-1)).toMatchObject({
+    label: "応答", labelCaption: "全員が受領", sourceNodeId: pair.targetActorId, targetNodeId: pair.sourceActorId,
+  });
+  await send({ ...reply, sources: reply.sources.map(s => ({ ...s, state: "stale" })) });
+  await expect(page.locator("#status")).toContainText("最終記録");
+  expect((await read(page)).graphLinks.at(-1).labelCaption).toContain("観測中断");
+  await send(reply);
   await clickNode(page, multicast.actors[0].id);
   await openInspector(page);
   await expect(page.locator('.wb-right-panel')).toContainText('Test Alpha');

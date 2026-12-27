@@ -177,19 +177,25 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
     const fontSize = graphLink ? 12 : 11;
     const weight = graphLink ? 700 : 600;
     const fill = graphLink ? theme.lineLabel : theme.lineLabel;
-    const textWidth = labelWidth(edge.label, fontSize);
+    const textWidth = labelWidth(edge.label, fontSize, edge.labelCaption ? weight : undefined);
     const textX = edge.labelX - textWidth / 2;
     if (graphLink && (surface === "tree" || edge.labelBackground)) {
-      const pillW = Math.max(48, Math.ceil(textWidth) + 18);
+      const caption = edge.labelCaption;
+      const captionWidth = caption ? labelWidth(caption, 10, 600) : 0;
+      const extra = caption ? 15 : 0;
+      const pillW = Math.max(48, Math.ceil(Math.max(textWidth, captionWidth)) + 18);
       const pillX = edge.labelX - pillW / 2;
-      const pillY = edge.labelY - 14;
-      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
+      const pillY = edge.labelY - 14 - extra;
+      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19 + extra, 9.5), paintStyle({
         fill: theme.panel, stroke: theme.rule, width: 1.2,
-      }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
+      }), { x: pillX, y: pillY, width: pillW, height: 19 + extra }, {
         sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
       }));
+      if (caption) commands.push(textCommand(caption, edge.labelX - captionWidth / 2, edge.labelY - extra, 10,
+        paintStyle({ fill: theme.inkSoft }), { font: fontCss(10, 600), sourceNodeId: edge.sourceNodeId,
+          targetNodeId: edge.targetNodeId, editorBody: false, scatterLinkId: scatterLink }));
     }
-    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill }), {
+    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill: edge.labelCaption ? theme.ink : fill }), {
       font: fontCss(fontSize, weight),
       sourceNodeId: edge.sourceNodeId,
       targetNodeId: edge.targetNodeId,

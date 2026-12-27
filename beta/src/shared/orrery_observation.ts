@@ -115,10 +115,10 @@ export function validateOrrerySnapshot(input: unknown, options: { allowFocus?: b
   }
   for (const item of evidence) {
     const message = record(item); provenance(message);
-    fields(message, ["id", "sourceActorId", "targetActorId", "sentAt", "arrivedAt", "readAt", "subject", "body", "deliveryState", "replyToId", "provenance"]);
+    fields(message, ["id", "sourceActorId", "targetActorId", "sentAt", "arrivedAt", "readAt", "subject", "body", "caption", "deliveryState", "replyToId", "provenance"]);
     endpoint(message.sourceActorId); endpoint(message.targetActorId); date(message.sentAt);
     for (const key of ["arrivedAt", "readAt"]) if (message[key] !== undefined) date(message[key]);
-    for (const key of ["subject", "body", "deliveryState", "replyToId"]) if (message[key] !== undefined) string(message[key]);
+    for (const key of ["subject", "body", "caption", "deliveryState", "replyToId"]) if (message[key] !== undefined) string(message[key]);
     if (message.replyToId !== undefined && (!evidenceIds.has(string(message.replyToId)) || message.replyToId === message.id)) throw new Error("orrery_unknown_reply");
   }
   for (const item of relations) {

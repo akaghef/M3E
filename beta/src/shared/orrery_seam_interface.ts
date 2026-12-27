@@ -66,6 +66,8 @@ export interface OrreryTransportEvidence {
   readAt?: string;
   subject?: string;
   body?: string;
+  /** Optional human-readable context from the observer. No machine identifiers. */
+  caption?: string;
   deliveryState?: string;
   replyToId?: string;
   provenance: OrreryProvenance;

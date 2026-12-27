@@ -9182,15 +9182,24 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   if (liveNetwork) {
     for (const edge of request.edges) {
+      if (!edge.label) {
+        edge.width = Math.min(1.5, edge.width);
+        edge.color = request.theme.nodeLine;
+      }
       // Keep the arrowhead within the 16px clearance of a portrait name,
       // even when neighbour emphasis widens the line.
       edge.markerWidth = Math.min(edge.width, 2.4);
       if (!edge.label || edge.labelY == null) continue;
+      edge.color = request.theme.line;
+      edge.labelCaption = liveNetwork.caption;
       edge.labelBackground = true;
       const a = directSelection?.nodes.get(edge.sourceNodeId)?.visual;
       const b = directSelection?.nodes.get(edge.targetNodeId)?.visual;
-      // A full message can span both portraits on a horizontal link.
-      edge.labelY -= a && b && Math.abs(a.y - b.y) < a.h / 2 ? a.h / 2 + 8 : 10;
+      // Centre the two lines between portraits, away from either arrowhead.
+      // On a horizontal link the full label needs clearance above both faces.
+      if (a && b) edge.labelY = Math.abs(a.y - b.y) < a.h / 2
+        ? Math.min(a.y, b.y) - 26
+        : (a.y + b.y) / 2 + (a.h + b.h) / 4 + 12;
     }
     // Keep the latest message above crossing paths, including the other
     // destinations of a multicast. Preserve order among unlabelled edges.
@@ -19824,6 +19833,7 @@ function m3ePaintRead(): Record<string, unknown> | null {
     selected: Boolean(edge.selected),
     dash: edge.dash || [],
     label: edge.label || "",
+    labelCaption: edge.labelCaption,
     labelX: edge.labelX ?? null,
     labelY: edge.labelY ?? null,
     direction: edge.direction || "none",

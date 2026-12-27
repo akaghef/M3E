@@ -9,6 +9,10 @@ const portraits = [
   new URL("../labs/ot/upstream/portraits_64/Lovelace.png?inline", import.meta.url).href,
 ];
 const text = (m: Message) => orreryMessageText(m.body ?? "") || m.subject || "本文のない通信";
+function short(value: string, limit: number) {
+  const chars = Array.from(value.replace(/\s+/g, " ").trim());
+  return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
+}
 function nameOf(actor: OrreryActor, index: number): string {
   const name = actor.name.split("@")[0].trim().replace(/[-_]\d{8}T\d{4,6}Z?(-.*)?$/i, "");
   return !name || /^\d+$|[\da-f]{8}-[\da-f]{4}-|[a-f\d]{16}|^(?:observed-|codex-|agmsg:|pid[: -]|thread-|session-)/i.test(name)
@@ -21,6 +25,7 @@ export class NetworkProjection {
   private slots = new Map<string, number>();
   private history = new Map<string, string[]>();
   private latest = "";
+  caption = "";
   readonly pulses = new Map<string, number>();
 
   describe(id: string): string { return this.history.get(id)?.[0] || this.latest; }
@@ -35,7 +40,7 @@ export class NetworkProjection {
       return "接続が切れました";
     }
     const available = snapshot.sources.filter(s => s.state === "connected");
-    if (!available.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
+    if (!available.length && !snapshot.evidence.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
     const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
     const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id));
@@ -48,6 +53,7 @@ export class NetworkProjection {
     const names = new Map<string, number>();
     this.history.clear();
     this.latest = "";
+    this.caption = "";
     for (const a of actors) {
       const i = this.slots.get(a.id)!;
       const name = nameOf(a, i);
@@ -73,10 +79,22 @@ export class NetworkProjection {
       const id = JSON.stringify([from.id, to.id].sort());
       const line = formatOrreryDisplayTime(m.sentAt) + "  " + from.text + " → " + to.text + "  " + text(m);
       const newest = !this.latest;
-      if (newest) this.latest = line;
+      let label: string | undefined;
+      if (newest) {
+        const original = m.replyToId && messages.find(candidate => candidate.id === m.replyToId &&
+          candidate.sourceActorId === to.id && candidate.targetActorId === from.id);
+        const caption = m.caption?.trim();
+        const offline = snapshot.sources.some(s => s.id === m.provenance.sourceId && s.state !== "connected");
+        const route = from.text + " → " + to.text;
+        const context = caption || (original ? "返信元 " + text(original) : route);
+        this.caption = short((offline ? "観測中断 · " : "") + context, 34);
+        // An explicit reply can carry the context of the original while the
+        // status line and history still show the exact latest transmission.
+        label = short(caption && original ? text(original) : text(m), 28);
+        this.latest = (offline ? "最終記録　" : "") + line;
+      }
       if (!links[id]) {
-        links[id] = { id, sourceNodeId: from.id, targetNodeId: to.id, direction: "forward",
-          label: newest ? Array.from(text(m)).slice(0, 28).join("") : undefined };
+        links[id] = { id, sourceNodeId: from.id, targetNodeId: to.id, direction: "forward", label };
       }
       for (const k of [id, from.id, to.id]) {
         const lines = this.history.get(k) ?? [];
