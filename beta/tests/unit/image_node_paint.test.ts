@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import "../../src/rendering/direct_scene";
 import { emptyPaintInput, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type NodePaintInput } from "../../src/rendering/node_draw_registry";
-import { DEFAULT_THEME, setLabelMeasurer } from "../../src/rendering/paint_factory";
+import { DEFAULT_THEME, DIRECT_THEMES, setLabelMeasurer } from "../../src/rendering/paint_factory";
 import type { PaintCommand } from "../../src/rendering/webgl_scene_tiles";
 import { blobUrl, type BlobRef } from "../../src/shared/blob_ref";
 import { writeImage, type ImageMeta } from "../../src/shared/image_node";
@@ -108,13 +108,13 @@ describe("an image node on Tree", () => {
   });
 
   it("is light with a dark name in every colour theme, selected or not", () => {
-    const theme = { ...DEFAULT_THEME, label: "#f8fafc", accentSoft: "rgba(124,58,237,0.28)", accent: "#a78bfa" };
+    const theme = DIRECT_THEMES.dark;
     for (const selected of [false, true]) {
       const [light, dark] = [drawn(imageNode({ selected })), drawn(imageNode({ selected, theme }))];
       expect(dark[0]!.style.fill).toBe(light[0]!.style.fill);
       expect(dark.find((command) => command.kind === "text")!.style.fill).toBe(light.find((command) => command.kind === "text")!.style.fill);
     }
-    expect(drawn(imageNode({ selected: true, theme }))[0]!.style.stroke).toBe("#a78bfa");
+    expect(drawn(imageNode({ selected: true, theme }))[0]!.style.stroke).toBe(DEFAULT_THEME.accent);
   });
 
   it("keeps the card and the picture on the screen while the name is edited over it", () => {

@@ -82,7 +82,7 @@ import {
   type NodeDrawSurface,
   type ScopeLockDrawState,
 } from "../shared/node_draw_port";
-import { renderNode as renderNodeSvg, nodeSelectionFrameRect } from "../shared/node_draw_svg";
+import { renderNode as renderNodeSvg, nodeSelectionFrameRect, nodeStatusOutline } from "../shared/node_draw_svg";
 import { DerivedNodeCache, RetainedSvgScene, ScopeDerivedCache } from "./incremental_scene";
 import { FrameInvalidation } from "./frame_invalidation";
 import { markupBounds, type MarkupBox } from "./markup_bounds";
@@ -125,7 +125,8 @@ import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
 import { onLatexReady } from "../rendering/latex_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
-import { DEFAULT_THEME, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
+import { AUTHORED_COLORS, branchColor } from "../shared/design_tokens";
+import { DIRECT_THEMES, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageChange } from "../rendering/image_bitmaps";
 import type { CollapseHit } from "../rendering/common_scene_paint";
 import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
@@ -892,12 +893,9 @@ type PenStrokeDraft = {
 type AnnotationRenderResult = { svg: string; maxX: number; maxY: number };
 
 const CAMERA_MOTION_DURATION_MS = 300;
-const PEN_STROKE_COLOR = "#242424";
 const PEN_STROKE_WIDTH = 2;
-const HIGHLIGHTER_STROKE_COLOR = "#ffd43b";
 const HIGHLIGHTER_STROKE_WIDTH = 12;
 const HIGHLIGHTER_OPACITY = 0.36;
-const TEXT_ANNOTATION_COLOR = "#242424";
 const TEXT_ANNOTATION_FONT_SIZE = 34;
 const PEN_POINT_MIN_DISTANCE = 2;
 const ERASER_HIT_RADIUS = 26;
@@ -912,7 +910,7 @@ let cameraMotion: {
 let annotationTool: AnnotationTool = "select";
 let penDraft: PenStrokeDraft | null = null;
 let eraserPointerId: number | null = null;
-let activePenStrokeColor = PEN_STROKE_COLOR;
+let activePenStrokeColor: string = AUTHORED_COLORS.pen;
 let activePenStrokeWidth = PEN_STROKE_WIDTH;
 
 function buildHomeHref(): string {
@@ -1081,7 +1079,6 @@ let collabHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let activeContextMenu: HTMLElement | null = null;
 type ScatterToolMode = "normal" | "add-node" | "add-edge" | "colorize" | "delete";
 let scatterToolMode: ScatterToolMode = "normal";
-const SCATTER_DEFAULT_EDGE_COLOR = "#2f7d6d";
 const SCATTER_REPULSION_DEFAULT = 200000;
 const SCATTER_EDGE_LENGTH_DEFAULT = 180;
 const SCATTER_NODE_RADIUS = 36;
@@ -3078,7 +3075,7 @@ function normalizePenAnnotation(id: string, raw: Partial<PenAnnotation>): PenAnn
     scopeId: raw.scopeId ? String(raw.scopeId) : undefined,
     d,
     points,
-    stroke: safeAnnotationColor(raw.stroke, PEN_STROKE_COLOR),
+    stroke: safeAnnotationColor(raw.stroke, AUTHORED_COLORS.pen),
     strokeWidth: Number.isFinite(strokeWidth) && strokeWidth > 0 ? strokeWidth : PEN_STROKE_WIDTH,
     opacity,
     createdAt: raw.createdAt ? String(raw.createdAt) : undefined,
@@ -3102,7 +3099,7 @@ function normalizeTextAnnotation(id: string, raw: Partial<TextAnnotation>): Text
     x,
     y,
     text,
-    fill: safeAnnotationColor(raw.fill, TEXT_ANNOTATION_COLOR),
+    fill: safeAnnotationColor(raw.fill, AUTHORED_COLORS.pen),
     fontSize: Number.isFinite(fontSize) && fontSize > 0 ? fontSize : TEXT_ANNOTATION_FONT_SIZE,
     fontWeight: Number.isFinite(fontWeight) && fontWeight > 0 ? fontWeight : undefined,
     variant,
@@ -3137,7 +3134,7 @@ function isStrokeAnnotationTool(tool: AnnotationTool): boolean {
 }
 
 function activeStrokeColor(): string {
-  return annotationTool === "highlighter" ? HIGHLIGHTER_STROKE_COLOR : activePenStrokeColor;
+  return annotationTool === "highlighter" ? AUTHORED_COLORS.highlighter : activePenStrokeColor;
 }
 
 function activeStrokeWidth(): number {
@@ -3421,7 +3418,7 @@ function addDateAnnotationAt(event: PointerEvent): void {
     x: point.x,
     y: point.y,
     text,
-    fill: TEXT_ANNOTATION_COLOR,
+    fill: AUTHORED_COLORS.pen,
     fontSize: TEXT_ANNOTATION_FONT_SIZE,
     fontWeight: 720,
     variant: "date",
@@ -3437,7 +3434,7 @@ function renderAnnotationsForCurrentScope(state: AppState): AnnotationRenderResu
   let maxX = 0;
   let maxY = 0;
   const renderPen = (annotation: PenAnnotation, className: string): void => {
-    const stroke = escapeXml(annotation.stroke || PEN_STROKE_COLOR);
+    const stroke = escapeXml(annotation.stroke || AUTHORED_COLORS.pen);
     const opacity = annotation.opacity == null ? "" : ` opacity="${Math.max(0.05, Math.min(1, annotation.opacity))}"`;
     svg += `<path class="${className}" data-annotation-id="${escapeXml(annotation.id)}" d="${escapeXml(annotation.d)}" stroke="${stroke}" stroke-width="${annotation.strokeWidth || PEN_STROKE_WIDTH}"${opacity} />`;
     annotation.points.forEach((point) => {
@@ -3446,7 +3443,7 @@ function renderAnnotationsForCurrentScope(state: AppState): AnnotationRenderResu
     });
   };
   const renderText = (annotation: TextAnnotation): void => {
-    const fill = escapeXml(annotation.fill || TEXT_ANNOTATION_COLOR);
+    const fill = escapeXml(annotation.fill || AUTHORED_COLORS.pen);
     const fontSize = annotation.fontSize || TEXT_ANNOTATION_FONT_SIZE;
     const fontWeight = annotation.fontWeight || 650;
     const variantClass = annotation.variant === "date" ? " annotation-text-date" : "";
@@ -3540,18 +3537,6 @@ function sanitizeIcon(raw: string | undefined): string | null {
   // Allow up to 4 characters (covers multi-codepoint emoji)
   if (v.length === 0 || [...v].length > 4) return null;
   return v;
-}
-
-/** Compute confidence badge color: 0=red, 0.5=yellow, 1=green */
-function confidenceColor(c: number): string {
-  if (c <= 0.5) {
-    const r = 220;
-    const g = Math.round(60 + c * 2 * 160);
-    return `rgb(${r},${g},40)`;
-  }
-  const r = Math.round(220 - (c - 0.5) * 2 * 180);
-  const g = Math.round(180 + (c - 0.5) * 2 * 40);
-  return `rgb(${r},${g},40)`;
 }
 
 interface NodeStyleAttrs {
@@ -3661,18 +3646,11 @@ function buildNodeVisualStyle(s: NodeStyleAttrs): string {
     if (!s.borderStyle) parts.push("stroke-dasharray:6 4");
   } else if (s.band === "deep") {
     if (s.borderWidth == null) parts.push("stroke-width:4px");
-    if (!s.border) parts.push("stroke:#333");
+    if (!s.border) parts.push("stroke:var(--ink)");
   }
   // Status-based default decoration (only if no explicit bg/border)
   if (s.status && !s.bg && !s.border) {
-    switch (s.status) {
-      case "placeholder": parts.push("stroke:#999;stroke-dasharray:4 4;stroke-width:3px"); break;
-      case "confirmed": parts.push("stroke:#2d8c4e;stroke-width:6px"); break;
-      case "contested": parts.push("stroke:#d94040;stroke-width:6px"); break;
-      case "frozen": parts.push("stroke:#4a7fb5;stroke-width:4.5px;stroke-dasharray:2 3"); break;
-      case "active": parts.push("stroke:#e89b1a;stroke-width:7.5px"); break;
-      case "review": parts.push("stroke:#9b59b6;stroke-width:6px;stroke-dasharray:6 3"); break;
-    }
+    parts.push(nodeStatusOutline(s.status));
   }
   return parts.length ? parts.join(";") : "";
 }
@@ -3707,21 +3685,16 @@ function effectiveNodeStyleAttrs(node: TreeNode): NodeStyleAttrs {
   if (view?.shape) {
     base.shape = view.shape;
   }
-  // Hyperlink/link text nodes are visually distinguished in green (like scope nodes),
+  // A node that holds a link takes the colours of a connection,
   // unless the user has set explicit colors on the node.
   if (isHyperlinkNode(node)) {
-    if (!base.bg) base.bg = HYPERLINK_NODE_GREEN.bg;
-    if (!base.border) base.border = HYPERLINK_NODE_GREEN.border;
-    if (!base.color) base.color = HYPERLINK_NODE_GREEN.text;
+    const theme = directTheme();
+    if (!base.bg) base.bg = theme.lineSoft;
+    if (!base.border) base.border = theme.line;
+    if (!base.color) base.color = theme.ink;
   }
   return base;
 }
-
-const HYPERLINK_NODE_GREEN = {
-  bg: "#e6f4ea",
-  border: "#2d8c4e",
-  text: "#1b5e2a",
-} as const;
 
 function isHyperlinkNode(node: TreeNode | null | undefined): boolean {
   if (!node || isAliasNode(node)) return false;
@@ -4652,7 +4625,7 @@ function setStatus(message: string, isError = false, holdMs = 2500): void {
     isError = true;
   }
   statusEl.textContent = message;
-  statusEl.style.color = isError ? "var(--danger)" : "var(--status-ink)";
+  statusEl.style.color = isError ? "var(--danger)" : "var(--ink-soft)";
   if (message && message !== localSaveFailure && holdMs !== Infinity) {
     statusTimer = setTimeout(() => {
       statusEl.textContent = localSaveFailure || lineSelection.status();
@@ -4943,6 +4916,7 @@ function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
     const id = element.getAttribute("data-node-id");
     if (id && !visualById.has(id)) visualById.set(id, element);
   });
+  const theme = directTheme();
   shapeById.forEach((shape, id) => {
     const labelElement = labelElementsById.get(id);
     const cacheKey = shape.outerHTML + (labelElement?.outerHTML || "") + filterScene.nodeOpacity(id) + (scriptPaint.node(id).color || "");
@@ -4966,12 +4940,12 @@ function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
       label: lines.join(" "),
       labelLines: lines,
       fontSize: Number.isFinite(labelFontSize) ? labelFontSize : (id === map?.state.rootId ? 30 : 18),
-      textColor: style.color || (labelElement ? cssColorOf(labelElement, "fill", "#202124") : "#202124"),
+      textColor: style.color || (labelElement ? cssColorOf(labelElement, "fill", theme.ink) : theme.ink),
       shape: shape instanceof SVGCircleElement ? "circle" : "rect",
       // The existing SVG shape is a rendering detail (and can inherit CSS
       // effects). Prefer its canonical node style, then its resolved color.
-      fill: scriptPaint.node(id).color || style.bg || cssColorOf(visual, "fill", "#ffffff"),
-      stroke: style.border || cssColorOf(visual, "stroke", "#475569"),
+      fill: scriptPaint.node(id).color || style.bg || cssColorOf(visual, "fill", theme.node),
+      stroke: style.border || cssColorOf(visual, "stroke", theme.nodeLine),
     };
     nodes.push(value);
     snapshotNodeCache.set(shape, { key: cacheKey, value });
@@ -4989,7 +4963,7 @@ function buildWebGLRenderSnapshot(layout: LayoutResult): RenderSnapshot {
         sourceNodeId,
         targetNodeId,
         points: sampledSvgPoints(element),
-        color: cssColorOf(element, "stroke", kind === "graph-link" ? "#6b7280" : "#94a3b8"),
+        color: cssColorOf(element, "stroke", theme.line),
         width: Math.max(1, Number.parseFloat(getComputedStyle(element).strokeWidth) || 2),
         kind,
         direction: element.getAttribute("marker-end") ? "forward" as const : "none" as const,
@@ -5036,6 +5010,7 @@ function syncWebGLInteraction(): void {
     dragSourceNodeIds: drag?.sourceRootIds || [],
     dropTargetNodeId: dropReceiverId(),
     reorderLine: line && proposal?.kind === "reorder" ? { ...line, y: proposal.lineY } : null,
+    theme: directTheme(),
   });
   syncWebGLGraphLinkControls();
 }
@@ -5304,6 +5279,7 @@ function canvasChrome() {
     dropTargetId: dropReceiverId() ?? "",
     selectionInPaint: Boolean(directSnapshot?.selectionInPaint),
     reorderLine: directReorderLine(),
+    theme: directTheme(),
   };
 }
 
@@ -8472,41 +8448,8 @@ function graphLinkLabelPointForRoute(
   );
 }
 
-function cssVar(name: string, fallback: string): string {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return value || fallback;
-}
-
 function directTheme(): DirectTheme {
-  const scatter = document.body.classList.contains("scatter-surface-active");
-  const dark = document.documentElement.dataset.theme === "dark";
-  return {
-    accent: cssVar("--accent", DEFAULT_THEME.accent),
-    accentSoft: cssVar("--accent-soft", DEFAULT_THEME.accentSoft),
-    danger: cssVar("--danger", DEFAULT_THEME.danger),
-    ink: cssVar("--ink", DEFAULT_THEME.ink),
-    label: dark ? "#f8fafc" : "#232323",
-    muted: "#666666",
-    scatterFill: scatter ? "#60a5fa" : "#ffffff",
-    scatterStroke: dark ? "rgba(167,139,250,0.86)" : scatter ? "#0a0a12" : "#969696",
-    groupFill: "rgba(95,127,173,0.06)",
-    groupStroke: "#5f7fad",
-    guideStroke: scatter ? "rgba(56,189,248,0.46)" : "rgba(70,105,150,0.3)",
-    fontFamily: DEFAULT_THEME.fontFamily,
-    edgeLabel: dark ? "#c4b5fd" : "#666666",
-    linkLabel: dark ? "#c4b5fd" : "#555555",
-    annotationText: dark ? "#f8fafc" : "#242424",
-    linkPill: dark ? "rgba(15,23,42,0.9)" : "rgba(255,255,255,0.9)",
-    linkPillStroke: dark ? "rgba(167,139,250,0.28)" : "rgba(122,53,255,0.22)",
-    // The dark values are the ones viewer.css gives .root-box, .folder-box, .node-visual-box and .scatter-label.
-    nodeFill: dark ? "rgba(15,23,42,0.96)" : DEFAULT_THEME.nodeFill,
-    nodeStroke: dark ? "rgba(167,139,250,0.86)" : DEFAULT_THEME.nodeStroke,
-    folderStroke: dark ? "rgba(167,139,250,0.86)" : DEFAULT_THEME.folderStroke,
-    labelHalo: dark ? "rgba(15,23,42,0.72)" : DEFAULT_THEME.labelHalo,
-    labelHaloWidth: dark ? 3 : DEFAULT_THEME.labelHaloWidth,
-    dark,
-    edgeOverride: dark ? "rgba(148,163,184,0.76)" : null,
-  };
+  return DIRECT_THEMES[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
 }
 
 function directStyleAttributes(node: TreeNode): Record<string, string | undefined> {
@@ -8764,7 +8707,6 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     dropTargetId: dropReceiverId(),
     collapsedIds: viewState.collapsedIds,
     selectedLinkId: selectedGraphLinkId,
-    palette: VIEWER_TUNING.palette.edgeColors,
     nodeHitHeight: VIEWER_TUNING.layout.nodeHitHeight,
     label: (node) => directNodeLabel(node, scatter),
     inScope: isNodeInScope,
@@ -8846,7 +8788,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     const index = request.edges.findIndex(edge => edge.labelBackground);
     if (index >= 0) request.edges.push(request.edges.splice(index, 1)[0]!);
   }
-  request.extraCommands = orreryNetwork.paintChrome();
+  request.extraCommands = orreryNetwork.paintChrome(request.theme);
   const built = buildDirectScene(request);
   const presentation = built.presentation;
   if (liveNetwork && presentation) {
@@ -9165,7 +9107,7 @@ function renderScene(incremental: boolean): void {
     renderedSurfaceLinks.add(surfaceKey);
     if (scatterSurface) {
       const line = scatterLineEndpoints(sourcePos, targetPos);
-      const stroke = sanitizeColor(link.color) || "#555555";
+      const stroke = sanitizeColor(link.color) || directTheme().line;
       const markerEndId = `graph-link-arrow-end-${link.id}`;
       const markerStartId = `graph-link-arrow-start-${link.id}`;
       const markerStart = link.direction === "backward" || link.direction === "both"
@@ -9269,7 +9211,7 @@ function renderScene(incremental: boolean): void {
     const selectedLinkClass = selectedGraphLinkId === link.id ? " is-selected" : "";
     const styleClass = `${scatterSurface ? " scatter-edge" : ""}${selectedLinkClass}${link.style === "default" ? "" : ` graph-link-${link.style}`}`;
     const colorSeed = Math.round(Math.abs(sourcePos.depth * 31 + targetPos.depth * 17 + sourceY + targetY));
-    const stroke = sanitizeColor(link.color) || (scatterSurface ? "#6b8f2a" : VIEWER_TUNING.palette.edgeColors[colorSeed % VIEWER_TUNING.palette.edgeColors.length]!);
+    const stroke = sanitizeColor(link.color) || (scatterSurface ? directTheme().line : branchColor(directTheme(), colorSeed));
     const markerEndId = `graph-link-arrow-end-${link.id}`;
     const markerStartId = `graph-link-arrow-start-${link.id}`;
     const markerStart = link.direction === "backward" || link.direction === "both"
@@ -9465,10 +9407,11 @@ function renderScene(incremental: boolean): void {
 
   function renderParentChildEdges(nodeId: string, nodeStyles: NodeStyleAttrs, p: LayoutResult["pos"][string], childIds: string[], indexOffset = 0): string {
     let result = "";
+    const theme = directTheme();
     childIds.forEach((childId, i) => {
       const child = pos[childId];
       if (!child) return;
-      const defaultStroke = VIEWER_TUNING.palette.edgeColors[(p.depth + i + indexOffset) % VIEWER_TUNING.palette.edgeColors.length];
+      const defaultStroke = branchColor(theme, p.depth + i + indexOffset);
       const stroke = nodeStyles.edgeColor || defaultStroke;
       const edgeInline = buildEdgeStyle(nodeStyles);
       const edgePath = layoutEdgePath(structuredMode, p, child);
@@ -11579,7 +11522,7 @@ function updatePresenceMap(data: Record<string, unknown>): void {
     const existing = presenceMap.get(user.nodeId) || [];
     existing.push({
       userId: user.userId,
-      color: user.color || "#ff6b6b",
+      color: user.color || "var(--accent-fill)",
       nodeId: user.nodeId,
     });
     presenceMap.set(user.nodeId, existing);
@@ -11612,7 +11555,7 @@ function applyPresenceBadges(): void {
     if (users.length > 3) {
       const more = document.createElement("span");
       more.className = "presence-badge";
-      more.style.backgroundColor = "#999";
+      more.style.backgroundColor = "var(--muted)";
       more.title = `+${users.length - 3} more`;
       badgesContainer.appendChild(more);
     }
@@ -12675,20 +12618,6 @@ function hideContextMenu(): void {
 
 // ---- Color Palette Popover (Miro-style node decoration) ----
 
-/** Preset swatches: neutral + 4 urgency tints + 4 importance tints + accents. */
-const COLOR_PALETTE_SWATCHES: { label: string; color: string }[] = [
-  { label: "Clear",          color: "" },             // special: clear fill
-  { label: "White",          color: "#ffffff" },
-  { label: "Urgent low",     color: "#ffe5b4" },      // light peach
-  { label: "Urgent mid",     color: "#ffb074" },
-  { label: "Urgent high",    color: "#ff6b4a" },
-  { label: "Urgent top",     color: "#ff0000" },
-  { label: "Important low",  color: "#e1ecff" },      // light blue
-  { label: "Important mid",  color: "#9ec5ff" },
-  { label: "Important high", color: "#5a8dff" },
-  { label: "Important top",  color: "#0000ff" },
-];
-
 let activeColorPalette: HTMLElement | null = null;
 
 /** Update `m3e:style` JSON attribute on a single node. Removes the attribute
@@ -12820,7 +12749,7 @@ function showColorPalette(): void {
   menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 220, screenX))}px`;
   menu.style.top = `${Math.max(8, Math.min(window.innerHeight - 80, screenY))}px`;
 
-  for (const swatch of COLOR_PALETTE_SWATCHES) {
+  for (const swatch of AUTHORED_COLORS.nodeSwatches) {
     const btn = document.createElement("button");
     btn.className = "color-palette-swatch";
     btn.type = "button";
@@ -13341,7 +13270,7 @@ function colorizeScatterEdge(linkId: string): void {
   pushUndoSnapshot({links:[linkId]});
   map.state.links[linkId] = normalizeGraphLink({
     ...map.state.links[linkId]!,
-    color: SCATTER_DEFAULT_EDGE_COLOR,
+    color: AUTHORED_COLORS.relationEdge,
   });
   touchDocument(false, { links: [linkId] });
   setStatus("Edge color updated.");
@@ -14790,10 +14719,10 @@ function reviewAccept(): void {
   parentAttrs["decided"] = nowIso();
 
   updateStyleJson(parent.id, (s) => {
-    s.fill = "#d4edda";
-    s.border = "#2d8c4e";
+    s.fill = AUTHORED_COLORS.accepted.fill;
+    s.border = AUTHORED_COLORS.accepted.border;
   });
-  updateStyleJson(sel, (s) => { s.border = "#2d8c4e"; });
+  updateStyleJson(sel, (s) => { s.border = AUTHORED_COLORS.accepted.border; });
   touchDocument();
   setStatus(`Accepted: ${node.text.substring(0, 40)}`);
   advanceToNextVisibleNode();
@@ -14818,8 +14747,8 @@ function reviewReject(): void {
   }
 
   updateStyleJson(qNode.id, (s) => {
-    s.fill = "#f8d7da";
-    s.border = "#d94040";
+    s.fill = AUTHORED_COLORS.rejected.fill;
+    s.border = AUTHORED_COLORS.rejected.border;
   });
   touchDocument();
   setStatus(`Rejected: ${qNode.text.substring(0, 40)}`);
@@ -15804,6 +15733,7 @@ function renderRoutingScopeSurface(selectedNodeId: string | null): string {
   });
   let edges = "";
   let nodes = "";
+  const theme = directTheme();
   layout.order.forEach((nodeId) => {
     const node = state.nodes[nodeId];
     const parentPos = layout.pos[nodeId];
@@ -15812,7 +15742,7 @@ function renderRoutingScopeSurface(selectedNodeId: string | null): string {
       const childPos = layout.pos[childId];
       if (!childPos) return;
       const edgePath = layoutEdgePath("tree", parentPos, childPos);
-      const stroke = VIEWER_TUNING.palette.edgeColors[(parentPos.depth + index) % VIEWER_TUNING.palette.edgeColors.length];
+      const stroke = branchColor(theme, parentPos.depth + index);
       edges += `<path class="edge edge-tree routing-surface-edge" data-source-node-id="${escapeXml(nodeId)}" data-target-node-id="${escapeXml(childId)}" data-source-port-side="${edgePath.sourceSide}" data-target-port-side="${edgePath.targetSide}" stroke="${stroke}" d="${edgePath.d}" />`;
     });
   });
@@ -16865,8 +16795,9 @@ drawEraserBtn?.addEventListener("click", () => {
 });
 
 penColorBtns.forEach((button) => {
+  button.style.backgroundColor = safeAnnotationColor(button.dataset["penColor"], AUTHORED_COLORS.pen);
   button.addEventListener("click", () => {
-    activePenStrokeColor = safeAnnotationColor(button.dataset["penColor"], PEN_STROKE_COLOR);
+    activePenStrokeColor = safeAnnotationColor(button.dataset["penColor"], AUTHORED_COLORS.pen);
     penColorBtns.forEach((candidate) => candidate.classList.toggle("is-active", candidate === button));
     if (annotationTool === "select") {
       setAnnotationTool("pen");
@@ -19293,7 +19224,7 @@ function m3ePaintRead(): Record<string, unknown> | null {
     tabularTexts: request.nodes.filter((node) => node.table).flatMap((node) => textsByNode.get(node.id) || []),
     reorderLine: (() => {
       const line = directReorderLine();
-      return line ? { ...line, stroke: "#1b9c64" } : null;
+      return line ? { ...line, stroke: directTheme().target } : null;
     })(),
   };
 }

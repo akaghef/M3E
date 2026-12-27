@@ -1,3 +1,4 @@
+import { themeCss } from "../shared/design_tokens";
 import fs from "fs";
 import path from "path";
 import YAML from "js-yaml";
@@ -115,34 +116,35 @@ function htmlPage(
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; color: #202124; background: #f6f7f8; }
-    header { padding: 16px 24px; background: #ffffff; border-bottom: 1px solid #d8dde3; }
+${themeCss()}
+    body { margin: 0; font-family: system-ui, sans-serif; color: var(--ink); background: var(--ground); }
+    header { padding: 16px 24px; background: var(--surface); border-bottom: 1px solid var(--rule); }
     h1 { margin: 0 0 4px; font-size: 20px; }
-    .source { color: #57606a; font-size: 13px; }
+    .source { color: var(--muted); font-size: 13px; }
     main { padding: 20px 24px 36px; display: grid; gap: 20px; }
-    nav { padding: 12px 24px; background: #ffffff; border-bottom: 1px solid #d8dde3; }
+    nav { padding: 12px 24px; background: var(--surface); border-bottom: 1px solid var(--rule); }
     nav ul { margin: 0; padding-left: 20px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
-    nav a { color: #245b91; text-decoration: none; }
-    .diagram-section { background: #ffffff; border: 1px solid #d8dde3; border-radius: 8px; padding: 16px; overflow: auto; }
+    nav a { color: var(--accent-ink); text-decoration: none; }
+    .diagram-section { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; overflow: auto; }
     h2 { margin: 0 0 4px; font-size: 16px; }
-    h2 span { color: #57606a; font-weight: 500; margin-left: 8px; }
-    .summary-section { background: #ffffff; border: 1px solid #d8dde3; border-radius: 8px; padding: 16px; overflow: auto; }
+    h2 span { color: var(--muted); font-weight: 500; margin-left: 8px; }
+    .summary-section { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; overflow: auto; }
     table { border-collapse: collapse; width: 100%; font-size: 13px; }
-    th, td { border: 1px solid #d8dde3; padding: 6px 8px; text-align: left; vertical-align: top; }
-    th { background: #f2f4f7; }
+    th, td { border: 1px solid var(--rule); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: var(--tint); }
     code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
     .status { display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .status.used { background: #eaf7ea; color: #2f6d32; }
-    .status.ready { background: #eef2f6; color: #4a5563; }
+    .status.used { background: var(--state-done-soft); color: var(--state-done-ink); }
+    .status.ready { background: var(--tint); color: var(--ink-soft); }
     .feedback { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
-    .feedback button { border: 1px solid #b7c0ca; background: #ffffff; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-    .feedback button:hover { background: #f2f4f7; }
-    .feedback-status { color: #57606a; font-size: 13px; }
-    .feedback-status.accept { color: #2f6d32; font-weight: 600; }
-    .feedback-status.reject { color: #9f2f2f; font-weight: 600; }
+    .feedback button { border: 1px solid var(--rule); background: var(--surface); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+    .feedback button:hover { background: var(--tint); }
+    .feedback-status { color: var(--muted); font-size: 13px; }
+    .feedback-status.accept { color: var(--state-done-ink); font-weight: 600; }
+    .feedback-status.reject { color: var(--state-error-ink); font-weight: 600; }
     .mermaid { min-width: 680px; }
     details { margin-top: 12px; }
-    pre { overflow: auto; padding: 12px; background: #f2f4f7; border: 1px solid #d8dde3; border-radius: 6px; }
+    pre { overflow: auto; padding: 12px; background: var(--tint); border: 1px solid var(--rule); border-radius: 6px; }
   </style>
 </head>
 <body>

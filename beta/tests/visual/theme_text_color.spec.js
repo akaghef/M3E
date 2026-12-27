@@ -1,5 +1,6 @@
 const { test, expect } = require("@playwright/test");
 const { surfaceAction } = require("./lane_helpers");
+const { THEMES } = require("../../dist/shared/design_tokens");
 const { nodeText, textFills, worldRows, cssColor } = require("../paint_scene");
 
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
@@ -41,14 +42,12 @@ async function load(page, renderer) {
   await expect.poll(() => nodeText(page, "a")).toBe("Alpha");
 }
 
-// Expected colors are the existing viewer.css contract, independent of the
-// renderer snapshot. A CSS-only assertion cannot detect stale WebGL paint.
-const colors = {
-  light: { Alpha: "rgb(35, 35, 35)", "Parent edge": "rgb(102, 102, 102)",
-    Relation: "rgb(85, 85, 85)", "10/20": "rgb(36, 36, 36)" },
-  dark: { Alpha: "rgb(248, 250, 252)", "Parent edge": "rgb(196, 181, 253)",
-    Relation: "rgb(196, 181, 253)", "10/20": "rgb(248, 250, 252)" },
-};
+// Expected colors come from the token table, not from the renderer snapshot.
+// A CSS-only assertion cannot detect stale WebGL paint.
+const textColors = ({ ink, lineLabel }) => ({
+  Alpha: cssColor(ink), "Parent edge": cssColor(lineLabel), Relation: cssColor(lineLabel), "10/20": cssColor(ink),
+});
+const colors = { light: textColors(THEMES.light), dark: textColors(THEMES.dark) };
 
 for (const renderer of ["webgl", "svg"]) {
   test(`${renderer} surface text changes light → dark → light without reload`, async ({ page }) => {
@@ -102,9 +101,9 @@ test("Lane heading, names and counts use theme tokens live in both directions", 
   }));
   await page.getByRole("button", { name: "Switch to dark mode", exact: true }).click();
   await expect.poll(read).toEqual({
-    heading: selected.heading ? "rgb(167, 139, 250)" : "rgb(229, 231, 235)",
-    name: selected.name ? "rgb(167, 139, 250)" : "rgb(229, 231, 235)",
-    count: "rgb(203, 213, 225)",
+    heading: cssColor(selected.heading ? THEMES.dark.accentInk : THEMES.dark.ink),
+    name: cssColor(selected.name ? THEMES.dark.accentInk : THEMES.dark.ink),
+    count: cssColor(THEMES.dark.inkSoft),
   });
   await page.getByRole("button", { name: "Switch to light mode", exact: true }).click();
   await expect.poll(read).toEqual(light);

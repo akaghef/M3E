@@ -1,3 +1,4 @@
+import type { Theme } from "../shared/design_tokens";
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
@@ -113,23 +114,23 @@ export class OrreryNetwork {
     const style = document.createElement("style");
     style.textContent = `
       #orrery-network-toggle{min-height:32px;padding:0 10px;border-radius:7px;font-weight:650}
-      #orrery-network-toggle[aria-pressed="true"]{background:#e9ddff;color:#6d31f5}
-      #orrery-network-panel{position:fixed;right:16px;bottom:36px;width:min(360px,45vw);max-height:55vh;overflow:auto;background:var(--panel-bg,#fff);color:var(--text-color,#243044);border:1px solid #8494ab;border-radius:10px;padding:12px;z-index:45;font:12px system-ui;box-shadow:0 4px 18px #0002}
+      #orrery-network-toggle[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-ink)}
+      #orrery-network-panel{position:fixed;right:16px;bottom:36px;width:min(360px,45vw);max-height:55vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:12px;z-index:45;font:12px system-ui;box-shadow:var(--shadow-high)}
       #orrery-network-panel[hidden]{display:none} #orrery-network-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui} #orrery-network-panel label{display:block} #orrery-network-panel button{margin:5px 4px 5px 0} #orrery-network-status{display:block;font-weight:650}
-      [data-orrery-node-id]{cursor:grab;--agent-color:#8297b3;--agent-color-ink:#425979;--agent-awaiting:#e5b91f}
-      [data-orrery-node-id].orrery-selected{filter:drop-shadow(0 0 4px #3c8dff)}
-      [data-orrery-node-id] .agent-card-outer{fill:#fff;stroke:var(--agent-color);stroke-width:2}
-      [data-orrery-node-id] .agent-card-attention{stroke:#e5b91f;stroke-width:3}
-      [data-orrery-node-id] .agent-card-surface{fill:#f8fafc;stroke:#9aa9bc}
-      [data-orrery-node-id] text{fill:#243044;font-family:system-ui}
-      [data-orrery-node-id] .agent-card-rule{stroke:#9aa9bc}
-      [data-orrery-node-id] .agent-card-pet-placeholder{fill:#e8edf5;stroke:#9aa9bc}
-      [data-orrery-node-id] .agent-card-semantic-dot{fill:#8297b3}
-      .orrery-device-boundary{--agent-normal:#3978d4;--agent-unset:#ffffff;pointer-events:none}
-      .orrery-device-boundary rect{fill:none;stroke:var(--agent-normal);stroke-width:1.6}
-      .orrery-device-boundary[data-orrery-semantic="unset"] rect{stroke:var(--agent-unset);filter:drop-shadow(0 0 .8px #687181)}
-      .orrery-device-boundary text{fill:#243044;font:600 13px system-ui}
-      .orrery-flow-mark{fill:var(--agent-normal,#3978d4);stroke:#245ca8;stroke-width:1;pointer-events:none}
+      [data-orrery-node-id]{cursor:grab;--agent-color:var(--state-unset);--agent-color-ink:var(--state-unset-ink)}
+      [data-orrery-node-id].orrery-selected{filter:drop-shadow(0 0 4px var(--accent))}
+      [data-orrery-node-id] .agent-card-outer{fill:var(--node);stroke:var(--agent-color);stroke-width:2}
+      [data-orrery-node-id] .agent-card-attention{stroke:var(--state-awaiting);stroke-width:3}
+      [data-orrery-node-id] .agent-card-surface{fill:var(--tint);stroke:var(--rule)}
+      [data-orrery-node-id] text{fill:var(--ink);font-family:system-ui}
+      [data-orrery-node-id] .agent-card-rule{stroke:var(--rule)}
+      [data-orrery-node-id] .agent-card-pet-placeholder{fill:var(--tint);stroke:var(--rule)}
+      [data-orrery-node-id] .agent-card-semantic-dot{fill:var(--agent-color)}
+      .orrery-device-boundary{pointer-events:none}
+      .orrery-device-boundary rect{fill:none;stroke:var(--state-normal);stroke-width:1.6}
+      .orrery-device-boundary[data-orrery-semantic="unset"] rect{stroke:var(--state-unset)}
+      .orrery-device-boundary text{fill:var(--ink);font:600 13px system-ui}
+      .orrery-flow-mark{fill:var(--state-normal);stroke:var(--state-normal-ink);stroke-width:1;pointer-events:none}
     `;
     document.head.append(style);
     // Capture before legacy authoring listeners. The runtime owner never hands its IDs to them.
@@ -378,15 +379,15 @@ export class OrreryNetwork {
   }
 
   /** Device boundaries and flow marks in world space. Not placed by a node painter. */
-  paintChrome(): PaintCommand[] {
+  paintChrome(theme: Theme): PaintCommand[] {
     if (!this.enabled || !this.projection) return [];
     const commands: PaintCommand[] = [];
     for (const frame of this.deviceFrames()) {
-      const stroke = frame.semantic === "unset" ? "#ffffff" : "#3978d4";
+      const stroke = theme.states[frame.semantic === "unset" ? "unset" : "normal"].line;
       commands.push(pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 16), paintStyle({
         fill: "none", stroke, width: 1.6,
       }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: false }));
-      commands.push(textCommand(frame.hostId, frame.x + 12, frame.y + 16, 13, paintStyle({ fill: "#243044" }), {
+      commands.push(textCommand(frame.hostId, frame.x + 12, frame.y + 16, 13, paintStyle({ fill: theme.ink }), {
         font: fontCss(13, 600), editorBody: false,
       }));
     }
@@ -398,7 +399,7 @@ export class OrreryNetwork {
       const point = this.edgePoint(flow.linkId, t);
       if (!point) continue;
       commands.push(pathCommand(circlePath(point.x, point.y, 6), paintStyle({
-        fill: "#3978d4", stroke: "#245ca8", width: 1,
+        fill: theme.states.normal.line, stroke: theme.states.normal.ink, width: 1,
       }), { x: point.x - 8, y: point.y - 8, width: 16, height: 16 }, { editorBody: false }));
     }
     return commands;

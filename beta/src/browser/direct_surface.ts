@@ -1,6 +1,7 @@
 import type { GraphLink, TreeNode } from "../shared/types";
 import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
 import { ownsBox, resolvePainter, type NodeDerivedValue } from "../rendering/node_draw_registry";
+import { branchColor } from "../shared/design_tokens";
 import type { DirectTheme } from "../rendering/paint_factory";
 import type { DirectAnnotation, DirectEdge, DirectNode, DirectSceneRequest } from "../rendering/direct_types";
 import { componentKind, tabularProps } from "../rendering/component_kind";
@@ -21,7 +22,6 @@ export interface DirectCollectHooks {
   dropTargetId: string | null;
   collapsedIds: ReadonlySet<string>;
   selectedLinkId: string | null;
-  palette: readonly string[];
   nodeHitHeight: number;
   label(node: TreeNode): string;
   children(id: string): string[];
@@ -183,7 +183,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         if (edgeShown) hooks.onParent?.(node.id, childId);
         const routed = hooks.parentPath(place, child);
         const depth = place.depth || 0;
-        const color = style["m3e:edge-color"] || hooks.theme.edgeOverride || hooks.palette[(depth + index) % hooks.palette.length] || hooks.theme.accent;
+        const color = style["m3e:edge-color"] || branchColor(hooks.theme, depth + index);
         const dash = style["m3e:edge-style"] === "dashed" ? [10, 6] : style["m3e:edge-style"] === "dotted" ? [3, 3] : [];
         const id = `edge:${node.id}:${childId}`;
         edges.push({
@@ -231,7 +231,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink,
         d: `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`,
         sourceNodeId: sourceId, targetNodeId: targetId,
-        color: link.color || hooks.theme.edgeOverride || "#555555",
+        color: link.color || hooks.theme.line,
         width: 4,
         label: label || undefined,
         labelX: line.mx, labelY: line.my - 10,
@@ -260,7 +260,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     const d = hooks.linkPath(ends.source, ends.target, wave);
     const labelPoint = hooks.linkLabel(ends.source, ends.target, wave);
     const depth = sourcePos.depth || 0;
-    const color = link.color || hooks.theme.edgeOverride || hooks.palette[Math.abs(Math.round(depth * 31 + (targetPos.depth || 0) * 17 + sourcePos.y + targetPos.y)) % hooks.palette.length] || hooks.theme.accent;
+    const color = link.color || branchColor(hooks.theme, depth * 31 + (targetPos.depth || 0) * 17 + sourcePos.y + targetPos.y);
     const label = (link.label || link.relationType || "").trim();
     edges.push({
       id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink, d,

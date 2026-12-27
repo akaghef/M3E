@@ -1,3 +1,4 @@
+import { AUTHORED_COLORS } from "../shared/design_tokens";
 import type { NodePresentation } from "../rendering/node_presentation";
 import { NodeDetailsCard, NodeOverlay } from "./node_details";
 import { ViewerFilterBar, ViewerFilterCount } from "./viewer-filter-bar";
@@ -828,7 +829,7 @@ function RightPanel({
           <span>{tool === "select" ? "Select mode" : `${tool} active`}</span>
         </div>
         <div className="wb-colors">
-          {["#242424", "#7c3cff", "#e64980", "#2f9e44"].map((color) => (
+          {AUTHORED_COLORS.pens.map((color) => (
             <button
               key={color}
               type="button"

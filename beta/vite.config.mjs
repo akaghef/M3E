@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { themeCss } from "./src/shared/design_tokens.ts";
 
 export default defineConfig({
   base: "./",
@@ -19,6 +20,23 @@ export default defineConfig({
         if (/[/\\]labs[/\\]node[/\\](pets[/\\]|pet_catalog\.json)/.test(context.file)) {
           execFileSync(process.env.M3E_AGENT_ICON_PYTHON || "python3", [path.resolve(process.cwd(), "../scripts/ops/check-agent-node-icons.py")], { stdio: "inherit" });
         }
+      },
+    },
+    {
+      // viewer.css imports this file, so every page takes its colours from the one table.
+      name: "m3e-theme-css",
+      // Before the build, because the lab pages that link viewer.css resolve the import while they are bundled.
+      buildStart() {
+        const file = path.resolve(process.cwd(), "dist/browser/theme.css");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, themeCss());
+      },
+      configureServer(server) {
+        server.middlewares.use("/dist/browser/theme.css", async (_req, res) => {
+          const tokens = await server.ssrLoadModule("/src/shared/design_tokens.ts");
+          res.setHeader("Content-Type", "text/css; charset=utf-8");
+          res.end(tokens.themeCss());
+        });
       },
     },
     {

@@ -21,6 +21,10 @@ import {
 import fixture from "./fixtures/agent_cards.sample.json";
 import sessionExample from "./fixtures/current-session.json";
 import "./node-lab.css";
+import { themeCss } from "../../shared/design_tokens";
+
+// This lab does not load viewer.css, which brings the theme to the other pages.
+document.head.prepend(Object.assign(document.createElement("style"), { textContent: themeCss() }));
 
 interface FixtureCard extends AgentCardData {
   provider: string;

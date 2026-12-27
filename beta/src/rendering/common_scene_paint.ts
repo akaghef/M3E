@@ -31,13 +31,13 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
     const width = box.w + pad * 2, height = box.h + pad * 2;
     const path = roundRectPath(x, y, width, height, node.hit.shape === "circle" ? width / 2 : 12);
     commands.push(owned(pathCommand(path, paintStyle({
-      stroke: preview ? (theme.dark ? "#ffcb57" : "#c65100") : theme.accent,
+      stroke: preview ? theme.target : theme.accent,
       width: lineWidth, dash: preview ? [12, 8] : [],
     }), { x: x - lineWidth / 2, y: y - lineWidth / 2, width: width + lineWidth, height: height + lineWidth }), node.id));
   }
   if (node.dropTarget) {
     const path = roundRectPath(box.x - 6, box.y - 6, box.w + 12, box.h + 12, 12);
-    commands.push(owned(pathCommand(path, paintStyle({ fill: "none", stroke: "#1b9c64", width: 4, dash: [10, 6] }), {
+    commands.push(owned(pathCommand(path, paintStyle({ fill: "none", stroke: theme.target, width: 4, dash: [10, 6] }), {
       x: box.x - 6, y: box.y - 6, width: box.w + 12, height: box.h + 12,
     }), node.id));
   }
@@ -59,7 +59,7 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
   }
   if (node.alias !== "none") {
     const word = node.alias;
-    const color = word === "write" ? "#12774b" : word === "broken" ? theme.danger : "#2f5fd9";
+    const color = word === "write" ? theme.states.done.ink : word === "broken" ? theme.danger : theme.states.normal.ink;
     const scatter = node.surface === "scatter";
     commands.push(owned(textCommand(
       word,

@@ -1,15 +1,15 @@
+import { AGENT_ICON_COLORS } from "../shared/design_tokens";
 import { activities, states, AGENT_ICON_EXTENSION_NAME, isContextRemaining } from "../shared/record_model/agent_icon";
 import { canonicalTimeMs } from "../shared/record_model/extensions";
 
-export const lineageColors = { parent: "#ff9d2e", child: "#9d7bff", both: "#3fd6a0" };
+export const lineageColors = AGENT_ICON_COLORS.lineage;
 export type Lineage = keyof typeof lineageColors | "none";
-export const contextColor = "#087e92";
-export const warningColor = "#dc3a25";
+const mark = AGENT_ICON_COLORS.activity;
 export const activityMarks = {
-  working: { glyph: "▶", color: "#087a53", label: "作業中" },
-  waiting: { glyph: "Ⅱ", color: "#526079", label: "待機中" },
-  ask: { glyph: "!", color: "#c63a20", label: "承認待ち" },
-  question: { glyph: "?", color: "#235dcc", label: "質問" },
+  working: { glyph: "▶", color: mark.working, label: "作業中" },
+  waiting: { glyph: "Ⅱ", color: mark.waiting, label: "待機中" },
+  ask: { glyph: "!", color: mark.ask, label: "承認待ち" },
+  question: { glyph: "?", color: mark.question, label: "質問" },
 };
 export const stateLabels = { running: "稼働中", finished: "完了", gone: "不在", retired: "引退" };
 

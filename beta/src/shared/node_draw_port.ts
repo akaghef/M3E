@@ -149,18 +149,6 @@ export function normalizeNodeDrawStyle(raw: RawNodeDrawStyleInput): NodeDrawStyl
   });
 }
 
-export function nodeDrawConfidenceColor(c: number): string {
-  const v = clamp01(c);
-  if (v <= 0.5) {
-    const r = 220;
-    const g = Math.round(60 + v * 2 * 160);
-    return `rgb(${r},${g},40)`;
-  }
-  const r = Math.round(220 - (v - 0.5) * 2 * 180);
-  const g = Math.round(180 + (v - 0.5) * 2 * 40);
-  return `rgb(${r},${g},40)`;
-}
-
 export function canonicalSurfaceViewName(raw: string | undefined | null): SurfaceViewName {
   switch ((raw || "").trim().toLowerCase()) {
     case "timeline":
