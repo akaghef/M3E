@@ -62,13 +62,13 @@ map の状態（Model）
 
 ## 8. details のホバープレビュー
 
-[決定記録](../06_Operations/Decision_Pool.md#2026-12-27-002) に基づき、node の `details` を既存の `#markdown-preview-panel` と Markdown renderer で表示する。保存形式・編集操作・edge のホバーは対象外。
+[決定記録](../06_Operations/Decision_Pool.md#2026-12-27-016) に基づき、node の `details` を既存の `#markdown-preview-panel` と Markdown renderer で表示する。保存形式と編集操作は変えない。エッジの詳細情報は [2026-12-28-003](../06_Operations/Decision_Pool.md#2026-12-28-003) で扱う。
 
 | 要求 | 振る舞い |
 |---|---|
 | PH1 | 空白以外の `details` がある node は、その本文を Markdown として表示する。見出しは `text` だけで、接頭辞・ID は付けない。段落内の改行を保持し、長文は枠内でスクロールする。 |
 | PH2 | 400 ms のホバーで開き、離れて 300 ms で閉じる。枠内に移れば閉じず、クリックで固定し、Escape で閉じる。ドラッグ・パン・ラベル編集中は新たに開かない。固定していない枠は別の node のホバーで内容が替わる。`markdown:true` は不要。 |
-| PH3 | details のある node の左上の余白に直径 16 の小さな印を置く。画面上の直径が 5 px 未満になる倍率では隠す。node の measure・配置・hit area を変えず、右側の折りたたみ数・scope・alias の印、上側の lock、下端内側の確度、左端中央の edge port、隣の行から離す。色は theme の accent と背景色を使う。 |
+| PH3 | details のある node の左上の余白に直径 16 の小さな印を置く。画面上の直径が 5 px 未満になる倍率では隠す。node の measure・配置・hit area を変えず、右側の折りたたみ数・scope・alias の印、上側の lock、下端内側の確度、左端中央の edge port、隣の行から離す。色は文字の役割（`inkSoft`）と縁取り（`halo`）を使う。accent は、いま操作しているものだけに使う（[2026-12-27-014](../06_Operations/Decision_Pool.md#2026-12-27-014)）。 |
 | PH4 | details と許可されたローカル Markdown ファイルが両方ある場合は details を先に出す。「文書を開く」「details に戻る」で同じ枠を切り替える。ファイルのみの node は既存動作を保つ。 |
 | PH5 | Tree・Disperse・Lane・System・Axial・Radial で共通の動作とする。印は共通描画側の [`details_indicator.ts`](../../beta/src/rendering/details_indicator.ts) が生成し、直接描画と SVG が共有する。node type ごとの設定・viewer の描画分岐を追加しない。 |
 

@@ -3299,7 +3299,7 @@
       #markdown-preview-switch {
         flex-shrink: 0;
         margin-left: 8px;
-        color: var(--accent, #3b6ea8);
+        color: var(--accent-ink);
         background: transparent;
         border: 1px solid currentColor;
         border-radius: 6px;
@@ -3308,7 +3308,6 @@
       }
 
       #canvas[data-details-indicators="hidden"] .node-details-indicator { display: none; }
-      :root[data-theme="dark"], :root[data-theme="neon"] { --details-indicator-halo: #0f172a; }
 
       .markdown-preview-body h1,
       .markdown-preview-body h2,

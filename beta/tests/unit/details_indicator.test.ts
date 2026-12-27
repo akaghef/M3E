@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { detailsIndicatorPaint, detailsIndicatorVisible, syncDetailsIndicatorNodes } from "../../src/rendering/details_indicator";
 import { commonNodePaint } from "../../src/rendering/common_scene_paint";
 import { nodePaintCommands } from "../../src/rendering/direct_scene";
-import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
+import { DEFAULT_THEME, DIRECT_THEMES } from "../../src/rendering/paint_factory";
 import type { DirectNode } from "../../src/rendering/direct_types";
 import { renderNode } from "../../src/shared/node_draw_svg";
 import type { NodeDrawInput } from "../../src/shared/node_draw_port";
@@ -52,11 +52,10 @@ describe("common details indicator", () => {
     expect(mark.editorBody).toBe(false);
   });
 
-  test.each([
-    ["light", "#7a35ff", "#ffffff"], ["dark", "#a78bfa", "#0f172a"], ["neon", "#2efcff", "#ffffff"],
-  ])("uses supplied theme colours for %s", (_name, accent, nodeFill) => {
-    const mark = detailsIndicatorPaint(node.visual, { accent: accent!, nodeFill: nodeFill! })[0]!;
-    expect(mark.style).toMatchObject({ fill: accent, stroke: nodeFill });
+  test.each(Object.entries(DIRECT_THEMES))("takes a text role, not the accent of the current operation, in %s", (_name, theme) => {
+    const mark = detailsIndicatorPaint(node.visual, theme)[0]!;
+    expect(mark.style).toMatchObject({ fill: theme.inkSoft, stroke: theme.halo });
+    expect(theme.inkSoft).not.toBe(theme.accent);
   });
 
   test.each(["Tree", "Disperse", "Lane", "System", "Axial", "Radial"] as const)("SVG %s adds the same mark and leaves bounds and body untouched", (view) => {
