@@ -56,7 +56,7 @@
 - 対象: `beta/src/node/start_viewer.ts` の起動部（`openActiveRecordStore()` の完了後に `startServer()`）、`beta/src/node/record_store/neo4j_durability.ts` の `load()`、`beta/src/node/sync/local.ts` の `LocalSync.open`
 - 中身: `load()` は store の全 record を `dump` で読み、メモリ上に状態を組み立てる。local mode では confirmed と working の二つの store を開くので、これを 2 回行う。server はそれが終わるまで port を開かないため、viewer のページも map の一覧も返せない。MacBook の Akaghef-personal（48 map、約 57,000 node、文字数 約 227 万）では、node の開始から待ち受けまで 11.8 秒かかり、その間に process の常駐メモリは 745 MB まで増えた。起動スクリプトの build 確認は 0.1 秒、待ち受け後に map の一覧が返るまでは 0.03 秒で、起動時間のほぼ全部がこの読込みである。開く map が 1 つでも、読むのは workspace 全体である。
 - 根拠: Final v261214-2 を Akaghef Ops の Stop と Open で起動し直し、process の出現、port の待ち受け、`/api/maps` の応答を 0.1 秒間隔で観測した（2026-12-27）。release の `.m3e-release.json` が挙げる 768 ファイルの hash 計算は別に測り 85 ミリ秒。`load()` と `LocalSync.open` は release の dist と dev-beta の source を読み、同じ処理であることを確かめた。Neo4j 側と node 側の内訳は未確認。
-- 扱い: akaghef の判断待ち。推奨: 先に待ち受けを始めて viewer のページを返し、store は開く map から読む（開いていない map の record は要求されるまで読まない）。これは store がメモリに持つ範囲を変えるので設計が要る。
+- 扱い: akaghef の判断待ち。推奨: 先に待ち受けを始めて viewer のページを返し、store は開く map から読む（開いていない map の record は要求されるまで読まない）。これは store がメモリに持つ範囲を変えるので設計が要る。 map 単位に読むための部品はすでにある: record は `mapId` を持ち、Neo4j には map の record だけを読む `mapRecords(mapId)` があり、メモリ上の状態も map ごとの `MapEntry` で、表示用の状態の組立て（`warm()`）は map ごとに遅延できる。workspace 全体を前提にしているのは、ID の一意性の索引（`idIndex`）、Command の結果表、rebase の基点（`bases`）、map の一覧の node 数と文字数、pull と rebase が任意の map の record に触れること、である。
 
 ### 2026-12-23 remote の毎時の控えが、画像を写さない build で動いている
 
