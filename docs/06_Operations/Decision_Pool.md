@@ -5,6 +5,21 @@
 
 ---
 
+## 2026-12-27-013
+
+- Date: 2026-12-27
+- Topic: 用語「category chain」
+- Status: あかげふが決定。level の向きと「>」の向きの対応は、記録者の Claude の読み（下記）。
+- Decision:
+  - **M3E の 3D ビューの表示を、カテゴリごとにチェインで表したものを「category chain」と呼ぶ。** 例は、生物の分類の「界 > 門 > 綱」のような列。
+  - **category chain は、Concreteness Axis の level を並べた列である。** 「3D ビュー」は Concreteness Axis（通常の map を level 0 とする仮想 z 軸）の表示を指す。列の各項は 1 つの level に当たる。
+- 向きの読み（記録者の Claude）: 「>」の左が大きい区分、右がその中の区分である。Concreteness Axis では負の level ほど scope をまとめた表示になるので、左が負の側、右が正の側に当たる。
+- 未決:
+  - question: 先祖 chain（ある node から root までの親の列）との違い。推奨: 先祖 chain は 1 つの level の中の node の列、category chain は level の列として区別する。
+- Why: この列を指す用語が M3E の用語集・Decision Pool・仕様のどこにも無かった。Claude が近い既存の用語（Concreteness Axis・先祖 chain・Lane・Progressive Navigation）を挙げ、あかげふが新しい用語として決めた。
+- Source: 2026-12-27 あかげふ「M3Eの3Dビューにおける表示をカテゴリごとにチェインで表したものを、用語として何て言う？」「category chainと決定する。界>門>こう　みたいな」（「こう」は「綱」と読んだ）、Claude の「『3D ビュー』は Concreteness Axis のことですか？」に対して「そう」「category chain を Concreteness Axis の level の列として定義を確定する」
+- Promoted: [Glossary.md](../00_Home/Glossary.md) §1 の category chain、[Concreteness_Axis.md](../03_Spec/Concreteness_Axis.md) の冒頭
+
 ## 2026-12-27-012
 
 - Date: 2026-12-27

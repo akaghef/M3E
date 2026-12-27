@@ -39,6 +39,7 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | **Surface View** | 同じ Topology を表示・配置する方式 | Layout, Topology, Tree, Axial, Radial, Disperse, System, Lane | 正本は `Tree / Axial / Radial / Disperse / System / Lane`。View の切替だけでは永続 Topology を変えない。`Lane` は root 直下の子 node を並行するレーンとして並べ、孫 node 間の relation edge を主線として表示する。詳細は [map_layout_modes.md](../03_Spec/map_layout_modes.md) を参照 |
 | **先祖 (ancestor)** | ある node からparent edge を親方向へ辿って到達する node。親、祖父母、root を含むが、起点 node 自身は含まない | node, parent edge, 子孫, パンくず | パンくず表示は、現在位置の node に至る**先祖 chain**を root から順に表示する |
 | **子孫 (descendant)** | ある node からparent edge を子方向へ1段以上辿って到達する node。起点 node 自身は含まない | node, parent edge, 先祖, 部分木 | node copy は、選択 node を根とする部分木、すなわち選択 node とその**全子孫**を複製する仕様 |
+| **category chain** | Concreteness Axis の level を並べた列。3D ビュー（Concreteness Axis の表示）を、カテゴリごとにチェインで表したもの | Concreteness Axis, 先祖 | 例: 生物の分類の「界 > 門 > 綱」。列の各項が 1 つの level に当たる。先祖 chain は node の列で、別のもの。[Decision Pool 2026-12-27-013](../06_Operations/Decision_Pool.md) |
 
 ### ノード操作の状態と移動
 
@@ -394,7 +395,7 @@ PJ04 の用語を全体 glossary に昇格したもの。
 | **Run** | GraphSpec + input + provider 設定から開始される 1 回の実行 | Runtime, Thread, Trace Store | Run は Thread を生成または再開する |
 | **Thread** | 1 回または resume 可能な実行系列。checkpoint chain を `thread_id` で辿る | Run, checkpoint, Runtime Board | LangGraph 的な thread と対応する |
 | **Publish** | Authoring Map を GraphSpec へ固定し、Runtime Board で実行可能にする操作 | compile, GraphSpec, Authoring Map | `compile` より上位の運用語。設計から稼働対象へ送る境界 |
-| **Concreteness Axis** | 通常のmapをlevel 0とする仮想z軸。`j`で奥（+1）、`k`で手前（−1）。scopeのgroupingを段階的にcollapseする | node, scope, Surface Tree | [正本](../03_Spec/Concreteness_Axis.md)。現在levelはViewState。各levelのscope境界・親子関係は既存attributesで保存し、元のlevel 0の親子関係を保持する |
+| **Concreteness Axis** | 通常のmapをlevel 0とする仮想z軸。`j`で奥（+1）、`k`で手前（−1）。scopeのgroupingを段階的にcollapseする | node, scope, Surface Tree, category chain | [正本](../03_Spec/Concreteness_Axis.md)。現在levelはViewState。各levelのscope境界・親子関係は既存attributesで保存し、元のlevel 0の親子関係を保持する |
 
 **基本分離**:
 

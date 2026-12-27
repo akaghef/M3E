@@ -2,6 +2,8 @@
 
 通常のmapをlevel 0とする仮想z軸。`j`でlevelを1増やし（奥）、`k`で1減らす（手前）。xy平面のnode移動は方向キーで行う。level移動はscopeへの出入りや親nodeへの移動とは別の操作。
 
+levelを並べた列を category chain と呼ぶ（例: 生物の分類の「界 > 門 > 綱」。[Decision Pool 2026-12-27-013](../06_Operations/Decision_Pool.md)）。
+
 ## 表示とscope
 
 負方向へ1段進むと、現在levelのscopeが普通のnodeになり、scopeの包含関係がそのlevelのTreeの親子関係になる。最初のlevel −1はShift+Rのscope一覧と同じ構造を通常のSurface Treeで表示する。node群をscopenすれば、そのlevelにもscopeを作れる。次のkではそのscopeがnodeになる。この処理を再帰的に適用する。
