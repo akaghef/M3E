@@ -3,6 +3,7 @@
 // (9.1): the card receives them already computed and never reads another node (10.6).
 
 import type { SigmaDef, SigmaTypeDef, SigmaValue } from "./derived_values";
+import { TASK_EXTENSION_DEF } from "./task_node";
 
 export const MONEY_EXTENSION = "m3e:nodeType:money";
 export const MONEY_EXTENSION_REF = `${MONEY_EXTENSION}@1`;
@@ -69,7 +70,7 @@ export const MONEY_EXTENSION_DEF: SigmaTypeDef & Record<string, unknown> = {
 };
 
 /** Readers' built-in type definitions until the workspace can hold them. */
-export const BUILTIN_SIGMA_TYPES: readonly SigmaTypeDef[] = [MONEY_EXTENSION_DEF];
+export const BUILTIN_SIGMA_TYPES: readonly SigmaTypeDef[] = [MONEY_EXTENSION_DEF, TASK_EXTENSION_DEF];
 
 export interface MoneyCardContent {
   kind: "money";

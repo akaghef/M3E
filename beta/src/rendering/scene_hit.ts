@@ -4,9 +4,27 @@ import { samplePath } from "./paint_factory";
 
 export type DirectHit =
   | { kind: "collapse"; nodeId: string }
+  | { kind: "toggle-fields"; nodeId: string }
+  | { kind: "field"; nodeId: string; key: string }
   | { kind: "node"; nodeId: string }
   | { kind: "edge" | "graph-link"; edgeId: string };
 
+export interface DirectFieldTarget {
+  nodeId: string;
+  key: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DirectToggleTarget {
+  nodeId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 export interface RowHit { nodeId: string; x: number; y: number; w: number; h: number }
 
 function inRect(x: number, y: number, box: { x: number; y: number; w: number; h: number }): boolean {
@@ -32,7 +50,7 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Collapse badges first, then table rows, then the front-most node, then the nearest edge. Geometry only; no DOM. */
+/** Collapse, the field-form mark, a field, table rows, the front-most node, then edges. Geometry only; no DOM. */
 export function hitTestDirect(
   nodes: readonly DirectNode[],
   edges: readonly DirectEdge[],
@@ -40,10 +58,20 @@ export function hitTestDirect(
   point: { x: number; y: number },
   tolerance = 8,
   rowHits: readonly RowHit[] = [],
+  fields: readonly DirectFieldTarget[] = [],
+  toggles: readonly DirectToggleTarget[] = [],
 ): DirectHit | null {
   for (let index = collapseHits.length - 1; index >= 0; index -= 1) {
     const hit = collapseHits[index]!;
     if (inRect(point.x, point.y, hit)) return { kind: "collapse", nodeId: hit.nodeId };
+  }
+  for (let index = toggles.length - 1; index >= 0; index -= 1) {
+    const hit = toggles[index]!;
+    if (inRect(point.x, point.y, hit)) return { kind: "toggle-fields", nodeId: hit.nodeId };
+  }
+  for (let index = fields.length - 1; index >= 0; index -= 1) {
+    const hit = fields[index]!;
+    if (inRect(point.x, point.y, hit)) return { kind: "field", nodeId: hit.nodeId, key: hit.key };
   }
   for (let index = rowHits.length - 1; index >= 0; index -= 1) {
     const hit = rowHits[index]!;

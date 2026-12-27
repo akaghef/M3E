@@ -191,6 +191,8 @@ type UiSnapshot = {
   displayName: string;
   meetingCardEnabled: boolean;
   meetingCardActive: boolean;
+  taskEnabled: boolean;
+  taskActive: boolean;
   cameraFollow: boolean;
   joinTokenRequired: boolean;
   savedAt: string;
@@ -329,6 +331,8 @@ function readSnapshot(): UiSnapshot {
     displayName,
     meetingCardEnabled: byId<HTMLButtonElement>("component-meeting-card")?.disabled === false,
     meetingCardActive: byId("component-meeting-card")?.getAttribute("aria-pressed") === "true",
+    taskEnabled: byId<HTMLButtonElement>("component-task")?.disabled === false,
+    taskActive: byId("component-task")?.getAttribute("aria-pressed") === "true",
     cameraFollow: byId("camera-follow-btn")?.getAttribute("aria-pressed") === "true",
     joinTokenRequired: !(byId<HTMLInputElement>("collab-join-token")?.hidden ?? true),
     savedAt: parseField(meta, "savedAt"),
@@ -813,6 +817,8 @@ function RightPanel({
         </div>
         {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
           onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
+        {snapshot.taskEnabled && <button type="button" aria-pressed={snapshot.taskActive}
+          onClick={() => clickLegacy("component-task")}>タスク</button>}
         {!observingNetwork && <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />}
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>

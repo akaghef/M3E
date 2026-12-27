@@ -38,6 +38,11 @@ export interface DirectNode {
   preview?: FolderPreviewPayload;
   derived?: NodeDerivedValues;
   theme: DirectTheme;
+  /** Present only when this node's painter asked for field context. */
+  refLabels?: Record<string, string>;
+  now?: number;
+  fieldsOpen?: boolean;
+  readOnly?: boolean;
 }
 
 export interface DirectEdge {
@@ -97,6 +102,26 @@ export interface DirectGuide {
   childNodeId?: string;
 }
 
+/** A dashed field box. It is paint, not a node. */
+export interface DirectFieldBox {
+  nodeId: string;
+  key: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The mark at the right end of a card that switches the field form. */
+export interface DirectToggleBox {
+  nodeId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface DirectSceneRequest {
   surface: DirectSurface;
   nodes: DirectNode[];
@@ -108,6 +133,9 @@ export interface DirectSceneRequest {
   /** World size used when the layout has no nodes. */
   width: number;
   height: number;
+  /** Omitted when the surface has no field boxes. */
+  fields?: DirectFieldBox[];
+  toggles?: DirectToggleBox[];
   /** World-space commands that are not owned by one node, such as NETWORK device chrome. */
   extraCommands?: PaintCommand[];
 }

@@ -2,6 +2,7 @@ import type { Lineage } from "./agent_appearance";
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
 import { DEFAULT_THEME } from "./paint_factory";
+import type { FieldRegion } from "./node_fields";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export type DirectSurface = "tree" | "scatter";
@@ -55,6 +56,13 @@ export interface NodePaintInput {
   /** Σ values by name and facts derived from the visible scene. */
   derived?: NodeDerivedValues;
   theme: DirectTheme;
+  /** Display names for node ids named by `references`. Never the id itself. */
+  refLabels?: Record<string, string>;
+  /** Clock in milliseconds, for comparisons the painter does not store. */
+  now?: number;
+  /** The decomposed field column is open on the Tree surface. */
+  fieldsOpen?: boolean;
+  readOnly?: boolean;
 }
 
 /** Circle in the painter's box, origin at the visual top-left. The common side uses it for edge ends. */
@@ -87,6 +95,17 @@ export interface NodePainter {
   directOnly?: boolean;
   /** Where the centred label stands in a box of its own. The label editor is laid over it. */
   labelBox?(input: NodePaintInput): LabelBox;
+  /** Ask the common side for reference names, the clock, and the open flag. */
+  fieldContext?: boolean;
+  /** Attribute keys whose values are node ids: a JSON array, or one id. */
+  references?: readonly string[];
+  /** Node-local hit boxes and the editor kind for each definition field. */
+  fields?(input: NodePaintInput): FieldRegion[];
+  /**
+   * Control text from the editor to the stored attribute.
+   * Null deletes an optional field. The caller skips the write when nothing changed.
+   */
+  writeField?(key: string, control: string, current: string | undefined): string | null;
   /** Where edges meet this node. Absent means the shared scatter disc. */
   connection?(input: NodePaintInput): ConnectionCircle | null;
   /** When true, this painter replaces the node body. Checked after extension painters. */
@@ -248,5 +267,9 @@ export function emptyPaintInput(partial: Partial<NodePaintInput> = {}): NodePain
     preview: partial.preview,
     derived: partial.derived,
     theme: partial.theme || DEFAULT_THEME,
+    ...(partial.refLabels !== undefined ? { refLabels: partial.refLabels } : {}),
+    ...(partial.now !== undefined ? { now: partial.now } : {}),
+    ...(partial.fieldsOpen !== undefined ? { fieldsOpen: partial.fieldsOpen } : {}),
+    ...(partial.readOnly !== undefined ? { readOnly: partial.readOnly } : {}),
   };
 }

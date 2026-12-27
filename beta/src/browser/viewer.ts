@@ -113,13 +113,13 @@ import {
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
 
-import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownDrawing, ownLabelBox, ownNodeMeasure, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
+import { connectionOf, emptyPaintInput, extensionAttributeKeys, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { paintSvg } from "../rendering/paint_svg";
 import { SvgPictures } from "../rendering/svg_pictures";
 import type { PaintCommand } from "../rendering/webgl_scene_tiles";
 import { advanceGesture, arrowVectors, directionalTarget, firstDrawnTarget } from "../shared/selection_navigation";
 import { DirectSelection } from "../rendering/direct_selection";
-import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands } from "../rendering/direct_scene";
+import { buildDirectScene, paintDirectNodes, edgeCommands, edgePaintOwner, nodePaintCommands, paintInputFor } from "../rendering/direct_scene";
 
 import { CanvasSceneTiles } from "../rendering/canvas_scene_tiles";
 import { hitTestDirect, type RowHit } from "../rendering/scene_hit";
@@ -128,6 +128,9 @@ import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint
 import { AUTHORED_COLORS, branchColor } from "../shared/design_tokens";
 import { DIRECT_THEMES, samplePath, setLabelMeasurer, type DirectTheme } from "../rendering/paint_factory";
 import { onImageChange } from "../rendering/image_bitmaps";
+import { fieldLeadMetric, layoutFieldHits, referenceIds, NAMELESS, type DecoratedField, type DecoratedToggle } from "../rendering/node_fields";
+import { createFieldEditor, type FieldEditor } from "./field_editor";
+import { carriesTask, extensionsWithTask, TASK_ATTR } from "../shared/task_node";
 import type { CollapseHit } from "../rendering/common_scene_paint";
 import type { DirectAnnotation, DirectSceneRequest } from "../rendering/direct_types";
 
@@ -321,6 +324,7 @@ function nodeCardSize(node: TreeNode | undefined): { w: number; h: number } | un
   return undefined;
 }
 const meetingCardButton = document.getElementById("component-meeting-card") as HTMLButtonElement | null;
+const taskButton = document.getElementById("component-task") as HTMLButtonElement | null;
 
 const DEFAULT_TABULAR_PROPS: TabularComponentProps = {
   density: "regular",
@@ -602,7 +606,7 @@ function isReadOnlyAllowedKey(event: KeyboardEvent): boolean {
   if (event.key.startsWith("Arrow")) return true;
   if (["[", "]", "-", "=", "+", "0", "?", " "].includes(event.key)) return true;
   if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-    return (currentSurfaceIsScatterMode() && event.key.toLowerCase() === "r") || ["i", "j", "k"].includes(event.key.toLowerCase());
+    return (currentSurfaceIsScatterMode() && event.key.toLowerCase() === "r") || ["i", "j", "k", "b"].includes(event.key.toLowerCase());
   }
   if (event.altKey && !event.ctrlKey && !event.metaKey) {
     return ["h", "v", "d"].includes(event.key.toLowerCase());
@@ -858,6 +862,11 @@ let directRequest: DirectSceneRequest | null = null;
 let directSelection: DirectSelection | null = null;
 let navigationTarget: string | null = null;
 let directCollapseHits: CollapseHit[] = [];
+/** Viewer-local open set for the decomposed field column. Not stored on the map. */
+const fieldTreeOpen = new Set<string>();
+let directFields: DecoratedField[] = [];
+let directToggles: DecoratedToggle[] = [];
+let fieldEditorInstance: FieldEditor | null = null;
 let directRowHits: RowHit[] = [];
 let paintedAgentBand = "";
 let agentFrameHandle = 0;
@@ -1299,6 +1308,12 @@ function syncNodeComponentUi(): void {
     meetingCardButton.disabled = !selected || isReadOnlyLink() || isFolderNode(selected) || isAliasNode(selected)
       || Boolean(selected.nodeType && selected.nodeType !== "text" && !active) || isTabular;
   }
+  if (taskButton) {
+    const active = carriesTask(selected ?? undefined);
+    taskButton.classList.toggle("is-active", active);
+    taskButton.setAttribute("aria-pressed", String(active));
+    taskButton.disabled = !selected || isReadOnlyLink() || isAliasNode(selected);
+  }
   if (componentTabularToggleBtn) {
     componentTabularToggleBtn.classList.toggle("is-active", isTabular);
     componentTabularToggleBtn.setAttribute("aria-pressed", isTabular ? "true" : "false");
@@ -1339,6 +1354,7 @@ function setSurfaceViewMode(mode: SurfaceViewMode): void {
     syncThinkingModeUi();
     return;
   }
+  if (viewState.surfaceViewMode === "tree" && mode !== "tree") fieldEditorInstance?.commit();
   if (viewState.surfaceViewMode === "radial" && radialJob?.worker) {
     radialJob.worker.terminate();
     radialJob = null;
@@ -4778,6 +4794,12 @@ function refreshLinearPanelCanvasLayout(): boolean {
     // Wide shallow nodes must also leave room for the linear representation.
     deepestRightEdge = Math.max(deepestRightEdge, p.x + p.w);
   });
+  // An open field column is part of the tree's extent even though its boxes are not nodes.
+  layout.leads?.forEach((lead) => {
+    treeMinY = Math.min(treeMinY, lead.y - lead.h / 2);
+    treeMaxY = Math.max(treeMaxY, lead.y + lead.h / 2);
+    deepestRightEdge = Math.max(deepestRightEdge, lead.x + lead.w);
+  });
   if (!Number.isFinite(treeMinY) || !Number.isFinite(treeMaxY)) {
     treeMinY = VIEWER_TUNING.layout.topPad;
     treeMaxY = treeMinY + 380;
@@ -5314,8 +5336,8 @@ function directPointerHit(event: { clientX: number; clientY: number }, target: E
   const hit = hitTestDirect(directRequest.nodes, directRequest.edges, directCollapseHits, world, 8 / Math.max(0.1, viewState.zoom), directRowHits);
   if (!hit) return null;
   if (hit.kind === "collapse") return { collapseId: hit.nodeId };
-  if (hit.kind === "node") return { nodeId: hit.nodeId };
-  return { linkId: hit.edgeId };
+  if ("edgeId" in hit) return { linkId: hit.edgeId };
+  return { nodeId: hit.nodeId };
 }
 
 function activateWebGLProjection(): void {
@@ -5502,6 +5524,7 @@ function syncViewportDependents(): void {
   refreshBoardViewportRect();
   retainedSvgScene.refreshViewport(currentSvgViewport());
   syncInlineEditorPosition();
+  fieldEditorInstance?.reposition();
   syncInlineEdgeLabelEditorPosition();
   syncLinearPanelPosition();
   syncTemplateCompletionPlacement();
@@ -5535,6 +5558,7 @@ function applyZoom(options: ViewportApplyOptions = {}): void {
       if (webglCanvas && webglCanvas.dataset.zoom !== String(viewState.zoom)) webglCanvas.dataset.zoom = String(viewState.zoom);
       applyLinearPanelViewportTransform();
       syncInlineEditorPosition();
+      fieldEditorInstance?.reposition();
       syncWebGLGraphLinkControls();
       if (WEBGL_DEBUG_REQUESTED && webglCanvas) {
         webglCanvas.dataset.camera = JSON.stringify({ x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
@@ -8109,10 +8133,25 @@ const lineSelection = new EdgeGraphLinkSelectionAdapter({
 
 function cachedLayoutNode(state: AppState, id: string, root: string, config: StructuredLayoutConfig): LayoutNodeMetric {
   const node = state.nodes[id]!;
+  const leadOn = fieldsAreOpen(id);
   const key = JSON.stringify([uiLabel(node), node.text, isLatexNode(node), id === root,
     visibleChildren(node).length === 0, explicitNodeLabelWidth(node), defaultWrapCharacters,
-    readAgentNode(node), parseNodeComponent(node)?.kind, node.extensions, node.attributes, config]);
-  return layoutMetricCache.get(id, key, () => measureLayoutNode(state, id, root, config));
+    readAgentNode(node), parseNodeComponent(node)?.kind, node.extensions, node.attributes, config,
+    viewState.surfaceViewMode, leadOn]);
+  return layoutMetricCache.get(id, key, () => {
+    const metric = measureLayoutNode(state, id, root, config);
+    if (!leadOn) return metric;
+    const painter = resolvePainter({
+      extensions: node.extensions,
+      nodeType: node.nodeType || "text",
+      isRoot: id === root && config.mode === "tree",
+      surface: "tree",
+    });
+    if (!painter.fields) return metric;
+    const count = painter.fields(directMeasureInput(node, metric.fontSize || config.fontSize, "tree")).length;
+    const lead = fieldLeadMetric(count);
+    return lead ? { ...metric, lead } : metric;
+  });
 }
 
 // The first paint uses the radial seed. Relax off the UI thread and replace
@@ -8667,6 +8706,155 @@ function directNodeLabel(node: TreeNode, scatter: boolean): string {
   return diagramLabel(node, styles);
 }
 
+function fieldsAreOpen(id: string): boolean {
+  return viewState.surfaceViewMode === "tree" && fieldTreeOpen.has(id) && !viewState.collapsedIds.has(id);
+}
+
+function fieldWorldToClient(point: { x: number; y: number }): { x: number; y: number } {
+  const screen = worldToScreen(point, { x: viewState.cameraX, y: viewState.cameraY, zoom: viewState.zoom });
+  const rect = (webglCanvas ?? board).getBoundingClientRect();
+  return { x: screen.x + rect.left, y: screen.y + rect.top };
+}
+
+function activeFieldEditor(): FieldEditor {
+  if (!fieldEditorInstance) {
+    fieldEditorInstance = createFieldEditor(document.body, {
+      worldToClient: fieldWorldToClient,
+      readOnly: isReadOnlyLink,
+      onCommit: commitNodeField,
+      onCancel: () => undefined,
+      onToggle: () => {
+        const current = fieldEditorInstance?.current();
+        if (current) toggleFieldForm(current.nodeId);
+      },
+    });
+  }
+  return fieldEditorInstance;
+}
+
+function nodesCarrying(extensionName: string): Array<{ id: string; name: string }> {
+  if (!map) return [];
+  const prefix = `${extensionName}@`;
+  const choices: Array<{ id: string; name: string }> = [];
+  for (const node of Object.values(map.state.nodes)) {
+    if (!node.extensions?.some((entry) => entry === extensionName || entry.startsWith(prefix))) continue;
+    const label = uiLabel(node).trim();
+    choices.push({ id: node.id, name: !label || label === node.id ? NAMELESS : label });
+  }
+  choices.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return choices;
+}
+
+function fieldContextFor(state: AppState, node: TreeNode): {
+  refLabels?: Record<string, string>;
+  now: number;
+  fieldsOpen?: boolean;
+  readOnly?: boolean;
+} {
+  const painter = resolvePainter({
+    extensions: node.extensions,
+    nodeType: node.nodeType || "text",
+    isRoot: node.id === currentScopeRootId() && viewState.surfaceViewMode === "tree",
+    surface: viewState.surfaceViewMode === "scatter" ? "scatter" : "tree",
+  });
+  const refLabels: Record<string, string> = {};
+  for (const key of painter.references ?? []) {
+    for (const id of referenceIds(node.attributes?.[key], (candidate) => Boolean(state.nodes[candidate]))) {
+      const target = state.nodes[id];
+      if (!target) continue;
+      const label = uiLabel(target).trim();
+      refLabels[id] = !label || label === id ? NAMELESS : label;
+    }
+  }
+  return {
+    ...(Object.keys(refLabels).length ? { refLabels } : {}),
+    now: Date.now(),
+    ...(fieldsAreOpen(node.id) ? { fieldsOpen: true } : {}),
+    ...(isReadOnlyLink() ? { readOnly: true } : {}),
+  };
+}
+
+function commitNodeField(nodeId: string, key: string, control: string): void {
+  if (!map || isReadOnlyLink()) return;
+  const node = map.state.nodes[nodeId];
+  if (!node) return;
+  const shown = directFields.find((field) => field.nodeId === nodeId && field.key === key);
+  if (shown && shown.control === control) return;
+  const painter = resolvePainter({
+    extensions: node.extensions,
+    nodeType: node.nodeType || "text",
+    isRoot: nodeId === currentScopeRootId() && viewState.surfaceViewMode === "tree",
+    surface: viewState.surfaceViewMode === "scatter" ? "scatter" : "tree",
+  });
+  if (!painter.writeField) return;
+  const current = node.attributes?.[key];
+  const stored = painter.writeField(key, control, current);
+  if (stored === current) return;
+  if (stored === null && (current === undefined || current === "")) return;
+  pushUndoSnapshot({ nodes: [nodeId] }, ["attributes"]);
+  const attrs = ensureNodeAttributes(node);
+  if (stored === null) delete attrs[key];
+  else attrs[key] = stored;
+  touchDocument(false, { nodes: [nodeId] });
+}
+
+function openNodeField(nodeId: string, key: string): void {
+  if (isReadOnlyLink()) return;
+  const field = directFields.find((item) => item.nodeId === nodeId && item.key === key);
+  if (!field) return;
+  activeFieldEditor().open({
+    nodeId,
+    key,
+    editor: field.editor,
+    control: field.control,
+    options: field.options,
+    optionLabels: field.optionLabels,
+    choices: field.refExtension ? nodesCarrying(field.refExtension) : undefined,
+    anchor: { x: field.x, y: field.y, w: field.w, h: field.h },
+  });
+}
+
+function toggleFieldForm(nodeId: string): void {
+  if (!map || viewState.surfaceViewMode !== "tree") return;
+  const node = map.state.nodes[nodeId];
+  if (!node) return;
+  const painter = resolvePainter({
+    extensions: node.extensions,
+    nodeType: node.nodeType || "text",
+    isRoot: nodeId === currentScopeRootId(),
+    surface: "tree",
+  });
+  if (!painter.fields) return;
+  const session = fieldEditorInstance?.current() ?? null;
+  if (session) fieldEditorInstance!.commit();
+  if (fieldTreeOpen.has(nodeId)) fieldTreeOpen.delete(nodeId);
+  else fieldTreeOpen.add(nodeId);
+  render();
+  if (session?.nodeId === nodeId) openNodeField(nodeId, session.key);
+}
+
+function decorateDirectFields(layout: LayoutResult, request: DirectSceneRequest): void {
+  const byId = new Map(request.nodes.map((node) => [node.id, node]));
+  const decorated = layoutFieldHits({
+    nodes: request.nodes,
+    leads: layout.leads,
+    fieldsOpen: fieldsAreOpen,
+    regionsFor: (id) => {
+      const node = byId.get(id);
+      if (!node) return null;
+      const painter = resolvePainter(node);
+      return painter.fields?.(paintInputFor(node)) ?? null;
+    },
+  });
+  directFields = decorated.fields;
+  directToggles = decorated.toggles;
+  const painted = decorated.fields.filter((field) => fieldsAreOpen(field.nodeId));
+  if (painted.length) {
+    request.fields = painted.map(({ nodeId, key, text, x, y, w, h }) => ({ nodeId, key, text, x, y, w, h }));
+  }
+  if (decorated.toggles.length) request.toggles = decorated.toggles;
+}
+
 /** Tree and Disperse paint from layout. The SVG scene is cleared and not rebuilt. */
 function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootId: string): boolean {
   const scatter = currentSurfaceIsScatterMode();
@@ -8679,6 +8867,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     Object.assign(board, { nodePresentation: undefined });
     directSelection = null;
     directCollapseHits = [];
+    directFields = [];
+    directToggles = [];
     directRowHits = [];
     if (agentFrameHandle) cancelAnimationFrame(agentFrameHandle);
     agentFrameHandle = 0;
@@ -8737,6 +8927,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     onGraph: (key, link, source, target) => lineSelection.graph(key, link, source, target),
     onParent: (parent, child) => lineSelection.parent(parent, child),
     annotations: directAnnotations(state),
+    fieldContext: (node) => fieldContextFor(state, node),
     zoom: viewState.zoom,
     derived: (node) => {
       const sigma = sigmaContextFor(state);
@@ -8756,6 +8947,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       return extra.length ? [...visible, ...extra] : visible;
     },
   });
+  decorateDirectFields(layout, request);
   lineSelection.finish();
   const relation = lineSelection.relationPaint();
   const endpoints = new Set(relation.nodeIds);
@@ -15293,6 +15485,10 @@ function fitTarget(mode: FitMode, options: CameraMoveOptions = {}): boolean {
         include(node.hit.x, node.hit.y, node.hit.w, node.hit.h);
       }
       if (!selected) for (const group of directRequest.groups) include(group.x, group.y, group.w, group.h);
+      for (const field of directFields) {
+        if (selected && !selected.has(field.nodeId)) continue;
+        include(field.x, field.y, field.w, field.h);
+      }
       for (const edge of directRequest.edges) {
         if (selected && (!selected.has(edge.sourceNodeId) || !selected.has(edge.targetNodeId))) continue;
         const points = samplePath(edge.d) || [];
@@ -16690,6 +16886,23 @@ meetingCardButton?.addEventListener("click", () => {
   focusBoard(board);
 });
 
+taskButton?.addEventListener("click", () => {
+  if (taskButton.disabled || !map || !viewState.selectedNodeId || isReadOnlyLink()) return;
+  const node = getNode(viewState.selectedNodeId);
+  if (isAliasNode(node)) return;
+  const attach = !carriesTask(node);
+  pushUndoSnapshot({ nodes: [node.id] }, ["extensions", "attributes"]);
+  const next = extensionsWithTask(node.extensions, attach);
+  if (next) node.extensions = next;
+  else delete node.extensions;
+  if (attach) {
+    const attrs = ensureNodeAttributes(node);
+    if (!attrs[TASK_ATTR.status]) attrs[TASK_ATTR.status] = "open";
+  }
+  touchDocument(false, { nodes: [node.id] });
+  focusBoard(board);
+});
+
 componentTabularToggleBtn?.addEventListener("click", () => {
   toggleSelectedTabularComponent();
 });
@@ -17238,6 +17451,25 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
         focusBoard(board);
         return;
       }
+      const fieldHit = hitTestDirect([], [], [], world, 8, [], directFields.filter((field) => !field.unpainted), directToggles);
+      if (fieldHit?.kind === "field" || fieldHit?.kind === "toggle-fields") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (isReadOnlyLink()) {
+          setSingleSelection(fieldHit.nodeId, false);
+          focusBoard(board);
+          return;
+        }
+        beginStructureNodeDrag(
+          fieldHit.nodeId,
+          event,
+          event.currentTarget as Element,
+          fieldHit.kind === "toggle-fields"
+            ? { kind: "toggle-fields" }
+            : { kind: "field", key: fieldHit.key, tree: fieldsAreOpen(fieldHit.nodeId) },
+        );
+        return;
+      }
     }
   }
   const hit = webglProjection.hitTest(event.clientX, event.clientY);
@@ -17398,6 +17630,11 @@ webglCanvas?.addEventListener("dblclick", (event: MouseEvent) => {
   if (hit?.kind !== "node") {
     return;
   }
+  if (fieldEditorInstance?.current()?.nodeId === hit.nodeId) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
   selectNode(hit.nodeId);
@@ -17551,7 +17788,12 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
   beginStructureNodeDrag(nodeId, event, canvas);
 });
 
-function beginStructureNodeDrag(nodeId: string, event: PointerEvent, surface: Element): void {
+function beginStructureNodeDrag(
+  nodeId: string,
+  event: PointerEvent,
+  surface: Element,
+  fieldAction?: { kind: "field" | "toggle-fields"; key?: string; tree?: boolean },
+): void {
   event.stopPropagation();
   cancelCameraMotion();
   viewState.dragState = {
@@ -17567,6 +17809,7 @@ function beginStructureNodeDrag(nodeId: string, event: PointerEvent, surface: El
     dragged: false,
     toggleKey: event.ctrlKey || event.metaKey,
     shiftKey: event.shiftKey,
+    fieldAction,
   };
   surface.setPointerCapture(event.pointerId);
   focusBoard(board);
@@ -17577,6 +17820,7 @@ function updateStructureNodeDrag(event: PointerEvent): void {
   if (!drag || drag.mode !== "structure" || drag.pointerId !== event.pointerId) return;
   if (!drag.dragged && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < VIEWER_TUNING.drag.reparentThreshold) return;
   drag.dragged = true;
+  if (drag.fieldAction?.tree) return;
   drag.proposal = proposeDropForSources(drag.sourceRootIds, event.clientX, event.clientY);
   dragOverlayFrame.invalidate();
 }
@@ -17659,7 +17903,7 @@ function finishNodeDrag(event: PointerEvent): void {
     // or missing. Never commit a stale preview from a previous target.
     updateStructureNodeDrag(event);
   }
-  const { sourceNodeId, sourceRootIds, proposal, dragged, mode } = viewState.dragState;
+  const { sourceNodeId, sourceRootIds, proposal, dragged, mode, fieldAction } = viewState.dragState;
   const { toggleKey, shiftKey } = viewState.dragState;
   viewState.dragState = null;
   releaseNodeDragCapture(event.pointerId);
@@ -17671,6 +17915,14 @@ function finishNodeDrag(event: PointerEvent): void {
       range: shiftKey,
     });
     pinMarkdownHoverPreviewForNode(sourceNodeId);
+    focusBoard(board);
+    if (fieldAction && !isReadOnlyLink()) {
+      if (fieldAction.kind === "toggle-fields") toggleFieldForm(sourceNodeId);
+      else if (fieldAction.key) openNodeField(sourceNodeId, fieldAction.key);
+    }
+    return;
+  }
+  if (fieldAction?.tree) {
     focusBoard(board);
     return;
   }
@@ -18282,6 +18534,31 @@ document.addEventListener("keydown", (event: KeyboardEvent) => {
     event.preventDefault();
     showTemplateCompletion();
     return;
+  }
+
+  if (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.repeat &&
+    event.key.toLowerCase() === "b" &&
+    viewState.surfaceViewMode === "tree" &&
+    viewState.selectedNodeId &&
+    map.state.nodes[viewState.selectedNodeId]
+  ) {
+    const selected = map.state.nodes[viewState.selectedNodeId]!;
+    const painter = resolvePainter({
+      extensions: selected.extensions,
+      nodeType: selected.nodeType || "text",
+      isRoot: selected.id === currentScopeRootId(),
+      surface: "tree",
+    });
+    if (painter.fields) {
+      event.preventDefault();
+      toggleFieldForm(selected.id);
+      return;
+    }
   }
 
   if (!event.ctrlKey && !event.metaKey && !event.altKey && event.shiftKey && event.key.toLowerCase() === "p") {

@@ -12,6 +12,7 @@ import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types"
 import "./builtin_node_draw";
 import "./agent_icon";
 import "./image_node_paint";
+import "./task_card";
 import "./meeting_card_paint";
 import "./money_card_paint";
 import "./agent_card_paint";
@@ -52,7 +53,39 @@ function paintInput(node: DirectNode): NodePaintInput {
     preview: node.preview,
     derived: node.derived,
     theme: node.theme,
+    ...(node.refLabels ? { refLabels: node.refLabels } : {}),
+    ...(node.now !== undefined ? { now: node.now } : {}),
+    ...(node.fieldsOpen ? { fieldsOpen: true } : {}),
+    ...(node.readOnly ? { readOnly: true } : {}),
   };
+}
+
+/** A dashed bracket from an open card to its field boxes, for columns that stand beside the card. */
+function fieldConnectors(request: DirectSceneRequest): PaintCommand[] {
+  const boxes = new Map<string, NonNullable<DirectSceneRequest["fields"]>>();
+  for (const field of request.fields ?? []) boxes.set(field.nodeId, [...(boxes.get(field.nodeId) ?? []), field]);
+  const commands: PaintCommand[] = [];
+  for (const node of request.nodes) {
+    const column = boxes.get(node.id);
+    const first = column?.[0];
+    if (!column || !first || column.some((box) => box.x !== first.x)) continue;
+    const right = first.x >= node.visual.x + node.visual.w;
+    const card = right ? node.visual.x + node.visual.w : node.visual.x;
+    const edge = right ? first.x : first.x + first.w;
+    const spine = (card + edge) / 2;
+    const middles = column.map((box) => box.y + box.h / 2);
+    const cardMiddle = node.visual.y + node.visual.h / 2;
+    const top = Math.min(cardMiddle, ...middles), bottom = Math.max(cardMiddle, ...middles);
+    const path = [`M ${card} ${cardMiddle} H ${spine}`, `M ${spine} ${top} V ${bottom}`, ...middles.map((y) => `M ${spine} ${y} H ${edge}`)].join(" ");
+    commands.push(pathCommand(path, paintStyle({ fill: "none", stroke: request.theme.muted, width: 1 }), {
+      x: Math.min(card, edge), y: top, width: Math.abs(edge - card), height: Math.max(1, bottom - top),
+    }, { editorBody: false }));
+  }
+  return commands;
+}
+
+export function paintInputFor(node: DirectNode): NodePaintInput {
+  return paintInput(node);
 }
 
 export function nodePaintCommands(node: DirectNode): PaintCommand[] {
@@ -228,6 +261,34 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     if (common.collapse) collapseHits.push(common.collapse);
     commands.push(...nodePaintCommands(node));
     rowHits.push(...tableExtras(node).hits);
+  }
+  commands.push(...fieldConnectors(request));
+  for (const field of request.fields ?? []) {
+    const path = roundRectPath(field.x, field.y, field.w, field.h, 4);
+    commands.push(pathCommand(path, paintStyle({
+      fill: "#ffffff",
+      stroke: request.theme.muted,
+      width: 1,
+      dash: [4, 3],
+    }), { x: field.x, y: field.y, width: field.w, height: field.h }, { editorBody: false }));
+    commands.push(textCommand(field.text, field.x + 6, field.y + field.h * 0.72, 12, paintStyle({
+      fill: request.theme.ink,
+    }), { font: fontCss(12, 450, false, request.theme.fontFamily), editorBody: false }));
+  }
+  for (const toggle of request.toggles ?? []) {
+    const path = roundRectPath(toggle.x, toggle.y, toggle.w, toggle.h, 2);
+    commands.push(pathCommand(path, paintStyle({
+      fill: request.theme.accentSoft,
+      stroke: request.theme.accent,
+      width: 1,
+    }), { x: toggle.x, y: toggle.y, width: toggle.w, height: toggle.h }, { editorBody: false }));
+    const mid = toggle.y + toggle.h / 2;
+    const bar = `M ${toggle.x + 2} ${mid} H ${toggle.x + toggle.w - 2}`;
+    commands.push(pathCommand(bar, paintStyle({
+      fill: "none",
+      stroke: request.theme.accent,
+      width: 1.4,
+    }), { x: toggle.x, y: toggle.y, width: toggle.w, height: toggle.h }, { editorBody: false }));
   }
   for (const annotation of request.annotations) {
     if (annotation.kind === "pen" && annotation.d) {

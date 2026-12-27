@@ -286,6 +286,8 @@ interface DragState {
   shiftKey: boolean;
   startViews?: Record<string, { x: number; y: number }>;
   startWorld?: { x: number; y: number };
+  /** Set when the pointer went down on a field or the field-form mark. A tree box does not drag. */
+  fieldAction?: { kind: "field" | "toggle-fields"; key?: string; tree?: boolean };
 }
 
 type DragDropProposal =
