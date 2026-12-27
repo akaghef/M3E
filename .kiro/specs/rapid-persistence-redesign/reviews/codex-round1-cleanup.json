@@ -1,0 +1,11 @@
+{
+  "stopped_console_exit": 0,
+  "ports_closed": [
+    27474,
+    27687
+  ],
+  "pid_file_absent": true,
+  "problems": [],
+  "deleted_temp_root": "/private/tmp/m3e-neo4j-round1-34vu7iqp",
+  "temp_root_absent": true
+}
