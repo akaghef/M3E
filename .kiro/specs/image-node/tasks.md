@@ -26,10 +26,11 @@
   - [x] 4.2 `mcp_service.ts` に `kind:"images"` と `import_structure` の `image` を足す。
   - [x] 4.3 `docs/protocols/mcp-map-operations.md` に画像の引数を書く。
   - [x] 4.4 `remote_backup_cli.ts` が、まだ写していない blob を export 先へ写す。
-- [ ] 5. データの経路の受入（要件 8.4・8.5、設計「試験」）_Depends: 1〜4_
+- [x] 5. データの経路の受入（要件 8.4・8.5、設計「試験」）_Depends: 1〜4_
   - [x] 5.1 remote と二つの端末を process で動かす判定器で、順序・lazy fetch・offline・手間を確かめる。
   - [x] 5.2 `dev-beta` に統合し、remote を更新して、画像の受け付けと配信を確かめる。
-  - [ ] 5.3 端末を更新し、通常の Beta で確かめる。表示（6・7）が `dev-beta` に入った時に、一度で行う。
+  - [x] 5.3 端末を更新し、通常の Beta で確かめる。表示（6・7）が `dev-beta` に入った時に、一度で行う。
+    2026-12-23、remote（Mac mini）と Windows の通常の Beta を更新した。画像の同期は、remote を Mac mini、端末を MacBook と Windows に置き、試験用の workspace で確かめた（要件 8.4）。Mac で入れた画像が Windows の viewer に、Windows で入れた画像が Mac の viewer に出る。pull の直後は端末に画像が無く、求めたときに一度だけ取る。remote を止めても、端末が持つ画像は出て、持たない画像は 503 になる。
     - 毎時の保全（`com.m3e.remote-backup`）は、`~/dev/M3E` の `beta/dist` で動く。個人の workspace に最初の画像を入れる前に、そこを統合済みの source で build し直す。古い build の保全は record だけを写し、画像を写さない。
 
 ## 表示と操作（土台: `render-direct-paint` に、上を合わせたもの）
