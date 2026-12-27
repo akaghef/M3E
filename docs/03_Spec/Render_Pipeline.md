@@ -26,7 +26,7 @@ map の状態（Model）
 | 受け持つもの | 中身 |
 |---|---|
 | node type（[Database_Spec.md](Database_Spec.md) §10.6） | measure（intrinsic size）と draw（node の矩形の内側の描画命令）。pure function。拡張の名前から引く登録表に一行で登録する |
-| 共通の側 | edge の経路と描画、選択の枠、近傍の強調、畳んだ子の数、alias・lock の印、drop 先の強調 |
+| 共通の側 | edge の経路と描画、選択の枠、近傍の強調、畳んだ子の数、alias・lock・details の印、drop 先の強調 |
 | layout | 位置。Surface View とその subtype・option（[map_layout_modes.md](map_layout_modes.md)）で決まる |
 | WebGL | タイルの合成、camera（パン・ズーム）、表示 |
 | 当たり判定 | layout が返す形（矩形・edge の経路）から計算する |
@@ -59,3 +59,23 @@ map の状態（Model）
 ## 7. 未決
 
 2026-12-19-001 の Open は [2026-12-23-003](../06_Operations/Decision_Pool.md#2026-12-23-003) で決めた。WebGL が使えない環境では、同じタイルを 2D canvas で並べて表示する。残る未決は、HTML を画像にした canvas を WebGL に渡せるかで、高機能な HTML の node を作るときに確かめる。
+
+## 8. details のホバープレビュー
+
+[決定記録](../06_Operations/Decision_Pool.md#2026-12-27-016) に基づき、node の `details` を既存の `#markdown-preview-panel` と Markdown renderer で表示する。保存形式と編集操作は変えない。エッジの詳細情報は [2026-12-28-003](../06_Operations/Decision_Pool.md#2026-12-28-003) で扱う。
+
+| 要求 | 振る舞い |
+|---|---|
+| PH1 | 空白以外の `details` がある node は、その本文を Markdown として表示する。見出しは `text` だけで、接頭辞・ID は付けない。段落内の改行を保持し、長文は枠内でスクロールする。 |
+| PH2 | 400 ms のホバーで開き、離れて 300 ms で閉じる。枠内に移れば閉じず、クリックで固定し、Escape で閉じる。ドラッグ・パン・ラベル編集中は新たに開かない。固定していない枠は別の node のホバーで内容が替わる。`markdown:true` は不要。 |
+| PH3 | details のある node の左上の余白に直径 16 の小さな印を置く。画面上の直径が 5 px 未満になる倍率では隠す。node の measure・配置・hit area を変えず、右側の折りたたみ数・scope・alias の印、上側の lock、下端内側の確度、左端中央の edge port、隣の行から離す。色は文字の役割（`inkSoft`）と縁取り（`halo`）を使う。accent は、いま操作しているものだけに使う（[2026-12-27-014](../06_Operations/Decision_Pool.md#2026-12-27-014)）。 |
+| PH4 | details と許可されたローカル Markdown ファイルが両方ある場合は details を先に出す。「文書を開く」「details に戻る」で同じ枠を切り替える。ファイルのみの node は既存動作を保つ。 |
+| PH5 | Tree・Disperse・Lane・System・Axial・Radial で共通の動作とする。印は共通描画側の [`details_indicator.ts`](../../beta/src/rendering/details_indicator.ts) が生成し、直接描画と SVG が共有する。node type ごとの設定・viewer の描画分岐を追加しない。 |
+
+alias は参照先の実体を表示する窓（[Glossary](../00_Home/Glossary.md#1-プロダクト構造)）なので、読み込み済みで壊れていない参照先の `details` と `text` を使う。参照先が未読・削除済み・alias の場合は表示せず、追加の読込や複製を行わない。alias のファイルプレビューを除外する既存規則は維持する。
+
+`m3e:source-kind = local-fs` の node は、file・directory とも生成処理の管理情報を `details` に持つため、details プレビューと印の対象から除く。判定は [`resolveNodeDetailsPreview`](../../beta/src/shared/node_details_preview.ts) に集約し、本文の文字列では推測しない。生成側の本文は変更しない。Lane の `.lane-heading` と `.lane-title` の印は文字・下線に触れない左余白に置き、node 本体の印の位置は変えない。
+
+検証の入口は [`details_hover_preview.spec.js`](../../beta/tests/e2e/details_hover_preview.spec.js) と既存の [`markdown_hover_preview.spec.js`](../../beta/tests/e2e/markdown_hover_preview.spec.js)。内容の選択・alias 解決、印と既存描画の独立性、改行保持は unit test で検査する。ブラウザーでの確認状況は作業報告に記録する。
+
+プレビュー枠は表示中の上部メニュー・フィルタの下端より下、Inspector の左に置き、残りの高さを本文のスクロール領域に使う。狭い画面で Inspector が隠れる場合は右余白へ寄せる。印の表示は画面上の直径 5 px 以上を全 Surface View で共通とし、初回・fit・描画先起動前も描画データの倍率と一致させる。

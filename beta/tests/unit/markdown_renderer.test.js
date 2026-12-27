@@ -57,6 +57,15 @@ describe("markdown_renderer", () => {
   });
 
   describe("renderMarkdownToHtml", () => {
+    it("keeps details paragraph and quote line breaks without changing file rendering", () => {
+      const source = "**First**\r\nSecond\n\nThird\n\n> Quote\n> Next";
+      const details = mod.renderMarkdownToHtml(source, { preserveBreaks: true }).html;
+      expect(details).toContain("<p><strong>First</strong><br>\nSecond</p>");
+      expect(details).toContain("<p>Third</p>");
+      expect(details).toContain("<blockquote>Quote<br>\nNext</blockquote>");
+      expect(mod.renderMarkdownToHtml(source).html).toContain("<p><strong>First</strong> Second</p>");
+      expect(mod.renderMarkdownToHtml("<script>\nalert(1)</script>", { preserveBreaks: true }).html).not.toContain("<script>");
+    });
     it("renders headings", () => {
       const { html } = mod.renderMarkdownToHtml("# Title\n\n## Sub");
       expect(html).toContain("<h1>Title</h1>");

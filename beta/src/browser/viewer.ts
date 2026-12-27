@@ -87,7 +87,7 @@ import { renderNode as renderNodeSvg, nodeSelectionFrameRect, nodeStatusOutline 
 import { DerivedNodeCache, RetainedSvgScene, ScopeDerivedCache } from "./incremental_scene";
 import { FrameInvalidation } from "./frame_invalidation";
 import { markupBounds, type MarkupBox } from "./markup_bounds";
-import { captureSvgPaintScene, capturedNodeElements, sceneWorldBounds } from "./webgl_scene_tiles";
+import { replaceNodePaint, captureSvgPaintScene, capturedNodeElements, sceneWorldBounds } from "./webgl_scene_tiles";
 import { autoSizeInlineEditor, InlineNodeEditorPreview } from "./inline_node_editor";
 import { hasPrimaryModifier, isAltLetter, keyboardPlatform, nodeLabelEditAction, type ViewerKeyboardMode } from "./viewer_keyboard";
 import { reorderInsertionIndex } from "../shared/reorder_insertion";
@@ -113,7 +113,8 @@ import {
   worldToScreen,
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
-
+import { resolveNodeDetailsPreview } from "../shared/node_details_preview";
+import { detailsIndicatorVisible, syncDetailsIndicatorNodes, detailsIndicatorPaint } from "../rendering/details_indicator";
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, fieldPainter, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { paintSvg } from "../rendering/paint_svg";
 import { SvgPictures } from "../rendering/svg_pictures";
@@ -266,6 +267,7 @@ const conflictUseRemoteBtn = document.getElementById("conflict-use-remote") as H
 const markdownPreviewPanelEl = document.getElementById("markdown-preview-panel") as HTMLElement | null;
 const markdownPreviewBodyEl = document.getElementById("markdown-preview-body") as HTMLElement | null;
 const markdownPreviewCloseBtn = document.getElementById("markdown-preview-close") as HTMLButtonElement | null;
+const markdownPreviewSwitchBtn = document.getElementById("markdown-preview-switch") as HTMLButtonElement | null;
 const v4PanelBtn = document.getElementById("v4-panel-btn") as HTMLButtonElement | null;
 const v4PanelEl = document.getElementById("v4-panel") as HTMLElement | null;
 const v4PanelCloseBtn = document.getElementById("v4-panel-close") as HTMLButtonElement | null;
@@ -471,20 +473,47 @@ function hideMarkdownPreview(): void {
   if (markdownPreviewPanelEl) markdownPreviewPanelEl.hidden = true;
 }
 
-function showMarkdownPreview(src: string, title: string, mode: MarkdownPreviewMode, nodeId: string): void {
+function showMarkdownPreview(src: string, title: string, mode: MarkdownPreviewMode, nodeId: string, source: "details" | "file" | "manual" = "manual"): void {
   if (!markdownPreviewPanelEl || !markdownPreviewBodyEl) return;
   syncMarkdownPreviewMode(mode, nodeId);
   markdownPreviewPanelEl.hidden = false;
+  placeMarkdownPreview();
+  markdownPreviewPanelEl.dataset.previewSource = source;
+  if (markdownPreviewSwitchBtn) {
+    markdownPreviewSwitchBtn.hidden = source === "manual" || !detailsPreviewForNode(nodeId) || !markdownPreviewTargetForNode(nodeId);
+    markdownPreviewSwitchBtn.textContent = source === "file" ? "details に戻る" : "文書を開く";
+  }
+  markdownPreviewBodyEl.scrollTop = 0;
   const titleEl = markdownPreviewPanelEl.querySelector(".markdown-preview-title") as HTMLElement | null;
   if (titleEl) titleEl.textContent = title;
   const mdRender = (globalThis as any).renderMarkdownInto as
-    | ((target: HTMLElement, src: string) => Promise<void>)
+    | ((target: HTMLElement, src: string, options?: { preserveBreaks?: boolean }) => Promise<void>)
     | undefined;
   if (typeof mdRender === "function") {
-    void mdRender(markdownPreviewBodyEl, src);
+    void mdRender(markdownPreviewBodyEl, src, { preserveBreaks: source === "details" });
   } else {
     markdownPreviewBodyEl.textContent = src;
   }
+}
+
+
+function placeMarkdownPreview(): void {
+  const panel = markdownPreviewPanelEl;
+  if (!panel || panel.hidden) return;
+  const rects = (selector: string) => Array.from(document.querySelectorAll(selector), el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  const top = Math.max(60, ...rects(".wb-topbar, .viewer-filter-bar, .viewer-filter-menu").map(r => r.bottom + 8));
+  const right = Math.max(14, ...rects(".wb-right-panel, .wb-panel-tab").map(r => innerWidth - r.left + 8));
+  panel.style.top = `${top}px`;
+  panel.style.right = `${right}px`;
+  panel.style.maxHeight = `${Math.max(0, innerHeight - top - 64)}px`;
+}
+const markdownPlacementFrame = new FrameInvalidation(placeMarkdownPreview);
+window.addEventListener("resize", () => markdownPlacementFrame.invalidate());
+const markdownPlacementRoot = document.getElementById("workbench-root");
+if (markdownPlacementRoot) {
+  new MutationObserver(() => { if (!markdownPreviewPanelEl?.hidden) markdownPlacementFrame.invalidate(); })
+    .observe(markdownPlacementRoot, { subtree: true, childList: true, attributes: true });
+  new ResizeObserver(() => markdownPlacementFrame.invalidate()).observe(markdownPlacementRoot);
 }
 
 function toggleMarkdownPreviewForSelectedNode(): void {
@@ -511,7 +540,20 @@ if (markdownPreviewCloseBtn) {
 }
 
 markdownPreviewPanelEl?.addEventListener("pointerenter", () => {
+  cancelMarkdownHoverOpen();
   cancelMarkdownHoverClose();
+});
+
+markdownPreviewPanelEl?.addEventListener("click", (event) => {
+  if (event.target === markdownPreviewCloseBtn || !markdownPreviewNodeId) return;
+  pinMarkdownHoverPreviewForNode(markdownPreviewNodeId);
+});
+
+markdownPreviewSwitchBtn?.addEventListener("click", () => {
+  if (!markdownPreviewNodeId || (markdownPreviewMode !== "hover" && markdownPreviewMode !== "pinned")) return;
+  const nodeId = markdownPreviewNodeId;
+  if (markdownPreviewPanelEl?.dataset.previewSource === "file") showNodeDetailsPreview(nodeId, markdownPreviewMode);
+  else void showMarkdownFilePreviewForNode(nodeId, markdownPreviewMode);
 });
 
 markdownPreviewPanelEl?.addEventListener("pointerleave", () => {
@@ -519,6 +561,13 @@ markdownPreviewPanelEl?.addEventListener("pointerleave", () => {
     scheduleMarkdownHoverClose();
   }
 });
+
+board.addEventListener("pointerdown", () => cancelMarkdownHoverOpen(), { capture: true });
+board.addEventListener("pointermove", () => {
+  if (!markdownHoverBlocked()) return;
+  cancelMarkdownHoverOpen();
+  if (markdownPreviewMode === "hover") hideMarkdownPreview();
+}, { capture: true });
 
 function normalizeDocId(raw: string | null, fallback: string): string {
   const trimmed = (raw || "").trim();
@@ -1877,6 +1926,25 @@ function markdownPreviewAllowedRoots(): string[] {
   return [vaultUiPrefs.vaultPath, localFsPrefs.rootPath];
 }
 
+function detailsPreviewForNode(nodeId: string): { title: string; body: string } | null {
+  return map ? resolveNodeDetailsPreview(map.state.nodes[nodeId], map.state.nodes) : null;
+}
+
+function showNodeDetailsPreview(nodeId: string, mode: "hover" | "pinned"): void {
+  const details = detailsPreviewForNode(nodeId);
+  if (!details) return;
+  cancelMarkdownHoverOpen();
+  cancelMarkdownHoverClose();
+  markdownPreviewRequestId += 1;
+  markdownPreviewAbortController?.abort();
+  markdownPreviewAbortController = null;
+  showMarkdownPreview(details.body, details.title, mode, nodeId, "details");
+}
+
+function markdownHoverBlocked(): boolean {
+  return Boolean(viewState.dragState || viewState.panState || viewState.pinchState || inlineEditor || inlineEdgeLabelEditor);
+}
+
 function markdownPreviewTargetForNode(nodeId: string): MarkdownFilePreviewTarget | null {
   const node = map?.state.nodes[nodeId];
   if (!node || isAliasNode(node)) return null;
@@ -1904,11 +1972,11 @@ async function showMarkdownFilePreviewForNode(nodeId: string, mode: "hover" | "p
   const key = markdownPreviewCacheKey(target);
   const cached = markdownPreviewCache.get(key);
   if (cached && Date.now() - cached.cachedAt <= MARKDOWN_PREVIEW_CACHE_TTL_MS) {
-    showMarkdownPreview(cached.payload.content, title, mode, nodeId);
+    showMarkdownPreview(cached.payload.content, title, mode, nodeId, "file");
     return;
   }
 
-  showMarkdownPreview("Loading…", title, mode, nodeId);
+  showMarkdownPreview("Loading…", title, mode, nodeId, "file");
   const controller = new AbortController();
   markdownPreviewAbortController = controller;
   try {
@@ -1920,10 +1988,10 @@ async function showMarkdownFilePreviewForNode(nodeId: string, mode: "hover" | "p
     if (requestId !== markdownPreviewRequestId || markdownPreviewNodeId !== nodeId) return;
     markdownPreviewCache.set(key, { cachedAt: Date.now(), payload });
     const renderedTitle = `${title}${payload.truncated ? " (truncated)" : ""}`;
-    showMarkdownPreview(payload.content, renderedTitle, mode, nodeId);
+    showMarkdownPreview(payload.content, renderedTitle, markdownPreviewMode ?? mode, nodeId, "file");
   } catch (err) {
     if (controller.signal.aborted || requestId !== markdownPreviewRequestId) return;
-    showMarkdownPreview(`Preview unavailable.\n\n${(err as Error).message}`, title, mode, nodeId);
+    showMarkdownPreview(`Preview unavailable.\n\n${(err as Error).message}`, title, markdownPreviewMode ?? mode, nodeId, "file");
   } finally {
     if (markdownPreviewAbortController === controller) {
       markdownPreviewAbortController = null;
@@ -1932,18 +2000,20 @@ async function showMarkdownFilePreviewForNode(nodeId: string, mode: "hover" | "p
 }
 
 function scheduleMarkdownHoverOpen(nodeId: string): void {
+  cancelMarkdownHoverOpen();
+  if (markdownHoverBlocked()) return;
   if (markdownPreviewMode === "manual" || markdownPreviewMode === "pinned") return;
-  const target = markdownPreviewTargetForNode(nodeId);
-  if (!target) {
+  if (!detailsPreviewForNode(nodeId) && !markdownPreviewTargetForNode(nodeId)) {
     if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
     return;
   }
-  cancelMarkdownHoverOpen();
   cancelMarkdownHoverClose();
   if (markdownPreviewMode === "hover" && markdownPreviewNodeId === nodeId) return;
   markdownHoverOpenTimer = setTimeout(() => {
     markdownHoverOpenTimer = null;
-    void showMarkdownFilePreviewForNode(nodeId, "hover");
+    if (markdownHoverBlocked()) return;
+    if (detailsPreviewForNode(nodeId)) showNodeDetailsPreview(nodeId, "hover");
+    else void showMarkdownFilePreviewForNode(nodeId, "hover");
   }, MARKDOWN_HOVER_OPEN_DELAY_MS);
 }
 
@@ -1979,7 +2049,11 @@ function paintNodeId(event: { clientX: number; clientY: number; target: EventTar
 
 function syncPaintHover(event: PointerEvent): void {
   if (canvas.dataset.directPaint !== "1" || (event.pointerType && event.pointerType !== "mouse")) return;
-  if (viewState.dragState || viewState.panState || viewState.pinchState) return;
+  if (markdownHoverBlocked()) {
+    directHoverNodeId = null;
+    cancelMarkdownHoverOpen();
+    return;
+  }
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
   board.classList.toggle("over-painted-press", Boolean(paintedHitAt(event)));
@@ -5625,6 +5699,7 @@ function applyZoom(options: ViewportApplyOptions = {}): void {
   const metricStartedAt = performance.now();
   try {
     agentActivity.setViewport(viewState.cameraX, viewState.cameraY, viewState.zoom);
+    syncDetailsIndicatorZoom();
     syncAgentLodBand();
     syncNodeResizeHandle();
     if (isWebGLRendererActive()) {
@@ -8709,6 +8784,9 @@ function updateDirectPaint(paint: NonNullable<RenderSnapshot["paintScene"]>, ids
   if (canvasTiles && paintCanvas && !paintCanvas.hidden) {
     canvasTiles.updateNodes(paint, ids);
     directSnapshot = { ...directSnapshot, paintScene: canvasTilesScene() };
+  } else if (directSnapshot.paintScene) {
+    // fit can run before either presenter exists. Retain the corrected paint for activation.
+    directSnapshot = { ...directSnapshot, paintScene: replaceNodePaint(directSnapshot.paintScene, paint, ids) };
   }
 }
 
@@ -8732,6 +8810,14 @@ function syncAgentLodBand(): void {
   if (band === paintedAgentBand) return;
   paintedAgentBand = band;
   repaintDirectIds(networkIds);
+}
+
+function syncDetailsIndicatorZoom(): void {
+  const visible = detailsIndicatorVisible(viewState.zoom);
+  const band = visible ? "visible" : "hidden";
+  canvas.dataset.detailsIndicators = band;
+  if (canvas.dataset.directPaint !== "1" || !directRequest) return;
+  repaintDirectIds(syncDetailsIndicatorNodes(directRequest.nodes, viewState.zoom));
 }
 
 function startAgentFrames(): void {
@@ -9406,7 +9492,7 @@ function renderScene(incremental: boolean): void {
   const sceneExtent = () => [Math.max(maxX,layout.totalWidth,nodeExtents.box?.width || 0),
     Math.max(maxY,layout.totalHeight+VIEWER_TUNING.layout.topPad+VIEWER_TUNING.layout.canvasBottomPad,nodeExtents.box?.height || 0)] as const;
   let defs = "<defs>";
-  let surfaceFrames = laneFrames(layout, escapeXml, viewState.selectedNodeIds);
+  let surfaceFrames = laneFrames(layout, escapeXml, viewState.selectedNodeIds, id => Boolean(detailsPreviewForNode(id)));
   let disperseGroups = "";
   let edges = "";
   let graphLinks = "";
@@ -9821,6 +9907,7 @@ function renderScene(incremental: boolean): void {
         isScatterGroup: Boolean(p.scatterCollapsedGroup),
         scatterRole: rawAttr(node, "m3e:scatter-role") as NodeDrawInput["node"]["scatterRole"],
         badge: nodeBadge(node) || undefined,
+        hasDetails: Boolean(detailsPreviewForNode(node.id)),
       },
       position: p,
       style: nodeDrawStyleFromAttrs(nodeStyles),
@@ -14224,6 +14311,8 @@ function autoSizeInlineEdgeLabelEditor(input: HTMLTextAreaElement): void {
 }
 
 function startInlineEdit(nodeId: string, options?: { selectAll?: boolean; nudgeIntoView?: boolean }): void {
+  cancelMarkdownHoverOpen();
+  if (markdownPreviewMode === "hover") hideMarkdownPreview();
   // New nodes are editable in the same task that creates them. A retained
   // WebGL snapshot may intentionally still show the previous frame.
   if (!map?.state.nodes[nodeId] || !lastLayout?.pos[nodeId]) {
@@ -17993,6 +18082,7 @@ canvas.addEventListener("pointerdown", (event: PointerEvent) => {
   if ((event.target as Element).hasAttribute("data-lane-header")) {
     event.preventDefault();
     setSingleSelection(nodeId);
+    pinMarkdownHoverPreviewForNode(nodeId);
     focusBoard(board);
     return;
   }
@@ -19869,6 +19959,11 @@ function m3ePaintRead(): Record<string, unknown> | null {
       imageCount: imageCountByNode.get(node.id) ?? 0,
       spritePhase: spriteByNode.get(node.id) || "",
       fillOpacity: fillOpacityByNode.get(node.id) || "1",
+      detailsIndicator: source?.hasDetails ? (() => {
+        const expected = detailsIndicatorPaint(source.visual, source.theme)[0]!;
+        const painted = snapshot.paintScene?.commands.find(c => c.nodeId === node.id && c.path === expected.path);
+        return painted ? { diameter: 16 * zoom, bounds: painted.bounds } : null;
+      })() : null,
       collapsedCount: source?.collapsedCount ?? 0,
       grouped: Boolean(source && source.surface === "scatter" && (source.collapsedCount ?? 0) > 0),
       network: Boolean(source?.agent?.network),

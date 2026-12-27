@@ -11,6 +11,7 @@ export interface DirectNode {
   /** Original text when the displayed label has decorations. */
   rawText?: string;
   body: string;
+  hasDetails?: boolean;
   nodeType: string;
   extensions: string[];
   attributes: Record<string, string | undefined>;

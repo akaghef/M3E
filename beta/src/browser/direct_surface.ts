@@ -10,6 +10,7 @@ import { tableModelFromChildren } from "../rendering/tabular_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
 import type { PaintContext } from "../rendering/paint_context";
 import type { TableViewChild } from "./table_view";
+import { resolveNodeDetailsPreview } from "../shared/node_details_preview";
 
 export interface DirectCollectHooks {
   stateNodes: Record<string, TreeNode>;
@@ -135,6 +136,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       text,
       rawText,
       body: node.details || "",
+      hasDetails: Boolean(resolveNodeDetailsPreview(node, hooks.stateNodes)),
       nodeType: node.nodeType || "text",
       extensions: node.extensions ? [...node.extensions] : [],
       attributes,

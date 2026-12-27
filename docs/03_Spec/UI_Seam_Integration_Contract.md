@@ -97,7 +97,7 @@ views and mutate only through the owner, registry, controller, port, or command.
 | Keyboard | document keydown, cheatsheet, inline editor, linear editor handlers | `CommandRegistry` | All keys are mode-scoped claims; exclusive collisions fail. |
 | Pointer capture | raw capture/release on canvas, board, linear resize, pen/eraser | `InteractionArbiter` | One pointer owner; explicit capture lifecycle. |
 | Drag | `dragState`, `linkPortDragState`, `panState`, `pinchState`, resize, pen/eraser | `DragController` | begin/update/commit/cancel; undo boundary declared. |
-| Hover / hit-test | CSS/DOM transient; no central hover state | `RenderRegistry` + `InteractionArbiter` | Claim hit-test zones and z-order, not hover. |
+| Hover / hit-test | CSS/DOM transient; no central hover state | `RenderRegistry` + `InteractionArbiter` | Claim hit-test zones and z-order, not hover. node の details は既存の Markdown プレビュー枠を使う（[描画の経路 §8](Render_Pipeline.md#8-details-のホバープレビュー)）。 |
 | Edit mode | `inlineEditor`, `inlineEdgeLabelEditor`, `suppressInlineBlurCommit`, `annotationTool` | `EditModeStore` | One active editor unless compatible nesting is declared. |
 | Scope/navigation | `currentScopeId`, `currentScopeRootId`, `scopeHistory`, URL scope query | `ScopeNavigationController` | Scope transitions via commands; view routing does not mutate map. |
 | viewport | `zoom`, `cameraX/Y`, viewport motion, pending zoom globals | `ViewportController` | Pan/zoom/follow scheduled; hot paths stay bounded. |

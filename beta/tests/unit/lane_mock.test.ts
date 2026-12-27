@@ -105,6 +105,33 @@ test("M1/M4 root heading and lane counts accompany the scene without drawing a r
   expect(svg.querySelector('.lane-heading[data-node-id="asys"]')).not.toBeNull();
 });
 
+test("details marks also cover Lane root and lane headings without moving names or counts", () => {
+  for (const direction of ["right", "down"] as const) {
+    const { result } = mock(direction);
+    const before = structuredClone(result);
+    const ids = new Set([result.lane!.rootId, result.lane!.boundaries[0]!.id]);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.innerHTML = laneFrames(result, s => s, new Set(), id => ids.has(id));
+    const marks = svg.querySelectorAll(".node-details-indicator");
+    expect(marks).toHaveLength(2);
+    marks.forEach(mark => {
+      expect(mark.getAttribute("pointer-events")).toBe("none");
+      const heading = mark.previousElementSibling!;
+      const d = mark.querySelector("path")!.getAttribute("d")!;
+      const circle = /^M ([\d.-]+) ([\d.-]+) A ([\d.-]+)/.exec(d)!;
+      const left = Number(circle[1]), cy = Number(circle[2]), radius = Number(circle[3]);
+      // Include the stroke: neither the label nor its underline may touch the mark.
+      expect(left + radius * 2 + 0.75).toBeLessThan(Number(heading.getAttribute("x")));
+      expect(cy + radius + 0.75).toBeLessThan(Number(heading.getAttribute("y")));
+      mark.remove();
+    });
+    const remaining = svg.innerHTML;
+    svg.innerHTML = laneFrames(result, s => s);
+    expect(remaining).toBe(svg.innerHTML);
+    expect(result).toEqual(before);
+  }
+});
+
 test("M2 labels remain in the existing node renderer and selection keeps its common state", () => {
   const base = structuredClone(nodeLabSamples.find(s => s.sample_id === "plain")!.input);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
