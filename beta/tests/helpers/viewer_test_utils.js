@@ -14,6 +14,20 @@ const path = require("path");
 const FIXTURE_PATH = path.resolve(__dirname, "..", "fixtures", "shortcut_test.json");
 
 /**
+ * Open the Inspector. It starts hidden, so a test that reads or uses it
+ * (or that needs the board at the width it has beside the panel) opens it first.
+ *
+ * @param {import("@playwright/test").Page} page
+ * @returns {Promise<void>}
+ */
+async function openInspector(page) {
+  const panel = page.getByTestId("workbench-right-panel");
+  if (await panel.isVisible()) return;
+  await page.getByRole("button", { name: "Show inspector" }).click();
+  await expect(panel).toBeVisible();
+}
+
+/**
  * Load a JSON map into the viewer using the file-input mechanism.
  * If no map is given, loads the standard shortcut_test.json fixture.
  *
@@ -29,6 +43,8 @@ async function launchViewer(page, map) {
   // Do not race initial sample loading with the fixture import below.
   await expect(page.locator("#board")).toHaveAttribute("data-ready", "true");
   await expect(page.locator("#meta")).toContainText("nodes:");
+  // Before the fixture loads, so the first fit leaves room for the panel.
+  await openInspector(page);
 
   const payload = map || JSON.parse(fs.readFileSync(FIXTURE_PATH, "utf-8"));
 
@@ -40,7 +56,8 @@ async function launchViewer(page, map) {
 
   await expect(page.locator("#meta")).toContainText("nodes:");
   // Use Alt+V to fit map (no #fit-all button in current UI).
-  await page.click("#board");
+  // Focus the board at its corner: before the fit a node may sit at the centre.
+  await page.click("#board", { position: { x: 4, y: 4 } });
   await page.keyboard.press("Alt+v");
   await page.waitForTimeout(300);
 }
@@ -200,6 +217,7 @@ async function expectStatusContains(page, text) {
 }
 
 module.exports = {
+  openInspector,
   launchViewer,
   getSelectedNodeLabel,
   getSelectedNodeId,

@@ -22,7 +22,6 @@ async function open(page, initial) {
   });
   await page.goto("/viewer.html?map=circular-nav&renderer=webgl");
   await ready(page);
-  await page.getByRole("button", { name: "Hide inspector", exact: true }).click();
   await page.locator("#board").focus();
   await page.keyboard.press("Meta+0");
   return { writes, saved: () => saved.state };

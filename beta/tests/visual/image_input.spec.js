@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require("@playwright/test");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs"), http = require("node:http");
@@ -265,6 +266,7 @@ test("a file dropped beside the board stays without effect", async ({ page }, te
   const { commands, uploads } = await open(page);
   const { "a.png": file } = await write(testInfo, { "a.png": picture(30, 20, "#83a") });
   await middle(page, "wing");
+  await openInspector(page);
   const panel = await page.getByTestId("workbench-right-panel").boundingBox();
   await drag(page, [file], { x: panel.x + panel.width / 2, y: panel.y + 60 });
   await page.waitForTimeout(500);

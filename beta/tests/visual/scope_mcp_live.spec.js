@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require("@playwright/test");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -52,6 +53,7 @@ async function exercise(page, baseUrl, hasAttribution = false) {
     const id = await labelId(page, "Imported heading");
     await expectNode(page, id, 4000);
     await clickNode(page, id);
+    await openInspector(page);
     const attribution = page.getByTestId("node-attribution");
     await expect(attribution.getByText(/AI agent ·/)).toHaveCount(2);
     await expect(attribution).not.toContainText(/acct_|n_[0-9]/);

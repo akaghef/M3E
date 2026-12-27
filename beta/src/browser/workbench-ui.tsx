@@ -1468,7 +1468,8 @@ function WorkbenchApp(): React.ReactElement {
   const [theme, setViewerTheme] = useViewerTheme();
   const [tool, setTool] = useState<ToolId>("select");
   const [modal, setModal] = useState<ModalId>(null);
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  // Inspector starts hidden; the side tab opens it.
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(true);
   const [progressiveOpen, setProgressiveOpen] = useState(false);
   const [progressiveMode, setProgressiveMode] = useState<ProgressiveMode>("gui");
   const activeRootLabel = cleanSelectedLabel(snapshot.selected);

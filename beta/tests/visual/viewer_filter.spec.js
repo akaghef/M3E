@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {openInspector}=require('../helpers/viewer_test_utils');
 const {laneServer,surfaceAction,ready}=require('./lane_helpers');
 const {research,bar,chip,choose,domain,geometry,paint,laneSets,hitTargets,settled,trackMapSaves}=require('./viewer_filter_helpers');
 const open=laneServer(test);
@@ -10,6 +11,8 @@ const researchLinks=links.filter(l=>research.has(l.sourceNodeId)&&research.has(l
 const currentResearch=researchLinks.filter(l=>l.attributes?.confidence==='system-evidenced');
 for(const direction of ['down','right'])test(`Lane ${direction}: independent sets, counts, geometry, reset and persistence`,async({page})=>{
  const {read}=await open(page,fixture);
+ // The filter bar is placed beside the open Inspector; these clicks assume that placement.
+ await openInspector(page);
  await surfaceAction(page,'view','lane-surface','lane-direction',`lane-direction-${direction}`);await ready(page);
  await page.mouse.move(1,1);await page.keyboard.press('Escape');await settled(page);
  const saved=await read(),before=await geometry(page),basePaint=await paint(page),hits=await hitTargets(page);

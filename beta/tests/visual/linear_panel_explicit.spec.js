@@ -29,6 +29,11 @@ async function append(page, url, text) {
 async function regenerate(page) {
   const hideInspector = page.getByRole('button', { name: 'Hide inspector', exact: true });
   if (await hideInspector.isVisible()) await hideInspector.click();
+  // The panel lies to the right of the graph; bring it into view before using its menu.
+  await page.locator('#board').focus();
+  for (let i = 0; i < 4 && await page.locator('#board').getAttribute('data-fit-mode') !== 'graph-linear'; i++) {
+    await page.keyboard.press('Alt+KeyV'); await page.waitForTimeout(350);
+  }
   await page.locator('#linear-text').focus();
   await page.locator('#linear-menu-toggle').click();
   await expect(page.locator('#linear-reset')).toBeVisible();
