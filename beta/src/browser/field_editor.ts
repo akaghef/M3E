@@ -86,6 +86,10 @@ const EDGE = 8;
 export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): FieldEditor {
   let session: OpenSession | null = null;
   let root: HTMLElement | null = null;
+  // The editor is the last thing on the page. With one more stop behind it, Tab always leaves it to the page.
+  const behind = document.createElement("span");
+  behind.tabIndex = 0;
+  behind.style.position = "fixed";
 
   /** A press outside ends the edit after that press has been judged: the edit can move what was pressed. */
   const onPointerDown = (event: PointerEvent): void => {
@@ -121,6 +125,7 @@ export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): F
     session = null;
     // Removing the focused control sends focusout at once, so the session has ended before it.
     element.remove();
+    behind.remove();
     hooks.onOpenChange();
   }
 
@@ -128,8 +133,9 @@ export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): F
     if (!session) return;
     const target = targetOf(session), { untouched } = session, control = session.read();
     close();
+    if (control === untouched) return;
     if (control === null) hooks.onUnreadable(target);
-    else if (control !== untouched) hooks.onCommit(target, control);
+    else hooks.onCommit(target, control);
   }
 
   function reposition(): void {
@@ -162,7 +168,7 @@ export function createFieldEditor(host: HTMLElement, hooks: FieldEditorHooks): F
     const built = buildControl(element, target, commit);
     session = { ...target, read: built.read, untouched: built.read() };
     root = element;
-    host.appendChild(element);
+    host.append(element, behind);
     reposition();
     document.addEventListener("pointerdown", onPointerDown, true);
     element.addEventListener("keydown", onKeyDown);
@@ -280,6 +286,9 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
   input.autocomplete = "off";
   if (target.editor === "time") {
     input.type = "date";
+    // A year that is still being typed passes through the years before these.
+    input.min = "1000-01-01";
+    input.max = "9999-12-31";
     input.value = /^\d{4}-\d{2}-\d{2}$/.test(target.control) ? target.control : "";
   } else {
     input.type = "number";
@@ -288,8 +297,8 @@ function buildControl(root: HTMLElement, target: FieldEditSession, commit: () =>
   }
   root.appendChild(input);
   return {
-    // An unfinished date and a cleared one both read as empty. Only the second one means that there is no date.
-    read: () => (input.validity.badInput ? null : input.value),
+    // An unfinished date and a cleared one both read as empty. Only the second one is valid, and says that there is no date.
+    read: () => (input.validity.valid ? input.value : null),
     focus: () => {
       input.focus();
       input.select();

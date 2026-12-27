@@ -889,6 +889,11 @@ const nodePaintViews = new Map<string, Record<string, string>>();
  */
 let paintedPress: { hit: PaintedHit; still: boolean; edited: FieldEditTarget | null } | null = null;
 /**
+ * What the last two presses were on, each judged before it did anything, and null for one beside the board.
+ * A double click is about the first of them: that press can move things, by ending an edit for one.
+ */
+let pressedOn: Array<{ painted: PaintedHit | null; nodeId: string | null } | null> = [null, null];
+/**
  * The row selected last, and with it the list that is being worked in. Any other way to select a node clears it.
  * Without a `nodeId` the last row is gone, and the list itself is selected in its place.
  */
@@ -7488,7 +7493,7 @@ async function generateRelatedTopicsForSelectedNode(): Promise<void> {
     }
     setStatus(`AI suggested ${added} related topic(s).`);
     render();
-    focusBoard(board);
+    if (viewerKeyboardMode() !== "edit") focusBoard(board);
   } catch (err) {
     setStatus(`AI topic suggestion failed (${(err as Error).message}).`, true);
   }
@@ -7519,7 +7524,7 @@ async function generateRapidActionForSelectedNode(
     const mergedSuffix = merged > 0 ? `, merged ${merged}` : "";
     setStatus(`${sourceLabel} generated ${added} node(s)${mergedSuffix}: ${label || action}`);
     render();
-    focusBoard(board);
+    if (viewerKeyboardMode() !== "edit") focusBoard(board);
   } catch (err) {
     setStatus(`CAS generation failed: ${(err as Error).message}`, true);
   }
@@ -8817,12 +8822,12 @@ function activeFieldEditor(): FieldEditor {
       onCommit: ({ nodeId, key, owner, editor }, control) => {
         if (!map?.state.nodes[nodeId]) {
           const written = editor === "string" ? `書いていた文：${control}` : "";
-          setStatus(`編集していた node は、ほかの所で消されました。${written}`, true, 20_000);
+          setStatus(`編集していた node がもうこの画面に無いので、書き込めませんでした。${written}`, true, 20_000);
         } else if (key === ROW_TITLE) applyNodeTextEdit(nodeId, control, "node-text", owner);
         else commitNodeField(nodeId, key, control, owner);
       },
       onUnreadable: ({ editor }) =>
-        setStatus(`${editor === "time" ? "日付が最後まで入っていない" : "数として読めない"}ので、値は変えていません。`, true),
+        setStatus(`${editor === "time" ? "日付が最後まで入っていない（年は 4 桁）" : "数として読めない"}ので、値は変えていません。`, true),
       onToggle: () => {
         const current = fieldEditorInstance?.current();
         if (current && !current.owner) toggleFieldForm(current.nodeId);
@@ -8973,7 +8978,8 @@ function selectRow(listId: string, nodeId: string, keys: { toggle: boolean; rang
   const ids = rowIds(listId);
   if (keys.range) setRangeSelection(nodeId, ids);
   else selectByPointerModifiers(nodeId, keys);
-  rowCursor = { listId, nodeId, index: ids.indexOf(nodeId) };
+  // A task behind the foot line has no place among the rows.
+  rowCursor = { listId, nodeId, index: Math.max(0, ids.indexOf(nodeId)) };
 }
 
 function moveRow(row: { listId: string; nodeId: string; index: number }, direction: -1 | 1, extend: boolean): void {
@@ -17848,11 +17854,15 @@ webglCanvas?.addEventListener("dblclick", (event: MouseEvent) => {
   if (!isWebGLRendererActive() || !webglProjection) {
     return;
   }
+  if (canvas.dataset.directPaint === "1" && viewState.surfaceViewMode === "tree") {
+    event.stopPropagation();
+    openInlineEditAt(event);
+    return;
+  }
   const hit = webglProjection.hitTest(event.clientX, event.clientY);
   if (hit?.kind !== "node") {
     return;
   }
-  if (editPaintedAt(event)) return;
   event.preventDefault();
   event.stopPropagation();
   selectNode(hit.nodeId);
@@ -18067,15 +18077,10 @@ function finishPaintedPress({ hit, edited }: NonNullable<typeof paintedPress>, k
   else if (act.kind === "view") showNodeView(nodeId, act.name, act.value);
 }
 
-/** A double click on a row edits its title there. Everything else a painter put here acted on the first click. */
-function editPaintedAt(event: MouseEvent): boolean {
-  const hit = paintedHitAt(event);
-  if (!hit) return false;
-  event.preventDefault();
-  event.stopPropagation();
-  if (hit.kind === "part" && hit.part.act.kind === "select") editRowTitle(hit.part.owner, hit.part.act.nodeId);
-  return true;
-}
+document.addEventListener("pointerdown", (event: PointerEvent) => {
+  const onBoard = event.target instanceof Node && board.contains(event.target);
+  pressedOn = [pressedOn[1]!, onBoard ? { painted: paintedHitAt(event), nodeId: paintNodeId(event) } : null];
+}, { capture: true });
 
 function updateStructureNodeDrag(event: PointerEvent): void {
   const drag = viewState.dragState;
@@ -18247,12 +18252,20 @@ canvas.addEventListener("pointerup", finishNodeDrag);
 canvas.addEventListener("pointercancel", finishNodeDrag);
 canvas.addEventListener("lostpointercapture", cancelStructureNodeDrag);
 webglCanvas?.addEventListener("lostpointercapture", cancelStructureNodeDrag);
+/** A double click edits a text where it stands: that of a node, or that of a row in its list. */
 function openInlineEditAt(event: MouseEvent): void {
-  if (editPaintedAt(event)) return;
-  const nodeId = paintNodeId(event);
-  if (!map || !nodeId) return;
-  selectNode(nodeId);
-  startInlineEdit(nodeId, { selectAll: false });
+  const { painted = null, nodeId = null } = pressedOn[0] ?? {};
+  if (!nodeId || !map?.state.nodes[nodeId]) return;
+  if (!painted) {
+    selectNode(nodeId);
+    startInlineEdit(nodeId, { selectAll: false });
+    return;
+  }
+  event.preventDefault();
+  // Everything else that a painter put there acted on the first click.
+  if (painted.kind !== "part" || painted.part.act.kind !== "select") return;
+  selectRow(painted.part.owner, nodeId, { toggle: false, range: false });
+  editRowTitle(painted.part.owner, nodeId);
 }
 
 function openScopeContextMenu(event: MouseEvent): void {

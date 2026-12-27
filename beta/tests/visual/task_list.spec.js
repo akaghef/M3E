@@ -198,12 +198,38 @@ test("a press that ends an edit acts on what was pressed, also when the edit mov
   await expect.poll(async () => [(await attributes(map, "house"))[`${TASK}/due`], (await attributes(map, "order"))[`${TASK}/due`]])
     .toEqual([due("2027-02-01"), due("2026-12-31")]);
 
+  // Also by a double click: the second press finds another row there.
+  await edit(page, "order", "due");
+  await editor(page).locator("input").fill("2027-03-01");
+  await clickRow(page, "contract", { clickCount: 2 });
+  await expect.poll(() => rows(page)).toEqual(["talk", "contract", "address", "house", "order", "figure"]);
+  await expect(editor(page).locator("textarea")).toHaveValue(TITLES.contract);
+  expect(await selectedNodeId(page)).toBe("contract");
+  await page.keyboard.press("Escape");
+
   // On a card a shorter value moves the ones after it to the left.
   await edit(page, "contract", "due", CARD);
   await editor(page).locator("input").fill("");
   await edit(page, "contract", "assignee", CARD);
   await expect(editor(page).getByLabel("あおき")).toBeVisible();
   await expect.poll(async () => (await attributes(map, "contract"))[`${TASK}/due`]).toBeUndefined();
+});
+
+test("a double click edits the node that its first press was on, also when that press moves the node", async ({ page }) => {
+  const state = taskState();
+  state.nodes.talk.attributes[`${TASK}/doneCondition`] = "案が三つ";
+  state.nodes.talk.children = ["note"];
+  state.nodes.note = { ...state.nodes.slides, id: "note", parentId: "talk", children: [], text: "控え" };
+  const map = await open(page, { state });
+  await edit(page, "talk", "doneCondition", CARD);
+  await editor(page).locator("textarea").fill("案が三つあり、そのうち一つを選んだ理由が書いてある");
+  const at = (await read(page)).nodes.find((node) => node.id === "note").viewport;
+  await clickBox(page, at, { clickCount: 2 });
+  await expect(page.locator("textarea.inline-node-editor")).toHaveValue("控え");
+  await expect(editor(page)).toHaveCount(0);
+  const { nodes } = await read(page);
+  expect(nodes.find((node) => node.id === "note").viewport.x).toBeGreaterThan(at.x + at.width);
+  await expect.poll(async () => (await attributes(map, "talk"))[`${TASK}/doneCondition`]).toBe("案が三つあり、そのうち一つを選んだ理由が書いてある");
 });
 
 test("the mark ends an edit and goes on with it in the other form", async ({ page }) => {
@@ -221,7 +247,7 @@ test("the mark ends an edit and goes on with it in the other form", async ({ pag
 
 test("an unfinished date changes nothing and says so, and an emptied one takes the due away", async ({ page }) => {
   const map = await open(page);
-  const said = () => expect(page.locator("#status")).toHaveText("日付が最後まで入っていないので、値は変えていません。");
+  const said = () => expect(page.locator("#status")).toHaveText("日付が最後まで入っていない（年は 4 桁）ので、値は変えていません。");
   await edit(page, "talk", "due");
   // The month alone is gone now. That reads as empty, just like a date that was cleared.
   await page.keyboard.press("Backspace");
@@ -231,6 +257,12 @@ test("an unfinished date changes nothing and says so, and an emptied one takes t
   await clickRow(page, "contract");
   await said();
   await expect(editor(page)).toHaveCount(0);
+  // The year on its way to 2027.
+  await edit(page, "talk", "due");
+  await editor(page).locator("input").fill("0202-12-28");
+  await page.keyboard.press("Enter");
+  await said();
+  await page.keyboard.press("Escape");
   expect((await attributes(map, "talk"))[`${TASK}/due`]).toBe(due("2026-12-28"));
   await edit(page, "talk", "due");
   await editor(page).locator("input").fill("");
@@ -293,7 +325,7 @@ test("an open editor follows its row, and gives way to what another page writes"
   await expect.poll(() => rows(page)).toEqual(["house", "order", "address", "talk", "figure"]);
   await expect(editor(page).locator("textarea")).toHaveValue("更新するかを決める");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#status")).toHaveText("編集していた node は、ほかの所で消されました。書いていた文：更新するかを決める");
+  await expect(page.locator("#status")).toHaveText("編集していた node がもうこの画面に無いので、書き込めませんでした。書いていた文：更新するかを決める");
 });
 
 test("a Task that another type draws keeps its name and its fields in the row", async ({ page }) => {
@@ -474,10 +506,13 @@ test("a person is made from the menu, and can then be chosen as the assignee", a
   const map = await open(page, { state });
   await edit(page, "contract", "assignee");
   await expect(editor(page)).toContainText("「人・AI agent」を付けてください");
-  // There is nothing to tick, and the keys still do not reach the map.
-  for (const key of ["Delete", "Tab"]) await page.keyboard.press(key);
+  // There is nothing to tick, and the keys still do not reach the map. Tab leaves.
+  await page.keyboard.press("Delete");
+  await expect(editor(page)).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect(editor(page)).toHaveCount(0);
+  await expect(board(page)).toHaveAttribute("data-keyboard-mode", "navigate");
   expect(await rows(page)).toEqual(DUE_ORDER);
-  await page.keyboard.press("Escape");
   await clickNode(page, "ito");
   await toggleType(page, "component-agent");
   await expect.poll(async () => (await map.read()).nodes.ito.extensions).toEqual(["m3e:nodeType:agent-icon@1"]);
