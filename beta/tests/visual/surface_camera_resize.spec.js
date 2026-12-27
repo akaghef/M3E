@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { getNodeCount } = require('../helpers/viewer_test_utils');
+const { getNodeCount, openInspector } = require('../helpers/viewer_test_utils');
 const { nodeBox, nodeWidth, clickNode, frameCorner, worldRows, labelLineCount, nodeTextContent } = require('../paint_scene');
 const fixture = require('../fixtures/shortcut_test.json');
 test.use({ reducedMotion:'reduce', viewport:{width:1600,height:1000} });
@@ -19,7 +19,7 @@ async function launch(page, long = false) {
   });
   await page.goto('/viewer.html?renderer=svg&map=surface-width-test');
   await expect(page.locator("#board")).toHaveAttribute("data-ready","true");
-  await expect(page.getByTestId("workbench-right-panel")).toBeVisible();
+  await openInspector(page);
   await expect(page.locator('#meta')).toContainText('nodes: 7');
   await page.locator('#board').focus();
   await page.keyboard.press('Alt+v');

@@ -1,12 +1,36 @@
-import type { DirectEdge, DirectNode } from "./direct_types";
+import type { DirectEdge, DirectNode, DirectPart } from "./direct_types";
 import type { CollapseHit } from "./common_scene_paint";
 import { samplePath } from "./paint_factory";
+
+/** Something a painter put in a node's box: the field-form mark, a field, or a part. */
+export type PaintedHit =
+  | { kind: "toggle-fields"; nodeId: string }
+  | { kind: "field"; nodeId: string; key: string; owner?: string }
+  | { kind: "part"; part: DirectPart };
 
 export type DirectHit =
   | { kind: "collapse"; nodeId: string }
   | { kind: "node"; nodeId: string }
   | { kind: "edge" | "graph-link"; edgeId: string };
 
+export interface DirectFieldTarget {
+  nodeId: string;
+  key: string;
+  /** The node whose box draws the field, when that is another node. */
+  owner?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface DirectToggleTarget {
+  nodeId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 export interface RowHit { nodeId: string; x: number; y: number; w: number; h: number }
 
 function inRect(x: number, y: number, box: { x: number; y: number; w: number; h: number }): boolean {
@@ -30,6 +54,25 @@ function distanceToSegment(px: number, py: number, ax: number, ay: number, bx: n
   if (lengthSquared === 0) return Math.hypot(px - ax, py - ay);
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** The mark, then a field, then the front-most part that holds the point. */
+export function hitTestPainted(
+  point: { x: number; y: number },
+  toggles: readonly DirectToggleTarget[],
+  fields: readonly DirectFieldTarget[],
+  parts: readonly DirectPart[],
+): PaintedHit | null {
+  const last = <T extends { x: number; y: number; w: number; h: number }>(boxes: readonly T[]): T | undefined => {
+    for (let index = boxes.length - 1; index >= 0; index -= 1) if (inRect(point.x, point.y, boxes[index]!)) return boxes[index]!;
+    return undefined;
+  };
+  const toggle = last(toggles);
+  if (toggle) return { kind: "toggle-fields", nodeId: toggle.nodeId };
+  const field = last(fields);
+  if (field) return { kind: "field", nodeId: field.nodeId, key: field.key, ...(field.owner ? { owner: field.owner } : {}) };
+  const part = last(parts);
+  return part ? { kind: "part", part } : null;
 }
 
 /** Collapse badges first, then table rows, then the front-most node, then the nearest edge. Geometry only; no DOM. */

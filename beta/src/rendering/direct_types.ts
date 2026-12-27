@@ -1,6 +1,6 @@
 import type { PaintCommand } from "./webgl_scene_tiles";
 import type { DirectTheme } from "./paint_factory";
-import type { DirectSurface, NodeDerivedValue } from "./node_draw_registry";
+import type { DirectSurface, NodeDerivedValues, PaintAct, PaintRows } from "./node_draw_registry";
 import type { AgentPaintPayload, FolderPreviewPayload, TablePaintModel } from "./paint_payloads";
 
 export interface DirectBox { x: number; y: number; w: number; h: number }
@@ -8,6 +8,8 @@ export interface DirectBox { x: number; y: number; w: number; h: number }
 export interface DirectNode {
   id: string;
   text: string;
+  /** Original text when the displayed label has decorations. */
+  rawText?: string;
   body: string;
   hasDetails?: boolean;
   nodeType: string;
@@ -22,6 +24,8 @@ export interface DirectNode {
   selected: boolean;
   primary: boolean;
   relationEndpoint: boolean;
+  neighbour?: boolean;
+  navigationTarget?: boolean;
   alias: "none" | "read" | "write" | "broken";
   lock: "none" | "self" | "other";
   dropTarget: boolean;
@@ -33,13 +37,27 @@ export interface DirectNode {
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;
-  derived?: Record<string, NodeDerivedValue>;
+  derived?: NodeDerivedValues;
   theme: DirectTheme;
+  /** Present only when this node's painter asked for field context. */
+  refLabels?: Record<string, string>;
+  now?: number;
+  fieldsOpen?: boolean;
+  readOnly?: boolean;
+  picture?: boolean;
+  /** Present only when this node's painter gathers rows. */
+  rows?: PaintRows;
+  view?: Readonly<Record<string, string>>;
 }
 
 export interface DirectEdge {
+  progress?: number;
+  labelBackground?: boolean;
+  labelCaption?: string;
+  markerWidth?: number;
   id: string;
   kind: "edge" | "graph-link";
+  relationType?: string;
   d: string;
   sourceNodeId: string;
   targetNodeId: string;
@@ -52,6 +70,8 @@ export interface DirectEdge {
   dash?: number[];
   opacity?: number;
   selected?: boolean;
+  visible?: boolean;
+  emphasized?: boolean;
   /** Parent-child port sides. The same facts the SVG path attributes carried. */
   sourceSide?: string;
   targetSide?: string;
@@ -82,9 +102,34 @@ export interface DirectAnnotation {
 }
 
 export interface DirectGuide {
+  emphasized?: boolean;
   x1: number; y1: number; x2: number; y2: number;
   parentNodeId?: string;
   childNodeId?: string;
+}
+
+/** A dashed field box. It is paint, not a node. */
+export interface DirectFieldBox extends DirectBox {
+  nodeId: string;
+  key: string;
+  label: string;
+  value: string;
+  /** Where the value starts, from the left edge of the box. */
+  valueX: number;
+  fontSize: number;
+}
+
+/** The mark at the right end of a card that switches the field form. */
+export interface DirectToggleBox extends DirectBox {
+  nodeId: string;
+  open: boolean;
+}
+
+/** A pressable part of a node's box, where it stands on the map. */
+export interface DirectPart extends DirectBox {
+  /** The node whose box this is a part of. */
+  owner: string;
+  act: PaintAct;
 }
 
 export interface DirectSceneRequest {
@@ -98,6 +143,9 @@ export interface DirectSceneRequest {
   /** World size used when the layout has no nodes. */
   width: number;
   height: number;
+  /** Omitted when the surface has no field boxes. */
+  fields?: DirectFieldBox[];
+  toggles?: DirectToggleBox[];
   /** World-space commands that are not owned by one node, such as NETWORK device chrome. */
   extraCommands?: PaintCommand[];
 }

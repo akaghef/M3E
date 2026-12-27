@@ -15,7 +15,7 @@
 #agent-activity-overlay .activity-assignment-frame,
 #agent-activity-overlay .activity-focus-frame {
   fill: none;
-  stroke: var(--agent-color-ink, #687181);
+  stroke: var(--agent-color-ink, var(--state-unset-ink));
   vector-effect: non-scaling-stroke;
 }
 
@@ -29,8 +29,8 @@
 }
 
 #agent-activity-overlay .activity-label {
-  fill: var(--agent-color-ink, #687181);
-  stroke: var(--panel-bg, white);
+  fill: var(--agent-color-ink, var(--state-unset-ink));
+  stroke: var(--panel);
   stroke-width: 4px;
   stroke-linejoin: round;
   paint-order: stroke;
@@ -38,6 +38,6 @@
 }
 
 #agent-activity-overlay .activity-agent-card .agent-card-surface {
-  fill: var(--panel-bg, white);
+  fill: var(--panel);
   fill-opacity: .96;
 }

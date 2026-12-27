@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require("@playwright/test");
 const {
   clickLabel, labelBox, labelId, labelVisible, labelCount, nodeBox, graphLinkCount, tabularCount, tabularText,
@@ -509,6 +510,7 @@ test("meeting card renders escaped fields and retains ordinary child nodes", asy
   await expect(page.locator("#board em")).toHaveCount(0);
   await expect.poll(() => labelVisible(page, "選択肢")).toBe(true);
   await clickLabel(page, "次回の判断");
+  await openInspector(page);
   const toggle = page.getByTestId("workbench-right-panel").getByRole("button", { name: "会議カード" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await toggle.click();

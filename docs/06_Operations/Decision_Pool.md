@@ -5,20 +5,263 @@
 
 ---
 
-## 2026-12-27-002
+## 2026-12-28-003
+
+- Date: 2026-12-28
+- Topic: エッジにも、詳細情報と、実体化（reification）を作る
+- Status: あかげふが指定。形と画面の細部は、記録者の Claude の推奨（下記）のとおりに実装する。違っていれば直す。
+- Decision:
+  - node の details をホバーで表示する機能（[2026-12-27-016](#2026-12-27-016)）に続けて、エッジにも詳細情報を持たせ、エッジを実体化できるようにする。
+- 記録者の Claude の推奨:
+  - **対象。** node どうしを結ぶエッジ（relation edge）とする。2026-12-27-012 で「リレーション」の正しい用語を「エッジ」と決めたので、あかげふの言う「edge」をこれと読んだ。親子の線（parent edge）は、この段階に含めない。
+  - **詳細情報の置き場と表示。** エッジの組み込みの attribute `m3e:details` に置く（issue #116 の実装のとおり）。線かラベルにポインタを置くと、node と同じ枠に、同じ時間で出す。詳細情報を持つエッジには、node と同じ印を付ける。
+  - **実体化。** エッジを代表する node を 1 つ作り、エッジからその node を参照する。図の上のエッジは、別の面にある実体化 node への参照窓になる（2026-10-17 の構想のとおりで、alias が実体を指すのと同じ向き）。参照は、エッジの拡張 `m3e:relationEdge:reified` の欄 `node` に持つ。保存の形式は変えない。
+  - **正本の分担。** 実体化したあとの詳細情報は、実体化 node の `details` だけに置く。実体化するときにエッジの `m3e:details` を移し、両方には持たない。線を描くのに使う値（両端、relationType、label、向き、線種、色、port、そのほかの attribute）はエッジに残す。詳しい話題は、実体化 node の子に置く。
+  - **消したとき。** エッジを消しても、実体化 node とその子は消さない。実体化 node を消すと、そのエッジは実体化していないものとして扱い、もう一度実体化できる。
+  - **置き場。** 図を変えないために、実体化 node は、いまの面の隣に作る面「〈面の名前〉のエッジ」に置く。参照は ID なので、あとでどこへ移してもよい。
+  - **行き来。** エッジの右クリックのメニューから実体化 node へ、実体化 node の右クリックのメニューから元のエッジへ移れる。
+  - AI agent は MCP で、詳細情報の読み書きと実体化を行える。
+- 関連: 構想 [Lane view と relation edge の関係の実体化](../ideas/261017_lane_view_graphlink_reification.md)、issue #116。
+- Source: 2026-12-28 あかげふ「あとedgeたちにもreification、詳細情報を作る」
+
+## 2026-12-28-002
+
+2026-12-28 あかげふ「画面だけ見て状況が分かる状態を目指して」
+
+Agent Network では、画面を見た時点で通信の状況が分かることを目標とする。[既存のアイコンと通信の表示を使う決定](#2026-12-27-004)に従う。
+
+具体的な表示内容は未指定。記録者の推奨は、途中から見ても、誰が誰に何を伝え、どこまで進んだかを、履歴を開かずに読めるようにすること。観測できていないことは推測で補わない。
+
+## 2026-12-28-001
+
+- Date: 2026-12-28
+- Topic: 常設の欄を作らず、ノードの追加などの編集操作はノードの右クリックのメニューで行う
+- Status: あかげふが指定。メニューの中身とスライダーの置き場所は、記録者の Claude の推奨（下記）のとおりに実装する。違っていれば直す。
+- Decision:
+  - **常設の欄を作らない。** Disperse の常設欄（`ScatterToolbar`）を無くす。
+  - **ノードの追加などの編集操作は、ノードの右クリックのメニューで行う。** これは「開発」map の front の整理で、Panel の actions に書かれた「選択対象に対して、子の追加などの編集操作を行う」に当たる。
+  - 2026-12-27-011 の Open の 2 点は、これで決まる。
+- 実装の中身（記録者の Claude の推奨）:
+  - ノードの右クリックのメニュー（すべての surface で同じ）: 子ノードを追加・ここから線を引く・色を変える・折り畳み・展開（子があるとき）・削除。今あるパスのコピーと scope の Lock は残す。
+  - Disperse で何も無い所の右クリック: ここにノードを追加。
+  - Disperse で edge の右クリック: 色を変える・削除。
+  - 常設欄にしか無かった Repel と Length のスライダーは、Progressive Navigation の Disperse に、それぞれ 3 段の選択肢（反発: 弱い・標準・強い、辺の長さ: 短い・標準・長い）として移す。
+  - キー（v・e・c・d・a・Esc）はそのまま残す。
+- Why: Disperse の常設欄は、2026-05-21 の commit `367b1eb8` で旧 viewer の toolbar として作られ、2026-06-07 の `5157eea7` で今の workbench に移された。そのとき、Progressive Navigation と同じ道具を二重に出す形のまま残った。編集操作は選択したものに対する操作であり、そのノードのメニューに置けば、常に出しておく欄は要らない。
+- Source: 2026-12-28 あかげふ「ノードの右クリックのメニューでノードを追加するとかやればいい話で、常設する欄を作る意味が全く理解できない」
+
+## 2026-12-27-016
 
 - Date: 2026-12-27
 - Topic: details がある node は、ホバーで details を表示する
-- Status: あかげふが指定（表示の詳細は設計案で、未確定）
+- Status: あかげふが指定。表示の細部は記録者の Claude の推奨で実装した。2026-12-28 に、本流への取り込みと通常の Beta への反映をあかげふが承認した（「はい」）。
 - Decision:
   - node に `details` がある場合は、それを表示する機能を付け加える。
-- Context: Akaghef-System の全体構成図の HTML は、node と edge のホバーで説明を出す。M3E のホバー表示は、ローカルの Markdown ファイルを指す node でそのファイルの中身を出すだけで、`details` は出さない。
-- Open（agent の推奨を併記）:
-  - 出し方。推奨: 今のホバー表示（`scheduleMarkdownHoverOpen`、開くまで 400 ms、閉じるまで 300 ms、クリックで固定）を使い、`markdown:true` の指定を必要としない（以前の「preview はノード属性 `markdown:true` で opt-in」は details には当てはめない）。
-  - `details` と Markdown ファイルの両方がある node。推奨: `details` を先に出し、ファイルは「文書を開く」で同じ枠に出す。
-  - `details` があることの目印。推奨: node の端に小さな印を出す。
-  - edge の説明と、`details` の編集（画面と MCP）。推奨: 別の段階で作る。
+- 表示の細部（記録者の Claude の推奨）:
+  - 今のホバー表示（400 ミリ秒で開き、300 ミリ秒で閉じ、クリックで固定する）を使う。`markdown:true` の指定は要らない。
+  - `details` とローカルの Markdown ファイルの両方がある node では、`details` を先に出し、ファイルは「文書を開く」で同じ枠に出す。
+  - `details` がある node の端に、小さな印を出す。
+- Why: Akaghef-System の全体構成図の HTML は、node と edge のホバーで説明を出す。M3E のホバー表示は、ローカルの Markdown ファイルを指す node でそのファイルの中身を出すだけで、`details` を出さなかった。
 - Source: 2026-12-27 あかげふ「機能を付け加える。detailがある場合はそれが表示されるようにしたい。」
+- この決定の記録は作業枝にだけあり、本流に無かった。2026-12-28 に本流へ戻した。作業は issue #114。
+
+## 2026-12-27-015
+
+- Date: 2026-12-27
+- Topic: scope を単位に読み込む場合の、キャッシュと、関連の高い scope の先読み
+- Status: あかげふが対策の案を提示。採否と細部は未決。読込みの単位を scope に改めるか（2026-12-27-010 の未決）と一緒に決める。
+- Decision:
+  - 案: scope を単位にすると開くのに時間がかかるので、あらかじめキャッシュしておき、関連性の高いものは事前に読み込んでおく。
+- 記録者の Claude の推奨（決めるのはあかげふ）:
+  - 読込みの単位を scope に改め、server のメモリに、上限つきの scope のキャッシュ（LRU）を置く。
+  - 先読みは、待ち受けを始めた後に裏で行う。順は、前回開いていた scope、開いている scope の親と子の scope、最近よく開く scope とする。件数と量に上限を置き、利用者の要求を常に優先する。
+  - ディスクにはキャッシュを置かない。Neo4j の page cache と役割が重なり、無効化の対象が増えるため。
+  - 常駐の指定は、キャッシュから追い出さない scope の指定（pin）として残す。
+  - 2026-12-27-010 で決めた「最初はメモリから下ろさない」は、上限つきのキャッシュに改める。100 万 node では、下ろさないと使うほどメモリが増えるため。
+- 設計: [map 単位の読込みの設計](../../.kiro/specs/rapid-persistence-redesign/map-residency-design.md) の 9 節
+- Source: 2026-12-27 あかげふ「スコープ単位にしてしまうと起動に時間がかかるため、あらかじめキャッシュしておいて、関連性が高いものに関しては事前に読み込んでおく対策が考えられるが、どうか？」
+
+## 2026-12-27-014
+
+- Date: 2026-12-27
+- Topic: M3E の色味と、色の値の置き場所
+- Status: light の配色と、直書きをやめることは、あかげふが指示。dark の色味は未決。
+- Decision:
+  - **M3E の色味と風合いを、Swingby デザインシステムに合わせる。** 使う組は青赤系（紺・マゼンタ・シアン・ベージュ）とした。組の選択は記録者の Claude による。
+  - **色の値を CSS や描画コードに直接書かない。** 色は「何のための色か」という役割の名前で参照し、値は 1 つの表だけが持つ。
+- 記録者の Claude が決めたこと: 紺は文字と構造、マゼンタはいま操作しているもの、シアンはつながりと行き先、ベージュは地と支えに使う。状態の色は、色の意味規約の 7 色に合わせる。地図に保存された色（node や relation edge に付けた色、ペンの色）は変えない。
+- 未決:
+  - question: dark の色味。決まるまで、dark はこれまでの値を同じ表へ移しただけにする。候補は、紺を地にする、いまのままにする、無彩色にする、の 3 つ。
+  - question: 書体を、デザインシステムの BIZ UDPGothic に合わせるか。node の幅が変わり、書体の入手が要るため、今回は変えていない。
+- Source: 2026-12-27 あかげふ「Swingby design systemに従って、M3Eの色味、風合いを変える」「直書きをやめて、思想とかで統一感のあるコードにしてください」「ダークモードに関しては、ちょっとまだ色味に関する意見がわからないので迷っている」
+- Promoted: [Visual_Design_Guidelines.md](../04_Architecture/Visual_Design_Guidelines.md) の Source of Truth
+
+## 2026-12-27-013
+
+- Date: 2026-12-27
+- Topic: 用語「category chain」
+- Status: あかげふが決定。level の向きと「>」の向きの対応は、記録者の Claude の読み（下記）。
+- Decision:
+  - **M3E の 3D ビューの表示を、カテゴリごとにチェインで表したものを「category chain」と呼ぶ。** 例は、生物の分類の「界 > 門 > 綱」のような列。
+  - **category chain は、Concreteness Axis の level を並べた列である。** 「3D ビュー」は Concreteness Axis（通常の map を level 0 とする仮想 z 軸）の表示を指す。列の各項は 1 つの level に当たる。
+- 向きの読み（記録者の Claude）: 「>」の左が大きい区分、右がその中の区分である。Concreteness Axis では負の level ほど scope をまとめた表示になるので、左が負の側、右が正の側に当たる。
+- 未決:
+  - question: 先祖 chain（ある node から root までの親の列）との違い。推奨: 先祖 chain は 1 つの level の中の node の列、category chain は level の列として区別する。
+- Why: この列を指す用語が M3E の用語集・Decision Pool・仕様のどこにも無かった。Claude が近い既存の用語（Concreteness Axis・先祖 chain・Lane・Progressive Navigation）を挙げ、あかげふが新しい用語として決めた。
+- Source: 2026-12-27 あかげふ「M3Eの3Dビューにおける表示をカテゴリごとにチェインで表したものを、用語として何て言う？」「category chainと決定する。界>門>こう　みたいな」（「こう」は「綱」と読んだ）、Claude の「『3D ビュー』は Concreteness Axis のことですか？」に対して「そう」「category chain を Concreteness Axis の level の列として定義を確定する」
+- Promoted: [Glossary.md](../00_Home/Glossary.md) §1 の category chain、[Concreteness_Axis.md](../03_Spec/Concreteness_Axis.md) の冒頭
+
+## 2026-12-27-012
+
+- Date: 2026-12-27
+- Topic: 本流と食い違っていた 7 本のブランチの扱いと、Inspector の初期非表示のテスト
+- Status: あかげふが指定。読みを加えた箇所は、各項にそう書いた。
+- Decision:
+  - **生の HTML の保持は非推奨とし、禁止しない。** セキュリティ上の考慮である。2026-11-27-002 の「生の HTML を置いてよい」を、「置けるが勧めない」に改める。対象のブランチは `codex/html-node-types`、作業は issue #123。
+  - **Network 風の表示は、まだ決めない。** レビュー用のページを作り、見た目を並べて比べてから決める。対象のブランチは `codex/ot-style-agents`。
+  - **用語を GraphLink へ揃えた変更は消す。** 対象のブランチは `codex/scope-terminology`。
+  - **「リレーション」の正しい用語は「エッジ」である。** 記録者の Claude の読み: 本流の文書とコードにある「relation edge」「リレーション」という呼び方を「エッジ（edge）」に改める、という意味。parent edge と区別する必要がある箇所の書き方は、置き換えの作業で決める。
+  - **進行ボードは、ORRERY Telemetry のシステムと合わせて実装する。** 単独では進めない。対象のブランチは `codex/orchestration-board-seam`。
+  - **Inspector は初めから閉じておく。** それで落ちるテストは、テストの手順がおかしい。Inspector を開く操作を、検証の手順に加える。作業は issue #111。
+- Why: 2026-12-27 の worktree の整理で、7 本のブランチが本流と食い違っていた。Claude がその一覧を示し、あかげふが 1 本ずつ扱いを指定した。Inspector は、Claude が「1 行の変更でテストが 55 本落ちるので小さな変更ではない」として戻していた。
+- Source: 2026-12-27 あかげふ「生のHTMLの保持に関しては非推奨に格下げし、禁止とはしない」「これはセキュリティ的な考慮事項である」「ネットワーク風の表示に関しては、レビュー用のページを作ってサイトの見た目を比較しないと決められない」「グラフリンクへ揃えた部分に関しては消す」「リレーションはエッジが正しい用語」「進行ボードに関しては、オーレリテレメトリーのシステムと合わせて実装していく必要がある」（「オーレリテレメトリー」は音声入力で、ORRERY Telemetry の意と記録者の Claude が読んだ）「Inspectorの初期非表示でテストが落ちるのはテストの仕方がおかしい」「Inspectorを開くという操作をテストの検証手順に加えればいいだけの話」
+
+## 2026-12-27-011
+
+- Date: 2026-12-27
+- Topic: 「Add Node」のような編集操作のボタンを常に出すことを禁止し、GUI は「開発」map の整理に従う
+- Status: あかげふが指定。どこまでを「Add Node のような」ボタンとするかの線引きは、記録者の Claude の読み（下記）。
+- Decision:
+  - **「Add Node」のようなボタンは全面禁止とする。**
+  - **GUI は、M3E の「開発」map にある整理に従う。** 正本は front ノード（`m3e://maps/map_BG9BZP6NRDTEH1JYNDFGS6S3T5/nodes/n_1792114117819_ro2juq`）の下の 2 つの scope である。
+    - viewer: window > tab の下に、Panel（inspector・actions・detail・minimap・legends・home・colab・zoom・chat・player・annotation・Conflict・shortcuts）、surface、viewport、Pane、dialog、modal、popup を置く。Panel の actions の意味は「選択対象に対して、子の追加などの編集操作を行う」。
+    - action: Menu の下の Progressive Navigation に、Board・View と、Scatter・Mindmap・Annotation・Panel の道具をまとめる。親を押すと子が出る（1 UI = 1 click）。
+  - **2026-12-25-004（Disperse の操作欄を常に見せる）を取り消す。** これは監督の Claude のレビューで、上の整理に反していた。
+- 線引き（記録者の Claude の読み）: 「Add Node のような」ボタンとは、選択とは関係なく画面に常に出ていて、押すと node・edge の追加、接続、色付け、削除などの編集の状態に切り替わるボタンを指す。Disperse の常設欄の Normal・Add Node・Add Edge・Colorize・Delete の 5 つがこれに当たる。これらの操作は、キー（v・e・c・d・Esc）と、選択したものに対する操作（Panel の actions）で行う。同じ操作は、2026-10-22 の commit `f70e9240` で Progressive Navigation の Disperse から「置き場所の誤り」として外し、テスト `beta/tests/visual/workbench_progressive_nav.spec.js` もそれが無いことを確かめている。常設欄にだけ残っていた。
+- Why: Disperse の常設欄は、Progressive Navigation と同じ道具を二重に出していた。そのうえ、Progressive Navigation から外した編集操作のボタンも残していた。2026-12-25 に Codex がこの欄の道具を畳んだが、監督の Claude は「依頼の範囲の外」として常に見せる形に戻し、2026-12-25-004 に記録した。GUI の整理は map の中にしか無かった。repository の規則（`AGENTS.md`）からも仕様からも参照されていなかったので、viewer を直す AI agent はそれを読まなかった。
+- Open（Claude の推奨）:
+  - 常設欄の残りも、Progressive Navigation の Disperse と重なっている（Force・Circular・近傍の強調・Animate・Reflow、Repel と Length の 2 本のスライダー）。推奨: 常設欄そのものを無くし、2 本のスライダーを Progressive Navigation の Disperse に移す。
+  - 「折り畳み・展開」も選択したものに対する操作で、同じ種類に当たる。ただし Disperse ではこのボタンのほかに入口が無い。推奨: Disperse でもキーで折り畳めるようにしてから、ボタンを外す。
+- Resolved: Open の 2 点は 2026-12-28-001 で決まった（常設欄を無くし、折り畳み・展開はノードの右クリックのメニューに移す）。
+- Promoted: [../../AGENTS.md](../../AGENTS.md) の GUI Design Order
+- Source: 2026-12-27 あかげふ「[Add Node]のようなクソボタンは前面禁止とする。イライラする。」「過去にGUIについてM3E上で整理したものがあり、それが全然守られていない」（「前面禁止」は「全面禁止」の意と記録者の Claude が読んだ）
+
+## 2026-12-27-010
+
+- Date: 2026-12-27
+- Topic: 日常的に使う map（`ROOT`）は server に常駐させ、それ以外の map は必要になったときに読み込む
+- Status: あかげふが指定。細部の 4 点も同日に決定。設計は [map 単位の読込みの設計](../../.kiro/specs/rapid-persistence-redesign/map-residency-design.md)、実装はその後。
+- Decision:
+  - **常駐する map と、必要に応じて読む map を分ける。** 日常的に使う `ROOT` の map は、既定で server のメモリに常駐させる。それ以外の map は、要求されたときに Neo4j から読み込む。
+  - **起動時に workspace の全 map を読み込むことはやめる。** これは [同期の原則](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)（2026-11-25）の「通常の起動で workspace 全体をメモリに読み込まず、Neo4j から必要な範囲を問い合わせる」を、map の単位で具体化したものである。
+- Why: 今の server は、待ち受けを始める前に workspace の全 record を読み込む。MacBook の Akaghef-personal（48 map、約 57,000 node）では、起動から待ち受けまで 11.8 秒かかり、開く map が小さくても同じだけ待つ。起動時間とメモリは workspace の大きさに比例して増え続ける。計測と該当箇所は [実装ログ](../../.kiro/specs/rapid-persistence-redesign/implementation-log.md) の 2026-12-27 の項目にある。
+- 細部の決定（あかげふが 2026-12-27 に、記録者の Claude の推奨のとおりに決めた）:
+  - **常駐する map の指定。** `ROOT` という名前をコードに書かず、workspace ごとに常駐する map を設定で指定する。Akaghef-personal では `ROOT` を指定する。
+  - **常駐する map を読む時機。** server は先に待ち受けを始め、常駐する map を裏で読む。読み終わる前でも viewer のページと map の一覧は返す。
+  - **メモリから下ろす時機。** 必要に応じて読んだ map は、最初は下ろさない（server を止めるまで保持する）。メモリが問題になった時点で、使われていない map から下ろす仕組みを足す。
+  - **local mode の confirmed store。** confirmed store には常駐する map を置かず、pull と rebase が触れる record だけを読む。
+- 未決（2026-12-27 に追記）: 読込みの単位を map のままにするか、scope に改めるか。あかげふは同日「本当は 1M ノードクラスのデータを想定している」と述べた。この想定は仕様にすでにあり（量の要件 R22、record-schema の「数学の map は 100 万 node 規模を見込む」）、1 つの map が 100 万 node になる。記録者の Claude の見積りでは、100 万 node の map を丸ごとメモリに読み込むと store 1 つで約 5 GB になり、node の heap の上限（4.4 GB）を超えて起動できない。scope を単位にすれば、読出しは scope の大きさだけで決まる（最大の scope で 28〜69 ミリ秒）。評価は設計の 8 節。推奨: 単位を scope に改め、起動順の変更と起動の CPU profile だけを先に進める。
+- Source: 2026-12-27 あかげふ「日常的に使う`ROOT`マップに関してはデフォルトで常駐しておくことにし、それ以外のマップに関しては必要に応じて読み込まれる仕組みにしたらどうだろうか」、細部の 4 点について「全部推奨で進める」
+
+## 2026-12-27-009
+
+- Date: 2026-12-27
+- Topic: M3E の URL 仕様を破壊的に刷新し、安定運用版を `/m3e/viewer/...`、`beta` を `/m3e/beta/viewer/...` に固定する
+- Status: あかげふが指定。実装・検証は issue #125 で追跡する。
+- Decision:
+  - **Path prefix で製品名と channel を統一する。** 安定運用版（`final`）の base path は `/m3e`、`beta` を使う時だけ `/m3e/beta` とする。API も同じ base path 配下（`/m3e/api/...`、`/m3e/beta/api/...`）にまとめ、ローカルと Tailscale Serve で同一のパス規則を使う。`validateM3eApiUrl` も base path 付き URL を扱えるように改める。
+  - **viewer の明示。** Home は `/m3e/`（既定 `workspace`）または `/m3e/ws/{wsId}`、viewer は `/m3e/viewer/...` とし、安定運用版が M3E の viewer であることを URL に明示する（`beta` は `/m3e/beta/`、`/m3e/beta/viewer/...`）。
+  - **対象階層はパス、一時的な表示状態だけ query parameter。** `.html` の露出と旧クエリ別名（`workspaceId`・`localMapId`・`scopeId`・`mode`・`linkMode` 等）を廃止する。
+    - Viewer（`workspace` 明示）: `/m3e/viewer/ws/{wsId}/maps/{mapId}`、`/m3e/viewer/ws/{wsId}/maps/{mapId}/scopes/{scopeId}`
+    - Viewer（既定 `workspace` 省略形、MCP URI と対称）: `/m3e/viewer/maps/{mapId}`、`/m3e/viewer/maps/{mapId}/scopes/{scopeId}`
+    - 一時的な表示状態の query parameter: `?node={nodeId}`、`?surface=agent-network`、`?access=view` 等
+  - **旧 URL からの移行互換。** 旧 `/viewer.html?...`、`/home.html?...` へのアクセスはサーバー側で HTTP 308 / 302 リダイレクトにより新 canonical URL へ転送する移行期間を設ける。アプリ内リンク・ランチャー・アドレスバー（`history.replaceState`）はすべて新 URL に統一する。
+- Why: 従来の `http://localhost:38482/viewer.html?...` や `4173` は、URL を見ただけで M3E の viewer であることや `final` / `beta` の区別がつかず、`.html` 露出とクエリ別名の乱立も生じていた。`beta` は `beta` を使う時だけ意識し、安定運用版が M3E の viewer であることが明示される URL に揃えるため。
+- Source: 2026-12-27 あかげふ「そもそもURLの仕様について、破壊的な仕様は変更検討しているのだがどうしようか。今のところ、betaはbetaを使う時だけ意識すればよくて、安定的に運用する版がM3Eのビューアであることが明示されているURLの方がいいと思うんだよね」「案1で仕様を固定し、Claude Codeをorchestrationして変更を実施して、検証まで行ってください」
+
+## 2026-12-27-008
+
+- Date: 2026-12-27
+- Topic: Task node を入れて、時系列の並べ替えと重要度順の列挙をできるようにする
+- Status: あかげふが指定。
+- Decision:
+  - M3E でタスクを取り扱うには、Task node の追加が要る。いまは、時系列で並べ替えることも、重要度の順に列挙することもできない。
+  - これについて整理を行い、実装を進め、検証を行う。
+  - 作業は、Task node の担当セッション（「専用NodeType作成」）で行う。依頼は 2026-12-27 に「261225全体整理」のセッションから送った。
+- Why: あかげふが抱えている内容（Dominion ごとの目標、締切、判断待ち）を ROOT の map の `USER > Akaghef` に入れても、ふつうの node のままでは日付や重要度で並べられず、タスクとして扱えない。
+- 未決だった 2 点（並べ替えと列挙に使う欄の持ち方、並べ替えを見せる場所）の答え。2026-12-27 に担当セッションの Claude が決めた設計で、あかげふの言葉ではない。仕様は [Task_Node.md](../03_Spec/Task_Node.md)、作業は issue #115:
+  - 欄: 期限は `due`、重要度は `priority` で持つ。どちらも [Database_Spec.md](../03_Spec/Database_Spec.md) §10.5 の【決定】にある欄で、並べ替えのための欄も「緊急度」も足さない。
+  - 見せる場所: 専用の画面は作らない。まとめの node に node type「タスクの一覧」（`m3e:nodeType:taskList`）を付けると、その下の Task が、何段下にあっても一つの順で並ぶ。期限順と重要度順は一覧の見出しで切り替え、選んだ順を map に保存する。木の順と親子は変えない。
+  - 付け方: 選んだ node の Node Progressive Navigation の「Node type」から付ける。2026-12-27-011 に従い、常に出るボタンは置かない。
+  - AI agent: MCP の `m3e_get(kind="tasks")` で、画面と同じ順に読む。
+- 関連: 2026-12-20-002（Task node）、2026-12-20-003（カードと木の行き来）、2026-12-27-004（専用の画面を作らない）。
+- Source: 2026-12-27 あかげふ「ビザ的にはタスクノードの追加がしないと取り扱いができないため、時系列にかざるソートとか重要度順に列挙するみたいなことができないので、それに関する整理を行うとともに、実装を進め、検証を行う必要がある」「それは別セッションで行うため、関連するセッションを特定した上でメッセージを送る」（「ビザ的」は音声入力の誤変換で、「M3E 的」の意と記録者の Claude が読んだ）
+- Promoted: [Task_Node.md](../03_Spec/Task_Node.md)、[Database_Spec.md](../03_Spec/Database_Spec.md) §10.12
+
+## 2026-12-27-007
+
+- Date: 2026-12-27
+- Topic: あかげふの決定は、言われた時点で有効とし、同じターンで本流の記録に入れる
+- Status: あかげふが指定。
+- Decision:
+  - 決定は、言われた時点で有効である。「反映するかしないか」という段階は無い。
+  - 聞いた AI agent は、同じターンのうちに、本流の Decision Pool に書いて commit し、push する。issue、worktree、ブランチ、未コミットの変更に置かない。記録するか、本流に入れるかを、あかげふに尋ねない。
+  - issue にしてよいのは、決定を実装する作業だけである。
+- Why: 2026-12-20〜25 の決定 13 件が、未コミットのまま退避ブランチに置かれ、本流に無かった。Claude はそれを見つけたあとも、本流に戻さずに issue #112 にし、「どれから片付けるか」とあかげふに尋ねた。決定が記録に無いので、あかげふは同じことを何度も言わされた。
+- 実施: 同じ commit で 13 件を本流に戻した（2026-12-20-001〜004、2026-12-21-002、2026-12-21-004、2026-12-22-001、2026-12-23-001、2026-12-24-001〜003、2026-12-25-001〜002）。会議の画面に関わる 4 件（2026-12-22-002、2026-12-24-005、2026-12-25-007、2026-12-25-008）は、非公開の repository `akaghef/M3E-private` の `decisions/Decision_Pool_private.md` に記録した。番号は通しで、公開側で同じ番号を使わない。
+- Source: 2026-12-27 あかげふ「決定を本流にもどすか戻さないか、って矛盾してるくね」「決定を反映するかしないか、ではなくて決定した時点でそうなるべきなんよ。そのせいで何度も同じことを言わせられ続ける」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)、[../../AGENTS.md](../../AGENTS.md)
+
+## 2026-12-27-006
+
+- Date: 2026-12-27
+- Topic: 依頼を GitHub Issues で管理し、worktree を依頼に従う使い捨てにする
+- Status: あかげふが指定（台帳を GitHub Issues に置くこと、漏れを issue に起こすこと、公開できない分を非公開側に置くこと）。規則の細部は Claude の設計で、あかげふがその案を選んだ。
+- Decision:
+  - 依頼の台帳は GitHub Issues に置く。公開できる依頼は `akaghef/M3E`、公開しない依頼は `akaghef/M3E-private` に置く。
+  - 依頼の単位は issue であり、worktree とブランチは issue に従う使い捨てにする。issue は、本流に入り、通常の Beta で確かめてから閉じる。
+  - 小さなコード変更は、worktree を作らず本流で直接直す。
+  - セッションを終えるとき、届いていない依頼は、すべて開いた issue にする。
+- Why: 指摘がチャットの中にしか残らず、受けた AI agent の worktree が閉じると、本流に届いたかを追えなかった。2026-12-27 の整理で、Inspector を最初は閉じておく変更と、2026-12-20〜25 の決定 17 件が、退避ブランチに埋もれて本流に無いことが分かった。
+- Open（Claude の推奨）: タスクを M3E で持つ意向（2026-12-25-002）との関係。推奨: Task node が本流に入り、並列書き込み（issue #113）が直ったら、台帳を M3E に移すかを決める。
+- 最初の issue: `akaghef/M3E` #111〜#124、`akaghef/M3E-private` #1〜#2。
+- Source: 2026-12-27 あかげふ「ワークツリーが分かれるせいで、全然細かい指摘とかが反映されずに分裂してしまう　　　作業管理が悪すぎる」「これはissueベースで立て直した方がいいのか」「GitHub Issuesで」「漏れた変更と決定をissueに起こし、規則を直す。公開できない分は非公開側に置く」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)、[../../AGENTS.md](../../AGENTS.md)
+
+## 2026-12-27-005
+
+- Date: 2026-12-27
+- Topic: worktree の片付けを、使った担当 AI の完了条件にする
+- Status: 担当 AI（Claude）の是正。あかげふの指摘を受けた再発防止で、文言はあかげふの指定ではない
+- Decision: worktree は使った担当 AI が、統合と稼働確認のあと同じ作業の中で片付ける。片付けの要否や分類の判断を、あかげふに回さない。
+- Why: 片付けが完了条件に入っておらず、担当も書かれていなかったため、使い終わった worktree が残り、整理の判断があかげふに回った。
+- Source: 2026-12-27 あかげふ「なんで俺の貴重な時間を奪う馬鹿みたいな作業工程なのか？」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)
+
+## 2026-12-27-004
+
+- あかげふ「icon表示でコミュニケーショングラフとか作ったやんな」「完璧に作れ　お前のゴミUIは求めていない」
+- 決定。Agent Network は既存の agent-icon と M3E の共通描画、操作を使う。専用の画面を作らない。
+- 実装判断。観測を一時的な Disperse の node と relation edge に投影する。Circular は配置の選択肢にとどめる。
+
+## 2026-12-27-003
+
+- Date: 2026-12-27
+- Topic: 文書だけの変更で worktree を作らない
+- Status: あかげふが指定
+- Decision: 文書だけの変更では worktree も作業枝も作らず、通常の checkout の `dev-beta` で直接編集する。worktree はコード変更に使う。
+- Why: これまでの規則が「競合し得る文書変更」と既存文書の編集にも worktree を必須としていたため、文書改定のたびに worktree が増え、65 本まで溜まった。
+- Source: 2026-12-27 あかげふ「文書改定だけでworktree作るのは馬鹿なので即刻変えろ」
+- Promoted: [Worktree_Separation_Rules.md](./Worktree_Separation_Rules.md)、[Documentation_Rules.md](./Documentation_Rules.md)、[../protocols/persistent-rule-change-protocol.md](../protocols/persistent-rule-change-protocol.md)、[../../AGENTS.md](../../AGENTS.md)
+
+## 2026-12-27-002
+
+- Date: 2026-12-27
+- Topic: Agent Network を一時的な表示として選び、通信をライブで見る
+- Status: あかげふが指定
+- Decision: 通常 Viewer の表示モードから Agent Network を選べるようにする。通信の発生をその場で表示し、実際の通信を目視で確認する。
+- Open: 既存の配置との関係。推奨は View の選択肢に並べ、保存する Surface View の配置規則を変えず、観測中だけ表示すること。
+- Source: 2026-12-27 あかげふ「view modeとしてagent networkも用意して、ad hocなビューとして動的な通信を実際にライブ的に表示 するところまで実装、目視確認まで行って」
 
 ## 2026-12-27-001
 
@@ -33,6 +276,183 @@
   - 認証情報の扱い。推奨: 公開・非公開のどちらの repository にも入れない。
 - Source: 2026-12-27 あかげふ「clientの絡む情報とか私個人のデータとか、営業情報とか、公開しないものをそこに置く」「M3E本体側 agents.md にもその旨を書く」
 - Promoted: [../../AGENTS.md](../../AGENTS.md)、[../protocols/repository-canon-values.md](../protocols/repository-canon-values.md)
+## 2026-12-25-006
+
+- Date: 2026-12-25
+- Topic: agent と会話のグラフを読むための pane を多種用意し、改善策を考える
+- Status: open（設計の提案まで）
+- Decision:
+  - **グラフのまわりに、多種多様な pane を用意する。** 改善策を合わせて考える。
+- Open（Claude の推奨）:
+  - 推奨: 最初に pane の置き場を決める仕組み（右と下の dock、タブ、浮かせるのは一時的なものだけ）を作る。今の pane はそれぞれが自分で位置を決めていて、Disperse の操作欄・Agent Pane・NETWORK・絞り込みの欄が互いに重なる（2026-12-25、4177 の検証用 viewer で確認）。
+  - 推奨: pane も node type と同じく、登録表に 1 行で登録する拡張点にする（置き場・開く合図・読むデータを宣言する）。viewer に pane ごとの分岐を足さない。
+  - 推奨: 選択と hover を全 pane で共有し、グラフで選んだ node や線に合わせて pane の中身が変わるようにする。
+  - 推奨の順: 置き場の仕組み → agent の詳細と 2 者間の pane → 名簿と判断待ちの pane → 時間の pane（線に時刻を持たせる仕組みが要る）→ 集計の pane。
+  - Agent Pane（ORRERY の実行時の状態を読む）と、map の agent-icon の node は、別々の情報源から agent を出している。名簿の pane でどちらを正にするかは、あかげふの判断が要る。
+- Source: 2026-12-25 akaghef「多種多様なpaneを用意して、改善する策について考えて」
+- Promoted: なし
+
+## 2026-12-25-005
+
+- Date: 2026-12-25（Codex が 002 として書いた記録を直した。001・002 は別の session の記録と重なる）
+- Topic: 選択中の node が描かれていないときの移動
+- Status: accepted
+- Decision: [選択の移動 §3.5](../03_Spec/Selection_Navigation.md#35-選択中の-node-が描かれていないとき)に従う。描画時には選択を変えず、矢印と `R` held の 1 歩目で、描かれている最初の子へ移る。
+- Why: 既存の実装とテスト（`edge_graphlink_selection.spec.js` の scatter）がこの動きを持っていた（rule a）。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
+
+## 2026-12-25-004
+
+- Date: 2026-12-25（Codex が 001 として書いた記録を直した）
+- Topic: Disperse の操作欄
+- Status: 取り消し（2026-12-27-011。「開発」map の GUI の整理に反していた）
+- Decision: Disperse の既存の操作と 2 本のスライダーは常に見せ、同じ欄に Force・Circular・近傍の強調を置く。フィルタと重なるときは、折り畳まずに報告する。
+- Why: 依頼の範囲は新しい 3 つのボタンを足すことだけで、既存の道具を畳むのは範囲の外だった。
+- Source: 監督の Claude のレビュー（2026-12-25）。あかげふの発言ではない。Codex が初めにあかげふの発言として書いたので直した。
+
+## 2026-12-25-003
+
+- Date: 2026-12-25（001・002 は別の session の記録と重なるので 003 にした）
+- Topic: ORRERY Telemetry（OT）の NETWORK と比べて M3E に足りないもののうち、agent の見た目を先に作る
+- Status: accepted（Open の項目を除く）
+- Decision:
+  - **agent の見た目を、生きたデータへの接続より先に作る。** 対象は、系統の輪と凡例、状態の描き分け、残りの作業メモリの円弧、provider の印、詳しい情報の表示の 5 つ。
+  - **すべて node type `m3e:nodeType:agent-icon` の欄と描画で作る（[Database_Spec](../03_Spec/Database_Spec.md) 10.11）。** viewer に agent 用の分岐を足さない。凡例と、判断待ちの agent を最前面に出す描画の順は、共通の側が持つ。
+  - **系統は保存せず、relation edge から求める。** 起動した親子を relationType `m3e:spawned`（source が起動した側）の relation edge で持ち、輪の色は共通の側が求めて node type に渡す。同じ事実を attribute と edge に二重に持たない。
+  - **色と状態の分け方は OT に合わせる（rule b）。** 系統の輪は親が橙 `#ff9d2e`、子が紫 `#9d7bff`、両方が緑 `#3fd6a0`。
+  - **実装と検証は、引き続き Codex（model gpt-6.3-astra）に任せる。** 合格条件は Claude が持つ。
+- Open:
+  - 線の太さを件数で変えること（OT の FK6）と、起動の線を種類から自動で描き分けること（FK7）。推奨: agent の見た目の次に、relationType ごとの線の描き方として作る。
+  - provider の印に OT のロゴ画像を使うか。推奨: 使わず、頭文字と色の円で描く。ロゴは各社の商標で、OT も第三者の部品として扱っている。
+  - 作業中・待機中の動き（OT のアニメーション）。推奨: 最初の版は静止した印にし、動きは描画の再描画の仕組みを決めてから足す。
+- Source: 2026-12-25 akaghef「Agent appearance first」（M3E に足りないものの一覧 FK1〜FK14 と、「agent の見た目を先に」「生きたデータを先に」の選択肢への答え）
+- Promoted: [Database_Spec.md](../03_Spec/Database_Spec.md) 10.11
+
+## 2026-12-25-002
+
+- Date: 2026-12-25
+- Topic: タスクを溜めておくカードを M3E で持つ
+- Status: 方向のみ（あかげふの意向）。形は未決。
+- Decision:
+  - あかげふのタスクを溜めておくカードは、別のアプリを作らず、M3E で持つ。
+- 背景: 2026-12-25 に、Mac と Windows の Claude セッション 172 件を `ROOT > sessions` に 1 件 1 scope で整理した。そこから判断待ち 726 件、本人にしかできない操作 139 件、未完 1,007 件が出た。あかげふは、これを読んで速く処理し、日々の大量のタスクをこなせる形を求めている。
+- Open（agent の推奨を併記）:
+  - カードの型。推奨: 新しい型を作らず、Task node（2026-12-20-002、`m3e:nodeType:task`、[Database_Spec.md](../03_Spec/Database_Spec.md) §10.5）をそのまま使う。欄（`status`・`assignee`・`due`・`priority`・`doneCondition`）と、待ち合わせの `m3e:blocks` が、溜める・並べる・止まっている理由を出す、に足りる。
+  - 判断待ちの扱い。推奨: 判断待ちも Task として持つ。担当をあかげふにし、完了条件を「答えが出る」にする。答えが止めている作業は `m3e:blocks` でつなぐ。判断だけのための別の型は作らない。
+  - 溜める場所。推奨: `ROOT > sessions` の隣に、あかげふの受け箱の scope を 1 つ置く。Task の実体はそこに置き、元のセッションの scope からは alias で指す。Dominion ごとの並びは Lane（Surface View）で見る。
+  - Task node が Final に入るまでのつなぎ。`codex/task-node` は dev-beta に入っていない（2026-12-25 時点で 28 コミット先）。推奨: 先に、通常の node に Task の欄と同じ attribute を付けて溜め始める。Task node が入ったら型を付けるだけで移れるようにする。attribute の key は、branch の実装と照合してから決める。
+  - 入れる口。推奨: AI agent はセッションが止まるときに MCP で Task を足し、あかげふは画面から足す。並列に足せることが前提なので、2026-12-25-001 の解消が先に要る。
+- Source: 2026-12-25 あかげふ「とりあえずタスクを溜めておくカードみたいなのが必要だと思うんだけど、それはM3Eでやればいいんじゃないかな」
+- Source: 2026-12-25 あかげふ「整理したやつを全部読んで最速で処理していきたい。構造的にすべてを整理して認知負荷を下げて日々、圧倒的なタスク量をこなしたい」
+
+## 2026-12-25-001
+
+- Date: 2026-12-25
+- Topic: 複数の AI agent が MCP で並列に書いても競合で止まらないこと。未達は不具合として扱う
+- Status: あかげふが要件として指定（繰り返しの指定）。**未達。2026-12-25 の実運用で再発した。** 直すまで、AI agent を並列に使う作業の受入条件に入れる。
+- Decision:
+  - 複数の AI agent が同じ map に並列に書き込むとき、内容が衝突しない書き込みは、止めずに通す。「衝突しない」とは、別々の scope への書き込み、同じ親への別々の子の追加、別々の node の内容の変更を指す。
+  - 書き込みを止めてよいのは、同じ欄を別の値に変える、削除された対象に書く、focus が消えた、のように内容が実際に衝突するときだけである。そのとき返すエラーには、衝突した対象と、次に取る操作を含める。
+  - この要件は hook の側の検査にも適用する。hook は、通信の遅れや一時的な失敗を理由に書き込みを拒否しない。
+  - 受入条件: 20 の AI agent が、同じ親 scope の下の別々の子 scope に、1 agent あたり 5 回以上の `m3e_create` を並列に送る。同時に、別の 1 agent が親 scope に子を追加する。拒否と再試行が 0 件で、すべての書き込みが送った順に入る。親 scope に書く agent は、子 scope の中の変更で止められない。
+- Evidence（2026-12-25、Final、Mac。Claude Code の統括 1 と Sonnet の subagent 約 40 で、`ROOT > sessions` の下に 171 の scope を書いた）:
+  - `m3e_create` が `M3E could not verify pending context changes. The write was stopped.` で 21 回拒否された。どれも、agent が自分専用の scope に書いていて、ほかの agent と内容は衝突していない。scope に入り直して再試行すると通った。失われた書き込みはない。
+  - 再試行で節の順序が入れ替わった scope が 16 あった。あとで `batch_move` で並べ直した。
+  - 親 scope（sessions）に書く統括の書き込みが、子 scope の中への書き込みのたびに `M3E has unread changes affecting this context` で止められた。子 scope への書き込みが続く約 4 分間、統括は親 scope に 1 件も書けなかった。
+  - 並べ直しのための `m3e_update` kind `move`（今の親への移動）は `The requested operation violates the Core invariants.` で拒否された。エラーは代わりの操作を示さない。
+- Cause（コードで確かめた分。計測はしていない）:
+  - `beta/src/node/mcp_service.ts` の `scopeChanged` は、scope の変化を判定するとき、入れ子の scope を深さの制限なしにたどる（`walkState` の 2 つの深さがどちらも `Number.MAX_SAFE_INTEGER`）。このため、子 scope の中の変更が、親 scope を購読する context の `map_changed` になる。`docs/protocols/mcp-map-operations.md` の「無関係な Scope の変更では通常の作業を停止しない」に反する。
+  - `plugins/m3e/scripts/hook.mjs` は、未読の通知が 1 件でもあると、内容が衝突するかを見ずに書き込みを拒否する。同じ親への別々の子の追加のように、順序を入れ替えても結果が同じ書き込みも止まる。
+  - `plugins/m3e/scripts/hook-state.mjs` の `fetchJson` は 1.4 秒で打ち切る。`hook.mjs` は、検査の途中の例外をすべて書き込みの拒否に変える。並列の書き込みで通知の取得が遅れると、内容に問題がなくても拒否される。subagent は親と同じ session の識別子を使うので、session ごとのロックも全 subagent で 1 本になる。この 2 つが 21 回の拒否の原因だと推定する（どちらが効いたかは切り分けていない）。
+- Open（agent の推奨を併記）:
+  - 直す順。推奨: 一つ目に、`scopeChanged` が入れ子の scope の中をたどらないようにする（scope の入口の node までで止める）。二つ目に、hook の検査を「衝突するときだけ止める」に変える。未読の通知の対象と、これから書く対象が重ならなければ通す。三つ目に、hook の一時的な失敗を拒否にせず、短い間隔で再試行する。最後の判定は server の revision の検査に任せる。
+  - 衝突の判定をどこに置くか。推奨: server（Core）の側。hook は通知を agent に見せる役だけにし、書き込みの可否を決めない。可否を 2 か所で決めると、今回のように hook の側だけが厳しくなる。
+  - 兄弟の順序を変える操作。推奨: 順序の変更を `m3e_update` の操作として明示するか、今の親への `move` を拒否するときに `batch_move` を案内する。
+  - 受入条件の試験の置き場。推奨: M3E の試験に、上の受入条件をそのまま入れる。並列の度合いと拒否の件数を記録する。
+- Source: 2026-12-25 あかげふ「なんべんも並列書き込みで競合しないことを要件にしてるのに、未だに解消されないのマジでイライラするな」「repoに強めに要望を書いて」
+- 記録の経緯: この要件は、これまで Decision Pool に項目がなかった（2026-12-25 に検索して確認）。あったのは `docs/protocols/mcp-map-operations.md` の一文だけで、受入条件も試験もなかった。繰り返し指定されても直らなかった原因の一つは、要件が検査できる形で記録されていなかったことである。同じ日の運用の記録は、M3E の feedback にも送ってある。
+
+## 2026-12-24-004
+
+- Date: 2026-12-24（001〜003 は main checkout の別の session の記録と重なるので 004 にした）
+- Topic: 円形配置と近傍の強調の要件に、キーボードと trackpad の操作を含める。選択は画面上の向きで移す
+- Status: accepted
+- Decision:
+  - **円形配置と近傍の強調の要件には、キーボードと trackpad の操作を含める。** 描画と配置だけを要件にしない。
+  - **選択の移動は、どの表示でも画面上の向きで決める。** 配置の規則ごとに操作を変えない（円形配置は配置の規則にすぎない、2026-12-23-003）。Tree では親が左、子が右、兄弟が上下にあるので、今の動きと変わらない。
+  - **矢印キーは上下左右の 4 方向で移す。**
+  - **trackpad とマウスでは、4 方向に丸めず、指やポインタを動かした向きそのもので移す先を選ぶ。** `R` を押しながらの 2 本指の移動（`R` held mode）がこれに当たる。
+  - **移る先の選び方:** 1 歩ぶん（48 px）たまった移動のベクトルの向きを使う。選択中の node から見て、その向きの半直線に沿った距離と、半直線からの横のずれの重み付きの和が最小の node を選ぶ。向きから約 60° より外れた node は候補にしない。1 回ごとの wheel event の向きは使わない。
+  - **マウスでは、`R` を押している間のポインタの移動を向きとして使う。** wheel は縦の 1 軸しか出さないため。
+  - **近傍の強調が on のときは、候補を選択中の node と edge でつながる node に限り、edge をたどって移る。**
+  - **移る前に、狙っている移る先の候補を強調して見せる。**
+  - **実装と検証は Codex（model gpt-6.3-astra）に任せる。**
+- Source: 2026-12-24 akaghef「例えばキーボード操作に関する要件が含まれていないんだけど R+２本指移動でどうなるべき？」「矢印はそうなんだけど、マウス、トラックパッド操作はもっと正確な方向に移れるでしょ？」「推奨どおりで」「実装、検証までCodex astra使ってやれ」
+- Promoted: [Selection_Navigation.md](../03_Spec/Selection_Navigation.md)、[Scope_Routing_Shortcuts.md](../03_Spec/Scope_Routing_Shortcuts.md)（方向）
+
+## 2026-12-24-003
+
+- Date: 2026-12-24
+- Topic: 日程（ガントチャート）は既存のライブラリで表示だけを作り、ロジックは M3E の側に置く
+- Status: 2 点をあかげふが指定。表示の置き場（M3E の中か、別アプリか）と、表示のライブラリは未決。
+- Decision:
+  - ガントチャートの表示は自作せず、既存のものを使う。
+  - 日程のロジック（依存と所要日数から開始日と終了日を出す計算など）は M3E の側に置く。[グラフ計算ソフトの構想](../ideas/261218_graph_calculation_software.md) に沿う。ガントチャートは表示としてだけ作り、計算を持たせない。
+- Open（agent の推奨を併記）:
+  - 表示の置き場。あかげふは、別アプリとして作り M3E との連携機能を作る形も選択肢に挙げた（採否は未決）。推奨: 置き場より先に、表示が M3E から受け取るもの（行、期間、依存、節目。期間は計算で求まった値）と、表示が M3E に返すもの（選択。のちに Command）を一つの契約として決める。その契約だけを使う画面にすれば、同じ画面を別アプリとして単体で開くことも、M3E の specialized view（2026-12-22-002（会議の画面に関わる記録。公開していない））として開くこともできる。最初は別アプリとして作り、読むだけにする。viewer に手を入れずに動くものを出せるためである。
+  - 連携の口。推奨: 読み出しと変更の通知は、今ある HTTP の MCP の口（呼び出しと、event の配信）を使う。別アプリは M3E と別の origin になるので、書き込みの口の接続元の検査（2026-12-24-001、保留）が決まるまで、書き込みは扱わない。
+  - 表示のライブラリ。条件は、M3E（MIT）に同梱できるライセンスであること、React で動くこと、依存の矢印・木での折り畳み・節目・読むだけの表示を無償の範囲で持つこと。推奨: 第一候補を SVAR React Gantt（MIT）、第二候補を DHTMLX Gantt 10 の Community edition（MIT）とし、同じ工程のデータを両方に入れて比べてから決める。DHTMLX Gantt の 9 以前の無償版は GPL v2 なので使わない。どの候補でも、日程の計算は有償版の機能か、持っていない。ロジックを M3E の側に置くので、これは支障にならない。
+  - 日程の計算の中身。推奨: 依存だけで決まる計算（開始日と終了日、クリティカルパス）を M3E の関数として先に作る。人数や共用の設備の制約つきの計算を、M3E の関数として書くか、既存の計算器を関数の中から呼ぶかは、要るときに決める。実績の日程は保存された日付をそのまま描くので、計算を待たずに出せる。
+  - 画面からの編集（棒を動かす、矢印を引く）。推奨: 最初は読むだけにし、編集は次の段で Command を通す。
+- Source: 2026-12-24 あかげふ「ガントチャートは既存のを使いたいが、どうなんだろうか？　なんか絶対あるはずなんよな。いいやつが」
+- Source: 2026-12-24 あかげふ「ロジックはM3E側に置けばいいので(excel構想参照）、ビューとして作れればOK」「別アプリとして作って連携機能を作る、でもいいかもね」
+
+## 2026-12-24-002
+
+- Date: 2026-12-24
+- Topic: M3E の公開範囲（agent の関係グラフ、拡張との契約）
+- Status: 4 点をあかげふが決定。agent への実行の依頼の呼び名と、公開の画面に実行のボタンを描くかは未決。
+- Decision:
+  - 稼働中の agent の関係グラフ（agent を node、やり取りを edge として表す表示）は公開の側に置く。ORRERY とは別のシステムで動いているためである。
+  - 拡張との契約は公開する。非公開にするのは、GUI を持つ統合的なアプリケーションとして使う場合のオーケストレーションだけである。
+  - 境界の上にある操作の置き場。承認待ちでの絞り込みと、役割のラベルの書き込みは、公開の側に置く（読むだけの表示と、map への書き込み）。agent のターミナルを開く・フォーカスする操作と、退出した agent の再開は、非公開の側に置く。基準は、agent のプロセスやターミナルに触るかどうかである。
+  - 最初の実装の形。[ADR 011 DC1](../09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md) を維持して登録 API を作らず、公開した形式の記述子を第三者も同じように置けるようにする。
+- Open（agent の推奨を併記）:
+  - agent への実行の依頼の呼び名。Glossary の Command は map の変更要求を指すので、同じ語を使うと意味が重なる。名前は未決。
+  - 公開の画面に実行のボタンを描くか。推奨: 描かない。実行できる拡張があるときだけ、その操作を出す。
+- Source: 2026-12-24 あかげふ「エージェントの関係グラフ自体はORRERYとはまた別のシステムで動いているため問題ないと思う」「公開側に置いていいと思う」
+- Source: 2026-12-24 あかげふ「契約は公開する」「GUIとして統合的なアプリケーションとして使う場合、orchestrationの場合のみ非公開とする」
+- Source: 2026-12-24 あかげふ「何を決めればいいのか明確にして？　　推奨で。」（agent が推奨を付けて示していた未決への答え。この項目では、境界の上にある操作の置き場と、最初の実装の形が当たる）
+- 参照: 調査の記録と、非公開にする理由は、Akaghef-System（非公開）の `state/261223-m3e-public-boundary/README.md` と `docs/adr/0001-m3e-public-boundary.md` にある。
+
+## 2026-12-24-001
+
+- Date: 2026-12-24
+- Topic: サーバーの待ち受けと、書き込みの口の接続元の検査
+- Status: あかげふが決定。2026-10-26 の決定を改める。実装は origin の dev-beta に統合済み（commit `f8e49c6`、2026-12-24）。稼働中のサーバーへの反映は未実施（2026-12-25 時点）。
+- Decision:
+  - 公開範囲の設計より先にこの件を扱う。
+  - 2026-10-26 の決定（全インターフェースで待ち受け、LAN と tailnet の人からのアクセスを許可する）を改め、待ち受けの既定を loopback にする。遠隔は Tailscale Serve と login gate（2026-11-23 以降に用意された経路）か、`M3E_HOST` の明示で届く。
+  - map の読み書き以外の、端末そのものに作用する口はローカルに限る。書き込みの口には接続元の検査を付ける。
+- 経緯: [Team Collaboration のセキュリティ検討事項](../03_Spec/Team_Collaboration.md#セキュリティ検討事項) は、全インターフェースで待ち受け、LAN と tailnet の人からのアクセスを許可する、と記録していた（2026-10-26 akaghef 決定）。agent の最初の問いはこの決定を示していなかったので、実装の前で止め、改める案と保つ案を示して聞き直した。仕様書の記述は、実装と同じ commit（`f8e49c6`）で改めた。この primary の作業ツリーはその commit をまだ取り込んでいないので、ここから開く仕様書は 10/26 の記述のままである。
+- Open（agent の推奨を併記）:
+  - final と他の端末への反映の時期。推奨: beta で確認した後、release と各端末の更新で反映する。
+  - 認証トークンの導入。推奨: 今回の変更とは別に設計する。
+- Source: 2026-12-24 あかげふ「先に直す」（agent の問い「M3E の待ち受けと書き込み口の検査を先に直しますか？」への答え。この問いは 2026-10-26 の決定を示していなかった）
+- Source: 2026-12-24 あかげふ「何を決めればいいのか明確にして？　　推奨で。」（agent の問い「10/26 の決定を改めて、M3E の待ち受けの既定を loopback にしますか？」と、推奨「改めて、既定を loopback にする」への答え）
+- 参照: 詳細は、Akaghef-System（非公開）の `state/261223-m3e-public-boundary/README.md` にある。
+
+## 2026-12-23-004
+
+- Date: 2026-12-23（2026-12-27 に記録）
+- Topic: CAD の画像は機密として扱い、公開の repository に置かない
+- Status: accepted
+- Decision:
+  - **CAD の画像は機密情報であり、公開の repository（`akaghef/M3E`）に置かない。** 公開の repository に画像が無ければよく、端末の中のファイルはそのままでよい。
+- 読み（記録者の Claude）: 公開の repository には、commit のほか、そこに付く issue・Pull Request・release も含む。CAD の画像が写った画面の写しも同じに扱う。画像 node の画像は blob として端末と remote の置き場にあり、repository には入らないので、実際の CAD の画像を map に使ってよい。
+- Why: 画像 node の受入は、手本の図を作った実際の CAD の画像で行う。その画像や画面の写しが、試験の材料や記録として公開の場所に出ないようにする。
+- Source: 2026-12-23 akaghef「CADの画像は機密情報なので出してはならないデータだ...。」「いや、repoとしてpublicなところに画像がなければいいんだけど。」
+- Promoted: [画像 node の要件](../../.kiro/specs/image-node/requirements.md) 8.6。置き場は [2026-12-27-001](#2026-12-27-001)
 
 ## 2026-12-23-003
 
@@ -64,6 +484,65 @@
 - Source: 2026-12-23 akaghef「一枚目はキャラクターのアイコンなどを入れる想定だったので、やや想定外の使い方ではあるが、まあいいでしょう」「TreeとかDisperseというのはノートエッジの配置規則を規定するというだけであって、別にそれで画像が出てくるものに対して制限がかかるというのはおかしいと思うんだが」。
 - Promoted: [map_layout_modes.md](../03_Spec/map_layout_modes.md)、[Database_Spec](../03_Spec/Database_Spec.md) 10.6、[Render_Pipeline.md](../03_Spec/Render_Pipeline.md) §6、[画像 node の要件](../../.kiro/specs/image-node/requirements.md) 2.7
 
+## 2026-12-23-001
+
+- Date: 2026-12-23
+- Topic: M3E の公開基盤と Akaghef-System の agent session 管理
+- Status: 公開境界の方向はあかげふが指定。機能ごとの分類と実装は未決。
+- Direction: M3E は plugin を受け入れる基盤を公開し、agent の session 管理などはその上の plugin として Akaghef-System に置く方向を検討する。AI-native な mind map アプリを中心に掲げるため、Claude・Codex 等の AI agent との接続は公開上問題ない。ORRERY Telemetry と競合するオーケストレーションツールは非公開にする。
+- Direction: cockpit の操作などを specialized view として実現する案を検討する。専用 UI を含む機能をどのように分離できるかは未検証。
+- Open（agent の推奨を併記）:
+  - AI agent との公開可能な接続と、非公開のオーケストレーションの具体的な機能境界。session の観測・表示・起動・指示・委任・複数 agent の協調は一括りにせず、機能ごとに分類する。個人データや運用設定の公開可否も別途整理する。
+  - 観測・操作・配送の責任分担、plugin の実行方式、契約の版管理、導入方法は未決。
+  - specialized view の表示定義、操作の接続先、オーケストレーション実装の公開境界。推奨: M3E が汎用の表示と操作の接続契約を提供し、具体的な cockpit と操作実装の配置は機能ごとに分類する。表示だけでなく外部の操作に対応できるかは要件として検証する。
+  - [ADR 011 DC1](../09_Decisions/ADR_011_Agent_Orrery_As_M3E_Map.md) の当該実装で plugin kernel を作らない決定との関係と、観測 backend の正本の食い違いを整理する。今回の提案は既存 ADR を自動的に変更しない。
+- Source: 2026-12-23 あかげふ「プラグインとして受容できる基盤を公開しておき、それの上位プラグインとしてエージェントのセッション管理などをa-sysに置くか？」
+- Source: 2026-12-23 あかげふ「AI-nativeなmind mapアプリというのを中心に掲げているので、そこに関しては問題ない」「orchestrationツールがalready telemetryとバッティングするため、そこを非公開とするということだ」
+- Source: 2026-12-23 あかげふ「GUIがソフトウェアに組み込まれる以上、コックピットなどの専用UIすらも外されてしまうのはどうなんだろうか」「思ったのはのspecialized viewとしてコックピットの操作などを実現することだ」
+
+## 2026-12-22-001
+
+- Date: 2026-12-22
+- Topic: 文中の言及から実体への参照を、scope ごとの中継点を経由させる
+- Status: 方向のみ（あかげふの意向）。中継点の名前と保存の形は未決
+- Decision:
+  - 言及（「それ」「先方」、名前）から実体への参照の単位は、ある程度まとまった文章、つまり scope とする。
+  - scope ごとに、参照を中継する点（hub）を置く。言及は中継点を指し、中継点が Entity Registry の実体を指す。論文の参考文献欄と同じ形にし、外への参照の数（記述長）を下げる。
+- Open（agent の推奨を併記）:
+  - 中継点の名前。推奨: referent（DRT の discourse referent、談話指示対象）。
+  - agent に記述長の短い形を選ばせる方法。推奨: 出力の形式と書き込みの操作で強制し（言及から実体へ直接結ぶ操作を置かない）、後段で機械が正規化し、検査で差し戻す。指示文だけでは守られない（2026-12-14 の確定表で確認）。
+  - 中継点をまとめる範囲。推奨: scope をまたがない。迷うときは分けたまま残す。
+- Source:
+  - 2026-12-22 akaghef「確かに。global参照を置きすぎると参照関係が散らかるので、論文のreferenceのように、ハブを用意してそれを間接的に参照する形にしたほうがいいか？」
+  - 2026-12-22 akaghef「外部参照が減るということはMDLが下がるということだな」
+  - 2026-12-22 akaghef「ある程度まとまった文章を単位とする(m3e rapid scope)」「そしてその参照を中継するhub(name?)を用意したいわけだ」
+
+## 2026-12-21-004
+
+- Date: 2026-12-21（対話は 2026-11-23 と 2026-12-21）
+- Topic: node の本文の中の相対参照 `.>`（本文から、木でつながった node と attribute を指す書き方）
+- Status: 方向のみ（あかげふの意向）。2026-11-23 の意向はその時点で記録されていなかったので、ここで記録する。記法の細部は未決
+- Decision:
+  - 本文は手書きできる Markdown のままにし、参照は地の文と混ざらない形で書く。相対参照を持つ（絶対の経路だけでは、移動で切れるため）。
+  - `.` は attribute を引き、`>` は edge でつながった node を引く。
+  - 開始記号は `.>`（`./` と同じ感覚）。あかげふの提案に agent が賛成した。あかげふの確定の言葉はまだ無い。
+  - `>` がたどる edge は、当面 parent edge に限る（あかげふの決定）。
+  - label は `"` で囲む。あかげふの提案に agent が賛成した。
+  - M3E が評価するもの（型を持つもの）は `` ` `` で、生の文字列は `"` で書く。あかげふの提案に agent が賛成した。
+  - 使い道は数学の文書に限らず、定款やタスクカードなどに広げて考える。
+- Open（agent の推奨を併記）:
+  - label で指すか、attribute に持たせた参照用の名前で指すか。推奨: 参照用の名前を主にし、label は予備にする。
+  - 既存の `./子`・`../兄弟`（[Node_Path_Notation.md](../03_Spec/Node_Path_Notation.md) §4）を `.>子`・`..>兄弟` に置き換えるか。推奨: 置き換える。
+  - `"` の中の `"` の書き方は規約として決める。見込みは `\"` と `\\`。
+  - 要件の一覧と、ほかの未決の項目は [261221_relative_reference_requirements.md](../ideas/261221_relative_reference_requirements.md) の 7 節。
+- Source:
+  - 2026-11-23 akaghef「一応手書きできるようにしたいので、md形式で書けることは守り、埋め込み参照が地の文？と混ざらないようにしたい。相対参照できないと、url破損リスクがあるため。`.`はプロパティを引く、　`>`はedgeでつながったnodeを引くってことにしようかね」
+  - 2026-11-23 akaghef「`.>`を(`./`みたいなノリで)開始記号とするのはどう？」
+  - 2026-11-23 akaghef「KD2　とりあえずparent edgeに限定 labelを生で書くと微妙だから""で囲ったほうがいいのかな」
+  - 2026-12-21 akaghef「メモフォレストだけじゃなく、定款とかタスクカードとか色々有効な利用策が考えられると思う。」
+  - 2026-12-21 akaghef「型は``でやり、生の文字列は""でやるスタイルどうだろう？」「リテラルは""に包まれるので問題ないかと思ってるがどうだろうか？ あ、""の中の"はマズいか」
+- Note: 退避ブランチでの番号は 2026-12-21-001 だった。本流では同じ番号を別の決定が使っているので、2026-12-27 に戻すときに振り直した。
+
 ## 2026-12-21-003
 
 - Date: 2026-12-21
@@ -85,6 +564,123 @@
   - question: 仮想候補（図の破線の node）の表し方、図面と Assembly をつなぐ relationType、受入の画像の出どころ。
 - Source: 2026-10-29 akaghef「M3Eで画像ノードを用意し、添付のような形のマインドマップを書けるようにしてください。実装にはCodexAstraを用いてください。」。2026-12-21「大きいファイルはファイルベースの同期をまた作る？」（作らずに push / pull に載せる推奨への問い）、「BA2にうつる。呼び出し？」（BA2 は構成の線の持ち方の問い）、「推奨で決定。仕様をまとめる」。2026-12-22「blobRef を足す」（型の語彙に足すかの問いへの答え）、「実装はgrok xhighで」。
 - Promoted: [画像 node の要件](../../.kiro/specs/image-node/requirements.md)、[Database_Spec](../03_Spec/Database_Spec.md) 3.9・10.7・10.10、[同期の思想](../../.kiro/specs/rapid-persistence-redesign/sync-principles.md)「大きいバイナリ（blob）」
+
+## 2026-12-21-002
+
+- Date: 2026-12-21（対話は 2026-11-25、2026-12-11、2026-12-14）
+- Topic: 括る node と framework（同じ関係の子を括る書き方、framework を背後に置く構造、印、新設への圧力、framework でない木をベースにすること）
+- Status: 方向のみ（あかげふの意向と選択）。その時点で記録されていなかったので、ここで記録する。保存の形は未決
+- Decision:
+  - 書き方は、同じ関係の子をまとめる node（括る node）を挟む形と、parent edge のラベルの形の二つのままにし、どちらも同じ triple に読めるようにする（agent の案にあかげふが同意）。括る node の役割は、情報として持つ。
+  - framework に名前を付けて保存し、資産にする。枠の名前は `fw:5w1h:what` の形（接頭辞 `fw`、framework、枠）。
+  - 括る node であることを示すものを「印」と呼ぶ。
+  - 括る node は、保存された node と一対一にする。parent edge のラベルの形では、同じ関係が続く区間をまとめて描く（選択肢 OH1）。
+  - 括る node は、普通の text の node と同じ見た目にする。
+  - framework を背後に置き、それを具体化したものを前面に置くデータ構造にする。
+  - 前面（具体の側）で枠を新設してよい。前面から背後の framework への参照が印になる。見せ方は、背後を透かして描くのではなく、node の描画規則の上書きで考える。
+  - データ構造は、簡単に導出できるものにする。
+  - framework を不用意に増やさない圧力と、自由に増やす段階の切り替えは、温度で決める。
+  - framework ほど厳密でない運用も許す。framework に沿って具体化した木（例: 法人化）を土台にして、相似な形の木を作れる。特定の範囲の木が、framework でなくてもベースになれる。
+- Open（agent の推奨を併記）:
+  - 印の保存の形。推奨: 括る node を背後の枠 node の alias にし、印は alias の参照先とする（[Database_Spec.md](../03_Spec/Database_Spec.md) §12.2 の実体と alias と同じ形）。両端の scope が違う relation edge は、表示も配送もしない（同期の要件 R3.4、暫定）ので、relation edge では前面に届かない。
+  - 型を node で持つときの定義の正本。2026-12-20-001 と同じ問いである。推奨: 2026-12-20-001 の推奨に揃え、定義のレコード（`relationTypeDef`、`extensionDef`）を正本にし、背後の枠 node はその編集口と置き場にする。表示ラベルを定義に置くことは決定済み（record-schema DA23）。仕様案の「名前と表示ラベルは背後の枠 node だけが持つ」という推奨は、これで改める。
+  - framework でない木をベースにするときの追従。推奨: 追従しない。実体を複製する copy の来歴（`copyOf`）で、ベースとの対応だけを残す（§12.8「写した後も元の変更に追従する選択肢は置かない」のまま）。形だけを写す使い方と、内容ごと写して書き換える使い方の両方を許す。2026-12-20-004 の「ABox が TBox として使われる場合がある（punning）」の一つの場合として扱う。
+  - 温度の入れ方。推奨: 面の温度から圧力の段（何もしない、候補を出す、仕分けを促す、確定時に断る）を導き、温度から段への写し方は agent を動かすときの設定に置く。温度の式が決まるまでは、段を設定で与える。
+  - 背後の scope の置き場。推奨: 当面は前面と同じ map。今の viewer は、alias の参照先を同じ map の中から引く。
+  - 拡張の欄の「項目の木」（2026-12-20-003。`codex/task-node` の `docs/03_Spec/Node_Field_Editing.md`）との関係。推奨: 値が一つの文字や数で足りる枠は拡張の欄、子の木を持つ枠は括る node とし、項目を本物の node に昇格する操作で二つをつなぐ。
+  - 仕様案と、ほかの未決の項目: [08_bracket_node_and_framework.html](../ideas/60_workflow/structure_snippets/08_bracket_node_and_framework.html) の 10 節。
+- Source:
+  - 2026-11-25 akaghef「機械学習時にはっきりしとかないと困るけど、UXとの兼ね合いで二重基準が発生せざるをえなくてむずい。最初から多数を書くことを想定してるなら"括る"nodeを作ってぶら下げることになる。"anchor"の役割を情報として持つと良いのかな。」
+  - 2026-11-25 akaghef「そう。あとframeworkに積極的に名前付けて資産化したいね。`5w1h:what`とか」
+  - 2026-11-25 akaghef「"印"でいいんだけど、まず宣言してくれ」「fw:5w1h:whatにしようか。」
+  - 2026-11-25 akaghef「`A -(fw:5w1h:what)-> ⊕`とすれば保存が効きそう。framworkを保存するというアイデアがあったはず。」
+  - 2026-11-25 akaghef「OH1」「見た目的にはMUX nodeは普通のtextと変わらん感じにしたいと思ってる」（MUX node は括る node のこと）
+  - 2026-12-11 akaghef「もう一つ案があり、FWが背後にあり、それを具体化したものが前面にある、っていうデータ構造かな。表示は特に考えていないが。」
+  - 2026-12-11 akaghef「RL1 新設を具体側で許す。FWへのedgeは引かれるし、何らかの形でそれが印になれば良いなとは思っている。透かして見せる、というよりは node描画規則を上書きする、など？」
+  - 2026-12-11 akaghef「KM1　簡単に導出出来るデータ構造でゃありたい。DM13　不用意にフレームワークを増やして混乱を来さないようにする圧力もどうやって履行するかが難しいところ。かといって自由に増やすフェーズもある。これを決めるのが温度なるパラメータだ」
+  - 2026-12-14 akaghef「思ったのは、フレームワークほど厳密でない運用も許すということだ　例えば法人化に関して、フレームワークに沿って具体化したものをさらに土台として、相似な形のツリー構造を作るということが挙げられる　背景にタイプがあるというフレームワークの管理の仕方をさらに発展させて、特定の範囲のツリーがフレームワークでなくてもベースとなりうるやり方も許容したいと思っている」
+
+## 2026-12-21-001
+
+- Date: 2026-12-21
+- Topic: 試験用 Neo4j に使い捨ての印を付け、試験データを掃除する
+- Status: accepted
+- Decision:
+  - 試験用 Neo4j の残りデータを掃除する機能を付ける（2026-12-21 akaghef「じゃぁテストデータを掃除する機能もつけよう」）。
+  - 掃除は消す操作なので、相手が使い捨ての試験用 Neo4j だと確かめてからにする。port の番号では確かめない。試験用 Neo4j に印を 1 つ置き、印の無い相手には、テストも掃除も何も書かない。
+  - 印を付けられるのは、port 7687 ではなく、認証なしで接続できる相手だけ。本番の Neo4j は認証が必須なので、別の port に転送しても印は付かない。
+  - テストは走っている間、実行中の目印を出す。掃除は、ほかの実行の目印が新しいあいだは何も消さない。
+  - push 前の検査は、単体テストの前に掃除を 1 回行う。CI は、毎回新しく立てる試験用 Neo4j に、テストの前に印を付ける。
+  - 実装: `scripts/neo4j/test-instance.mjs`（status・mark・clean）、`beta/tests/unit/neo4j_test_store.ts`。
+- Open（agent の推奨を併記）:
+  - 試験用 Neo4j を、資源（ディスク・メモリ）まで本番から分けるか。推奨: 今は分けず、ディスクが逼迫したら、大きさを制限したコンテナか別のディスクに移す。
+  - Windows など、試験用 Neo4j がある他の端末に 1 回ずつ印を付ける。付けるまで、その端末の Neo4j を使うテストは止まる。
+- Source: 2026-12-20 akaghef「それって本番データと隔離はできないからNeo4jの使い方間違えると本番にひびくよね？」、2026-12-21 同「じゃぁテストデータを掃除する機能もつけよう」
+
+## 2026-12-20-004
+
+- Date: 2026-12-20（対話は 2026-12-19〜20）
+- Topic: M3E 設計対話録の決定事項
+- Status: あかげふが対話で明言したものとして対話録に載っている 9 項目。文面は対話録の再構成で、発言そのままではない
+- Decision:
+  - M3E は Neo4j Community Edition ベース。認証と閲覧・編集の権限を自前で持たせ、権限は scope ごとに設定する。
+  - Web の LLM アプリ向けのリモート MCP コネクタとして公開を検討する。経路は Tailscale を想定する。
+  - 秘匿度の高い情報（住所など）は別の安全なストアに分け、鍵は管理された場所に置き、他メンバーの許可のもとで参照する。
+  - AI エージェントには機密情報の生の値を渡さない。
+  - 議決の基本は多数決。否決後の再審は強く禁止しない。
+  - ルールの側をオントロジー（TBox）、実体を証拠（ABox）として区別する。ABox が TBox として使われる場合がある（punning。2026-12-20-001）。
+  - 複数の文書を正本にせず、グラフを正本とする。
+  - ファセットは scope として実装し、複数 scope にまたがる統一エンティティを導入する。名簿と組織図を代表例とする。
+  - クリティカルシンキングの作法をハードコードし、AI エージェントがフレームワークに従って情報を並べることを M3E のコンセプトとする。
+- Open: 対話録の「未決論点」11 件。
+- Source: あかげふが 2026-12-20 に渡した「M3E設計対話録（整理版）– 論点順」の第 10 節
+
+## 2026-12-20-003
+
+- Date: 2026-12-20
+- Topic: node の欄を、node の中でも、分解した木でも編集し、行き来する
+- Status: 方向はあかげふが指定。細部は 2026-12-27 に Claude が設計した（下記）
+- Decision:
+  - node をさらに分解した木で、項目ごとに編集できるようにする。
+  - node の中でも、そのまま編集できるようにする。
+  - この 2 つの形を行き来できるようにする。
+- Open（agent の推奨を併記）:
+  - 分解した項目の持ち方。推奨: 保存する子 node を作らず、拡張の欄（[Database_Spec.md](../03_Spec/Database_Spec.md) §10.3）を木の形で見せる。値は欄の一か所だけに置く。
+  - 出す項目。推奨: 型の定義にある欄をすべて出し、空の欄も見せる。
+  - 項目の木と、本物の子 node の見分け。推奨: 枠の線を変え、項目は移動・削除の対象にしない。
+  - 項目を本物の node に昇格する操作（完了条件を複数の小さな task に分けるなど）。推奨: 明示の操作にする。
+- Open の扱い（2026-12-27、担当セッションの Claude の設計）: 初めの 3 点は推奨のとおりに作った。昇格の操作はまだ作っていない。仕様は [Node_Field_Editing.md](../03_Spec/Node_Field_Editing.md)。
+- Source: 2026-12-20 akaghef「UXを考えて欲しいんだけど、nodeをさらに分解した木で項目ごとに編集できたらいいし、node内で編集できたらいいし、それを移りあえたらなーという」
+
+## 2026-12-20-002
+
+- Date: 2026-12-20
+- Topic: Task node を作る
+- Status: 方向はあかげふが指定。範囲は 2026-12-27-008 で決まった
+- Decision:
+  - money の次に Task node を作る。
+  - money と Task node は別のものとして扱い、つなげて設計しない。
+  - 実装は Grok に任せ、Beta で触れるようにする。branch は `codex/task-node`（`render-direct-paint` に dev-beta を入れたもの）、仕様案はその branch の `docs/03_Spec/Node_Field_Editing.md`。
+- Open（agent の推奨を併記）:
+  - 定義。推奨: [Database_Spec.md](../03_Spec/Database_Spec.md) §10.5 の `m3e:nodeType:task` をそのまま使う。
+  - 親の進み具合。推奨: Σ 値（9.1【提案】）で数え、人に書かせない。
+  - `blocked`。推奨: 先行 task が終わっていないことは `m3e:blocks` から求め、状態の `blocked` は外の事情で止まっているときだけ人が付ける。
+  - 既存の `m3e:status` との対応。
+- Open の扱い（2026-12-27、担当セッションの Claude の設計）: 初めの 3 点は推奨のとおりにした。`m3e:status` は文章の出来具合を示す別の欄で、Task は読み書きしない。仕様は [Task_Node.md](../03_Spec/Task_Node.md)。
+- Source: 2026-12-20 akaghef「次はTask nodeを作りたい。意味分かる？」「moneyはまた別。task nodeのGUIを見た覚えがないのでみたい」「とりあえずgrokに実装させてbetaで触りたい」
+
+## 2026-12-20-001
+
+- Date: 2026-12-20
+- Topic: 型の定義（TBox）を土台に punning していく
+- Status: 方向のみ（あかげふの意向）。仕様は未決
+- Decision:
+  - スライダーの目盛りのような設定は node ごとに持たせず、型の側（TBox）に持つ。その型を、型としてだけでなく map の上の個体としても扱う（punning）方向で進める。
+- Open（agent の推奨を併記）:
+  - 型を表す node と `extensionDef`（[Database_Spec.md](../03_Spec/Database_Spec.md) §10.2）の関係。今は別のレコードである。推奨: 名前を共有する node を一つ置き、定義の正本は `extensionDef` のまま、node はその編集口と置き場にする。
+  - 型の値が個体に効く規則。OWL 2 の punning では、個体としての記述はその class の instance に伝わらない。推奨: 「個体の欄が無ければ型の既定値を読む」という読み方を、継承とは別の規則として書く。
+  - parent edge を分類と読まない。推奨: 分類は既にある `rdf:type` と `rdfs:subClassOf` の relation edge で書く。
+- Source: 2026-12-20 akaghef「スライダーってスケールとか個別に設定するとなるとダルいね？　1~100(万円)とかならラクだけど。」「っていうTBoxをもとにpunning(ontology用語)していきたいよな？」
 
 ## 2026-12-19-001
 
@@ -114,6 +710,23 @@
 - Why: 画面全体の SVG の scene を組む処理と WebGL へ写す処理が二度手間で、647 node の scope でそれぞれ約 170〜250 ms と約 135 ms かかる。描画機能ごとに SVG と WebGL の二つの実装が要る。node type を用意したのは、node 単位の処理を差し込めるようにし、全体の配置と表示を WebGL に任せるためである。
 - Source: 2026-12-19 akaghef「FO1　ずーーっと俺無駄って言ってるのに改善されないよなー。今潰すぞ(決定)」「nodeTypeを用意したのは、ノード単位で処理し、全体配置などはwebGLに任せるためだ」「色々意見に同意する」。2026-12-18 akaghef「`agent-icon`ノードとしてデータ構造および描画ロジックを追加する」「on/off　でいいよ」。
 - Promoted: [Render_Pipeline.md](../03_Spec/Render_Pipeline.md)、[Database_Spec.md](../03_Spec/Database_Spec.md) §10.6
+
+## 2026-12-18-004
+
+- Date: 2026-12-18
+- Topic: akaghef の普段のデータを Final に置き、Beta を試験用にする
+- Status: accepted
+- Decision:
+  - この Mac では、普段のデータの workspace（Akaghef-personal、Mac mini の hub の複製）を Final（38482）で開く。Beta（4173）は試験用の workspace（sandbox）で開く。
+  - Final は短い周期で更新する。CI を通った dev-beta の commit から版を出し、版ごとに akaghef が承認する。
+  - 2026-11-24 の「当面は Beta で本人のデータと試験の書き込みを分けない」運用はここで終える。
+- Conditions:
+  - hub の複製を開く workspace は、一つの端末で同時に一つの server だけが開く（store に server の間の排他がない）。
+  - 切り替えの前に端末の Neo4j を dump して backup を取る（2026-12-18 は `~/Backups/M3E/pre-final-switch-20261218/`）。
+  - Windows（Dell）は別に移す。それまで Windows 用の起動スクリプトの既定は変えない。
+- Why: dev-beta の変更が速く、普段の利用がその速さに引きずられるため。開発の速さ（Beta）と使う速さ（Final）を分ける。
+- Trade-off: 新しい機能が普段のデータに届くのは、Final の版を出した後になる。
+- Canon: [Beta / Final の運用方針](Channel_Release_Policy.md#データの置き場)
 
 ## 2026-12-18-003
 
@@ -182,6 +795,17 @@
 - Trade-off: 導入が Neo4j の配布元と入れる先の環境（配布元の URL、Java、proxy、権限）に左右され、導入の失敗と問い合わせが増える。配る相手が増えて問い合わせが重くなったら、同梱する形を見直す。
 - Open: 自動で取得して置く形が GPLv3 の「配布」に当たるかは、最初の客先案件の前に弁護士に確かめる。
 - Source: akaghef の 2026-11-28 の決定（「同梱せず、間接導入で確定」）。
+
+## 2026-11-27-002
+
+- Date: 2026-11-27（本流への記録は 2026-12-27）
+- Topic: HTML を載せる node の種別と、射影の役割
+- Status: あかげふが決定。仕様と実装は本流に入っていない（issue #123）。
+- Decision:
+  - HTML を載せる node の種別は `m3e:nodeType:html`（生の HTML）、`m3e:nodeType:component`（登録済みの component）、`m3e:nodeType:browser`（URL のページ）の三つである。生の HTML を node に保存することを禁じない。開発の速さを優先するためである。
+  - 射影が作るのは、組み替えるための面だけである。構造の変更は下書きであり、書き戻しで確定する。射影はモードを持たない。体系を読むためだけの面は extract で作る。
+- 本流との食い違い: 本流の `Database_Spec.md` は「生の HTML は node に保存しない」「射影のモードは observe と work」のままで、実装も observe モードを使っている。この決定に合わせて直す（issue #123）。
+- Source: ブランチ `codex/html-node-types` の `docs/03_Spec/Database_Spec.md` 10.5 節と 12 節の【決定】（akaghef、2026-11-27）、`.kiro/specs/rapid-persistence-redesign/record-schema.md` DA41。あかげふの発言そのものは、この記録に写していない。
 
 ## 2026-11-27-001
 

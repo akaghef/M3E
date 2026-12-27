@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import "../../src/rendering/direct_scene";
 import { emptyPaintInput, extensionAttributeKeys, ownNodeMeasure, painterFor, registerNodePainter, resolvePainter, unregisterNodePainter, type NodeDerivedValue } from "../../src/rendering/node_draw_registry";
 import { MONEY_ATTR, MONEY_CARD_SIZE, MONEY_EXTENSION, MONEY_EXTENSION_REF, MONEY_SIGMA } from "../../src/shared/money_card";
+import { THEMES } from "../../src/shared/design_tokens";
+
+const { states } = THEMES.light;
 
 const input = (attrs: Partial<Record<keyof typeof MONEY_ATTR, string>>, more: { derived?: Record<string, NodeDerivedValue>; nodeType?: string; selected?: boolean; text?: string } = {}) => {
   const attributes = Object.fromEntries(Object.entries(attrs).map(([key, value]) => [MONEY_ATTR[key as keyof typeof MONEY_ATTR], value]));
@@ -21,8 +24,8 @@ describe("money painter", () => {
     const item = input({ kind: "明細", flow: "出金", min: "250000", max: "300000", status: "見込み", wallet: "部", source: "見積書" });
     expect(texts(item)).toEqual(["明細", "見込み", "主翼", "部", "25〜30万円（一回）", "見積書"]);
     expect(ownNodeMeasure(item)).toEqual(MONEY_CARD_SIZE["明細"]);
-    expect(draw(item)[1]!.style.fill).toBe("#c2564b");
-    expect(draw(input({ flow: "入金" }))[1]!.style.fill).toBe("#2f8a5b");
+    expect(draw(item)[1]!.style.fill).toBe(states.error.line);
+    expect(draw(input({ flow: "入金" }))[1]!.style.fill).toBe(states.done.line);
   });
 
   it("shows an item without an amount as undecided", () => {
@@ -43,7 +46,7 @@ describe("money painter", () => {
     expect(texts(at("450000"))).toContain("言われた45万円（差 +13.5万円）");
     expect(texts(at("200000"))).toContain("言われた20万円（差 −6.5万円）");
     expect(texts(at("300000"))).toContain("言われた30万円");
-    expect([fillOf(at("450000"), "言われた"), fillOf(at("200000"), "言われた"), fillOf(at("300000"), "言われた")]).toEqual(["#b2412f", "#b2412f", "#1f7148"]);
+    expect([fillOf(at("450000"), "言われた"), fillOf(at("200000"), "言われた"), fillOf(at("300000"), "言われた")]).toEqual([states.error.ink, states.error.ink, states.done.ink]);
   });
 
   it("keeps every part inside the card when the title is long", () => {

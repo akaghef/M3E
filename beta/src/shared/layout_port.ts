@@ -4,7 +4,7 @@ import type { GraphLink, SurfaceNodeView } from "./types";
 import { selectPorts, type EdgeDirection, type EdgePortPoint, type EdgePorts, type EdgeRect } from "./edge_port";
 import { route, type EdgePath, type EdgeRouteStyle } from "./edge_route";
 import {
-  layoutDisperse,
+  layoutDisperse, disperseOptions, type DisperseViewOptions,
   type DisperseEdge,
   type DisperseGroupBoundary,
   type DisperseSubtype,
@@ -35,7 +35,7 @@ export type LayoutDepthAlign = "aligned" | "packed";
 export type LayoutSpace = "tight" | "normal" | "loose";
 
 /** Normalizes persisted pre-2026-08-23 layout vocabulary at a read boundary. */
-export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDirection; space: LayoutSpace } {
+export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDirection; space: LayoutSpace; disperse?: DisperseViewOptions } {
   const legacy = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
   const rawDirection = legacy["direction"] ?? legacy["branchDirection"];
   const rawSpace = legacy["space"] ?? legacy["density"];
@@ -49,7 +49,7 @@ export function normalizeLayoutVocabulary(raw: unknown): { direction: LayoutDire
     : rawSpace === "loose" || rawSpace === "spacious"
       ? "loose"
       : "normal";
-  return { direction, space };
+  return { direction, space, ...(legacy.disperse ? { disperse: disperseOptions(legacy.disperse) } : {}) };
 }
 /** Legacy horizontal branch label retained for existing viewer snapshots. */
 export type LayoutBranchSide = "left" | "right";
@@ -74,6 +74,20 @@ export interface LayoutNodeMetric {
   h: number;
   labelLines?: string[];
   fontSize?: number;
+  /**
+   * Extra column beside the node, above its children. Breadth stacks with the
+   * children; depth widens the column. Absent and zero leave every number unchanged.
+   */
+  lead?: { breadth: number; depth: number };
+}
+
+/** One reserved column. `y` is the breadth center, the same convention as a node. */
+export interface LayoutLeadSlot {
+  nodeId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface LayoutNodePosition extends LayoutNodeMetric {
@@ -168,7 +182,7 @@ export interface LayoutOptions {
   edge?: { route?: LayoutEdgeRoute };
   link?: { route?: LayoutLinkRoute };
   scatter?: { seed?: number; strength?: number; repulsion?: number; edgeLength?: number };
-  disperse?: {
+  disperse?: Partial<DisperseViewOptions> & {
     subtype?: DisperseSubtype;
     collapsedNodeIds?: string[];
     superNodeFootprint?: SuperNodeFootprint;
@@ -189,6 +203,8 @@ export interface LayoutResult {
   groups?: DisperseGroupBoundary[];
   /** Disperse-reduced edges; omitted by layouts that retain source graph edges. */
   edges?: DisperseEdge[];
+  /** Field columns. Omitted when no node reserved one, so a lead-free result keeps its shape. */
+  leads?: LayoutLeadSlot[];
 }
 
 interface StructuredLayoutConfig {
@@ -283,7 +299,7 @@ function buildMeasuredTreeContext(
     maxDepth = Math.max(maxDepth, depth);
     depthOf[nodeId] = depth;
     metrics[nodeId] = metric;
-    depthMaxExtent[depth] = Math.max(depthMaxExtent[depth] ?? 0, axis.depthExtent(metric));
+    depthMaxExtent[depth] = Math.max(depthMaxExtent[depth] ?? 0, axis.depthExtent(metric) + (metric.lead?.depth ?? 0));
     graph.childrenOf(nodeId).forEach((childId) => visit(childId, depth + 1));
   }
 
@@ -310,12 +326,11 @@ export class TreeSpanCache {
       const children = childrenOf(id);
       const childSpans = children.map(visit);
       const extent = breadth(metric);
-      const key = JSON.stringify([extent, gap, children, childSpans]);
+      const lead = metric.lead?.breadth ?? 0;
+      const key = JSON.stringify([extent, gap, lead, children, childSpans]);
       let entry = this.entries.get(id);
       if (entry?.key !== key) {
-        const span = children.length === 0
-          ? Math.max(LAYOUT.leafHeight, extent + gap)
-          : Math.max(childSpans.reduce((sum, value) => sum + value, 0) + gap * (children.length - 1), extent + 24);
+        const span = breadthSpan(metric, childSpans, gap, extent);
         entry = { key, span };
         this.entries.set(id, entry);
         this.computed++;
@@ -351,6 +366,15 @@ function normalizeStructuredLayoutMode(
   return "tree";
 }
 
+/** A zero lead reproduces the previous leaf and child formulas, including the gaps. */
+function breadthSpan(metric: LayoutNodeMetric, childSpans: readonly number[], gap: number, breadth: number): number {
+  const lead = metric.lead?.breadth ?? 0;
+  if (childSpans.length === 0) return Math.max(LAYOUT.leafHeight, breadth + gap, lead);
+  const childSum = childSpans.reduce((sum, value) => sum + value, 0) + gap * (childSpans.length - 1);
+  const stacked = lead > 0 ? lead + gap + childSum : childSum;
+  return Math.max(stacked, breadth + 24);
+}
+
 function subtreeSpanForLayout(
   nodeId: string,
   childrenOf: (id: string) => string[],
@@ -360,21 +384,13 @@ function subtreeSpanForLayout(
   siblingGap = LAYOUT.siblingGap,
 ): number {
   if (cache[nodeId] !== undefined) return cache[nodeId]!;
-  if (!metrics[nodeId]) return LAYOUT.leafHeight;
+  const metric = metrics[nodeId];
+  if (!metric) return LAYOUT.leafHeight;
   const children = childrenOf(nodeId);
-  if (children.length === 0) {
-    const leafSpan = Math.max(LAYOUT.leafHeight, breadthExtent(metrics[nodeId]!) + siblingGap);
-    cache[nodeId] = leafSpan;
-    return leafSpan;
-  }
-  let sum = 0;
-  children.forEach((childId, i) => {
-    sum += subtreeSpanForLayout(childId, childrenOf, metrics, cache, breadthExtent, siblingGap);
-    if (i < children.length - 1) sum += siblingGap;
-  });
-  const result = Math.max(sum, breadthExtent(metrics[nodeId]!) + 24);
-  cache[nodeId] = result;
-  return result;
+  const childSpans = children.map((childId) => subtreeSpanForLayout(childId, childrenOf, metrics, cache, breadthExtent, siblingGap));
+  const span = breadthSpan(metric, childSpans, siblingGap, breadthExtent(metric));
+  cache[nodeId] = span;
+  return span;
 }
 
 export function layoutPositionBounds(p: LayoutNodePosition): {x:number;y:number;width:number;height:number} {
@@ -395,6 +411,69 @@ function finalizeLayoutBounds(pos: Record<string, LayoutNodePosition>, order: st
     maxBottom = Math.max(maxBottom, box.y+box.height);
   });
   return layoutBoundsFromMaximum(maxRight,maxBottom);
+}
+
+function includeLeadBounds(
+  bounds: { totalWidth: number; totalHeight: number },
+  leads: readonly LayoutLeadSlot[],
+): { totalWidth: number; totalHeight: number } {
+  let totalWidth = bounds.totalWidth;
+  let totalHeight = bounds.totalHeight;
+  for (const lead of leads) {
+    totalWidth = Math.max(totalWidth, lead.x + lead.w);
+    totalHeight = Math.max(totalHeight, lead.y + lead.h / 2);
+  }
+  return { totalWidth, totalHeight };
+}
+
+function finishTreeResult(
+  pos: Record<string, LayoutNodePosition>,
+  order: string[],
+  leads: LayoutLeadSlot[],
+): LayoutResult {
+  const bounds = finalizeLayoutBounds(pos, order);
+  if (leads.length === 0) return { pos, order, totalHeight: bounds.totalHeight, totalWidth: bounds.totalWidth };
+  const expanded = includeLeadBounds(bounds, leads);
+  return { pos, order, leads, totalHeight: expanded.totalHeight, totalWidth: expanded.totalWidth };
+}
+
+function recordLead(
+  leads: LayoutLeadSlot[],
+  axis: LayoutAxis,
+  nodeId: string,
+  nodeX: number,
+  topY: number,
+  centerY: number,
+  metric: LayoutNodeMetric,
+  childCount: number,
+  toward: 1 | -1,
+): void {
+  const lead = metric.lead;
+  if (!lead || !(lead.breadth > 0)) return;
+  const vertical = axis.depthExtent({ w: 0, h: 1 }) === 1;
+  const depthSize = Math.max(1, lead.depth - 8);
+  const nodeDepth = axis.depthExtent(metric);
+  const depthStart = toward > 0 ? nodeX + nodeDepth + 8 : nodeX - 8 - depthSize;
+  const y = childCount === 0 ? centerY : topY + lead.breadth / 2;
+  leads.push(vertical
+    ? { nodeId, x: depthStart, y, w: lead.breadth, h: depthSize }
+    : { nodeId, x: depthStart, y, w: depthSize, h: lead.breadth });
+}
+
+function orientLeadSlot(
+  lead: LayoutLeadSlot,
+  direction: CardinalLayoutDirection,
+  frame: { minX: number; maxX: number; minBreadth: number; maxBreadth: number; maxDepth: number },
+): LayoutLeadSlot {
+  if (direction === "left") return { ...lead, x: frame.minX + frame.maxX - (lead.x + lead.w) };
+  if (direction === "down") {
+    return { ...lead, x: lead.y - lead.w / 2, y: lead.x + lead.h / 2 };
+  }
+  return {
+    ...lead,
+    x: frame.minBreadth + (frame.maxBreadth - (lead.y + lead.w / 2)),
+    y: frame.maxDepth - lead.x - lead.h / 2,
+  };
 }
 
 function orientLayoutResult(result: LayoutResult, direction: CardinalLayoutDirection | undefined): LayoutResult {
@@ -439,7 +518,15 @@ function orientLayoutResult(result: LayoutResult, direction: CardinalLayoutDirec
     };
   });
   const bounds = finalizeLayoutBounds(oriented, order);
-  return { ...result, pos: oriented, totalHeight: bounds.totalHeight, totalWidth: bounds.totalWidth };
+  const frame = { minX, maxX, minBreadth, maxBreadth, maxDepth };
+  const orientedLeads = result.leads?.map((lead) => orientLeadSlot(lead, direction, frame));
+  if (!orientedLeads?.length) {
+    const next: LayoutResult = { ...result, pos: oriented, totalHeight: bounds.totalHeight, totalWidth: bounds.totalWidth };
+    delete next.leads;
+    return next;
+  }
+  const expanded = includeLeadBounds(bounds, orientedLeads);
+  return { ...result, pos: oriented, leads: orientedLeads, totalHeight: expanded.totalHeight, totalWidth: expanded.totalWidth };
 }
 
 function timelineDirectionConfig(direction: LayoutDirection | undefined): {
@@ -473,6 +560,7 @@ function buildRightTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeContex
   const subtreeHeightCache: Record<string, number> = ctx.spans || {};
   const pos: Record<string, LayoutNodePosition> = {};
   const order: string[] = [];
+  const leads: LayoutLeadSlot[] = [];
   const depthOffsetFactor = depthAlign === "aligned" ? 0 : LAYOUT.depthOffsetFactor;
 
   function place(nodeId: string, topY: number, parentX: number | null, parentDepthExtent: number | null): number {
@@ -512,9 +600,12 @@ function buildRightTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeContex
       + subtreeSpanForLayout(childId, graph.childrenOf, metrics, subtreeHeightCache, axis.breadthExtent, config.siblingGap)
       + (index > 0 ? config.siblingGap : 0)
     ), 0);
+    const leadBreadth = metric.lead?.breadth ?? 0;
     let placeCursorY = topY + (h - childrenSpan) / 2;
+    if (leadBreadth > 0 && children.length > 0) placeCursorY = topY + leadBreadth + config.siblingGap;
+    recordLead(leads, axis, nodeId, nodeX, topY, centerY, metric, children.length, 1);
     children.forEach((childId, i, arr) => {
-      const childH = place(childId, placeCursorY, nodeX, axis.depthExtent(metric));
+      const childH = place(childId, placeCursorY, nodeX, axis.depthExtent(metric) + (metric.lead?.depth ?? 0));
       placeCursorY += childH;
       if (i < arr.length - 1) placeCursorY += config.siblingGap;
     });
@@ -529,9 +620,11 @@ function buildRightTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeContex
       const p = pos[nodeId]!;
       p.x = contentLeft + contentRight - (p.x + p.w);
     });
+    leads.forEach((lead) => {
+      lead.x = contentLeft + contentRight - (lead.x + lead.w);
+    });
   }
-  const bounds = finalizeLayoutBounds(pos, order);
-  return { pos, order, totalHeight: bounds.totalHeight, totalWidth: bounds.totalWidth };
+  return finishTreeResult(pos, order, leads);
 }
 
 function splitBifurcatedTreeSides(graph: VisibleLayoutGraph, rootId: string, spread: StructuredLayoutConfig["spread"]): { left: string[]; right: string[] } {
@@ -562,26 +655,32 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
       : LAYOUT.leftPad + leftBranchWidth + config.sideGap;
   const rightXByDepth: Record<number, number> = {};
   const leftXByDepth: Record<number, number> = {};
-  rightXByDepth[1] = rootX + axis.depthExtent(rootMetric) + config.columnGap;
+  // The lead of the root stands on its right, above the children there.
+  const rootLeadDepth = rootMetric.lead?.depth ?? 0;
+  rightXByDepth[1] = rootX + axis.depthExtent(rootMetric) + rootLeadDepth + config.columnGap;
   leftXByDepth[1] = rootX - config.columnGap - (depthMaxExtent[1] ?? 120);
   for (let d = 2; d <= maxDepth; d += 1) {
     rightXByDepth[d] = rightXByDepth[d - 1]! + (depthMaxExtent[d - 1] ?? 120) + config.columnGap;
     leftXByDepth[d] = leftXByDepth[d - 1]! - config.columnGap - (depthMaxExtent[d] ?? 120);
   }
   const spanCache: Record<string, number> = ctx.spans || {};
+  const leads: LayoutLeadSlot[] = [];
   const { left, right } = splitBifurcatedTreeSides(graph, displayRootId, config.spread);
   const sideGap = config.sideGap;
   const sideSpan = (ids: string[]) => ids.reduce((sum, id, index) => (
     sum + subtreeSpanForLayout(id, graph.childrenOf, metrics, spanCache, axis.breadthExtent, config.siblingGap) + (index > 0 ? sideGap : 0)
   ), 0);
-  const totalSpan = Math.max(axis.breadthExtent(rootMetric) + 60, sideSpan(left), sideSpan(right), LAYOUT.rootHeight + 80);
+  const rootLeadBreadth = rootMetric.lead?.breadth ?? 0;
+  const rootLeadSpan = rootLeadBreadth > 0 && right.length > 0 ? rootLeadBreadth + config.siblingGap : rootLeadBreadth;
+  const rightSpan = rootLeadSpan + sideSpan(right);
+  const totalSpan = Math.max(axis.breadthExtent(rootMetric) + 60, sideSpan(left), rightSpan, LAYOUT.rootHeight + 80);
   const rootY = LAYOUT.topPad + totalSpan / 2;
   const pos: Record<string, LayoutNodePosition> = {
     [displayRootId]: { x: rootX, y: rootY, depth: 0, w: rootMetric.w, h: rootMetric.h, fontSize: rootMetric.fontSize, labelLines: rootMetric.labelLines },
   };
   const order: string[] = [displayRootId];
 
-  function placeSide(nodeId: string, topY: number, direction: -1 | 1, parentX?: number, parentDepthExtent?: number): number {
+  function placeSide(nodeId: string, topY: number, direction: -1 | 1, parentX?: number, parentDepthExtent?: number, parentLeadDepth = 0): number {
     if (!metrics[nodeId]) return LAYOUT.leafHeight;
     const depth = Math.max(1, depthOf[nodeId] ?? 1);
     const span = subtreeSpanForLayout(nodeId, graph.childrenOf, metrics, spanCache, axis.breadthExtent, config.siblingGap);
@@ -593,8 +692,8 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
       : (leftXByDepth[depth] ?? (rootX - config.columnGap - depthWidth)) + Math.max(0, depthWidth - axis.depthExtent(metric));
     const x = config.mode === "tree" && depthAlign === "packed" && parentX !== undefined && parentDepthExtent !== undefined
       ? direction > 0
-        ? parentX + parentDepthExtent + config.columnGap
-        : parentX - config.columnGap - axis.depthExtent(metric)
+        ? parentX + parentDepthExtent + parentLeadDepth + config.columnGap
+        : parentX - parentLeadDepth - config.columnGap - axis.depthExtent(metric)
       : alignedX;
     pos[nodeId] = {
       x,
@@ -614,27 +713,31 @@ function buildBifurcatedTreeLayout(graph: VisibleLayoutGraph, ctx: MeasuredTreeC
       + subtreeSpanForLayout(childId, graph.childrenOf, metrics, spanCache, axis.breadthExtent, config.siblingGap)
       + (index > 0 ? config.siblingGap : 0)
     ), 0);
+    const leadBreadth = metric.lead?.breadth ?? 0;
     let cursorY = topY + (span - childrenSpan) / 2;
+    if (leadBreadth > 0 && children.length > 0) cursorY = topY + leadBreadth + config.siblingGap;
+    recordLead(leads, axis, nodeId, x, topY, centerY, metric, children.length, direction);
     children.forEach((childId, i, arr) => {
-      const childSpan = placeSide(childId, cursorY, direction, x, axis.depthExtent(metric));
+      const childSpan = placeSide(childId, cursorY, direction, x, axis.depthExtent(metric), metric.lead?.depth ?? 0);
       cursorY += childSpan;
       if (i < arr.length - 1) cursorY += config.siblingGap;
     });
     return span;
   }
 
-  const placeGroup = (ids: string[], direction: -1 | 1): void => {
-    let cursorY = rootY - sideSpan(ids) / 2;
+  const placeGroup = (ids: string[], direction: -1 | 1, topY: number, leadDepth: number): void => {
+    let cursorY = topY;
     ids.forEach((childId, index) => {
-      const span = placeSide(childId, cursorY, direction, rootX, axis.depthExtent(rootMetric));
+      const span = placeSide(childId, cursorY, direction, rootX, axis.depthExtent(rootMetric), leadDepth);
       cursorY += span + (index < ids.length - 1 ? sideGap : 0);
     });
   };
-  placeGroup(left, -1);
-  placeGroup(right, 1);
+  placeGroup(left, -1, rootY - sideSpan(left) / 2, 0);
+  const rightTop = rootY - rightSpan / 2;
+  recordLead(leads, axis, displayRootId, rootX, rightTop, rootY, rootMetric, right.length, 1);
+  placeGroup(right, 1, rightTop + rootLeadSpan, rootLeadDepth);
 
-  const bounds = finalizeLayoutBounds(pos, order);
-  return { pos, order, totalHeight: bounds.totalHeight, totalWidth: bounds.totalWidth };
+  return finishTreeResult(pos, order, leads);
 }
 
 function buildTimelineLayout(
@@ -816,6 +919,7 @@ export function layout(
       graphLinks: visibleGraph.graphLinks,
     }, boxSizes, {
       displayRootId,
+      ...disperseOptions(normalizedOptions.disperse),
       subtype: normalizedOptions.disperse?.subtype || "force",
       space: normalizedOptions.space,
       collapsedNodeIds: normalizedOptions.disperse?.collapsedNodeIds,

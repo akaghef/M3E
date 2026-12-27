@@ -1,63 +1,23 @@
+import { THEMES, type Theme, type ThemeName } from "../shared/design_tokens";
 import type { PaintBounds, PaintCommand, PaintMatrix, PaintStyle } from "./webgl_scene_tiles";
 
-/** Colors the screen painters share. The viewer reads them from CSS once per scene. */
-export interface DirectTheme {
-  accent: string;
-  accentSoft: string;
-  danger: string;
-  ink: string;
-  label: string;
-  muted: string;
-  scatterFill: string;
-  scatterStroke: string;
-  groupFill: string;
-  groupStroke: string;
-  guideStroke: string;
-  fontFamily: string;
-  /** Same colours as `.edge-label`, `.graph-link-label`, `.annotation-text` and the link pill. */
-  edgeLabel: string;
-  linkLabel: string;
-  annotationText: string;
-  linkPill: string;
-  linkPillStroke: string;
-  /** Fill and default outline of root, folder, alias and styled boxes, and the halo behind Disperse labels. */
-  nodeFill: string;
-  nodeStroke: string;
-  folderStroke: string;
-  labelHalo: string;
-  labelHaloWidth: number;
-  /** The dark colour scheme is active. */
-  dark: boolean;
-  /** Replaces the palette colour of parent edges and relation links, as the dark scheme's `.edge, .graph-link` rule does. */
-  edgeOverride: string | null;
-}
+/** What the screen painters draw with: the roles of one theme, and the font. */
+export type DirectTheme = Theme & { fontFamily: string };
 
-export const DEFAULT_THEME: DirectTheme = {
-  accent: "#7a35ff",
-  accentSoft: "#efe7ff",
-  danger: "#d64b4b",
-  ink: "#262626",
-  label: "#232323",
-  muted: "#666666",
-  scatterFill: "#ffffff",
-  scatterStroke: "#969696",
-  groupFill: "rgba(95,127,173,0.06)",
-  groupStroke: "#5f7fad",
-  guideStroke: "rgba(70,105,150,0.3)",
-  fontFamily: "\"Segoe UI\", \"Yu Gothic UI\", sans-serif",
-  edgeLabel: "#666666",
-  linkLabel: "#555555",
-  annotationText: "#242424",
-  linkPill: "rgba(255,255,255,0.9)",
-  linkPillStroke: "rgba(122,53,255,0.22)",
-  nodeFill: "#ffffff",
-  nodeStroke: "#666666",
-  folderStroke: "#9a6b1f",
-  labelHalo: "#ffffff",
-  labelHaloWidth: 4,
-  dark: false,
-  edgeOverride: null,
+const FONT_FAMILY = "\"Segoe UI\", \"Yu Gothic UI\", sans-serif";
+
+export const DIRECT_THEMES: Record<ThemeName, DirectTheme> = {
+  light: { ...THEMES.light, fontFamily: FONT_FAMILY },
+  dark: { ...THEMES.dark, fontFamily: FONT_FAMILY },
 };
+
+export const DEFAULT_THEME = DIRECT_THEMES.light;
+
+/** A card is paper: light in every theme, like `.paper` in the CSS. */
+export const PAPER_THEME = DIRECT_THEMES.light;
+
+/** Outline that keeps a Disperse label readable over edges. */
+export const LABEL_HALO_WIDTH = 4;
 
 const IDENTITY: PaintMatrix = [1, 0, 0, 1, 0, 0];
 
@@ -78,7 +38,7 @@ export function paintStyle(partial: Partial<PaintStyle> & { fill?: string; strok
   };
 }
 
-export function fontCss(fontSize: number, weight: number, italic = false, family = DEFAULT_THEME.fontFamily): string {
+export function fontCss(fontSize: number, weight: number, italic = false, family = FONT_FAMILY): string {
   return `${italic ? "italic " : ""}${weight} ${fontSize}px ${family}`;
 }
 

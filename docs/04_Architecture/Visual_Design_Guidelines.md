@@ -386,9 +386,27 @@ MVP visual tuning values should be centralized.
 
 Current implementation direction:
 
-- visual tuning constants live in `beta/src/browser/viewer.tuning.ts`
+- colour values live in `beta/src/shared/design_tokens.ts` and nowhere else
+- size and spacing constants live in `beta/src/browser/viewer.tuning.ts`
 - structural CSS lives in `beta/viewer.css`
 - behavior lives in `beta/src/browser/viewer.ts`
+
+### 色の考え方
+
+色は「何のための色か」という役割の名前で使う。CSS は `var(--ink-soft)`、Canvas と WebGL の描画は `theme.inkSoft` のように、同じ表の同じ役割を読む。色の値を他のファイルに書くと `beta/tests/unit/design_tokens.test.ts` が失敗する。
+
+| 色（light） | 意味 | 主な役割 |
+|---|---|---|
+| 紺 | 文字と構造 | `ink`、`inkSoft`、`scopeLine` |
+| マゼンタ | いま操作しているもの | `accent`（選択、有効な操作、主な動作） |
+| シアン | つながりと行き先 | `line`、`target`。線と面に使い、文字には使わない |
+| ベージュ | 地と支え | `ground`、`rule`、`scope`、`group` |
+| 状態の 7 色 | 状態だけ | `states`（[色の意味規約](../../.kiro/steering/color_semantics.md)） |
+
+- 新しい部品は、まず既にある役割から選ぶ。合う役割がないときだけ、`light` と `dark` の両方に値を持つ役割を足す。
+- 会議カード・金額カード・画像のカードは、どの theme でも light の紙として描く（`.paper`、`PAPER_THEME`）。
+- 地図に保存された色（node や relation edge に付けた色、ペンの色）は利用者のデータであり、theme で変えない。
+- dark の色味は未決である（Decision Pool 2026-12-27-014）。
 
 ### Decision Rule for Future Design Changes
 

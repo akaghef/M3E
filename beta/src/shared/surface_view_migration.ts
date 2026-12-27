@@ -3,6 +3,7 @@ import { normalizeLayoutVocabulary, type LayoutDirection, type LayoutSpace } fro
 export interface SurfaceViewVocabulary {
   direction: LayoutDirection;
   space: LayoutSpace;
+  disperse?: import("./disperse_layout").DisperseViewOptions;
 }
 
 /** Legacy Radial storage values are read as the Tree two-sided preset. */
@@ -56,6 +57,7 @@ export function migrateSurfaceViewFromMapRead(
     direction: surfaceView.direction,
     branchDirection: surfaceView.branchDirection ?? attributes["m3e:branch-direction"],
     space: surfaceView.space,
+    disperse: surfaceView.disperse,
     density: surfaceView.density ?? attributes["m3e:layout-density"],
   });
   return legacyBalancedTree ? { ...vocabulary, direction: "left/right" } : vocabulary;

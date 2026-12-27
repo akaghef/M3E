@@ -66,6 +66,8 @@ export interface OrreryTransportEvidence {
   readAt?: string;
   subject?: string;
   body?: string;
+  /** Optional human-readable context from the observer. No machine identifiers. */
+  caption?: string;
   deliveryState?: string;
   replyToId?: string;
   provenance: OrreryProvenance;
@@ -141,9 +143,8 @@ export interface OrrerySnapshotReader {
   close(): void;
 }
 
-export interface OrrerySourceConfig {
+export type OrrerySourceConfig = {
   id: string;
   hostId: string;
   path: string;
-  format: "codex-app-v1" | "orrery-v1";
-}
+} & ({ format: "codex-app-v1" | "orrery-v1"; watch?: boolean } | { format: "orrery-mail"; port: number });

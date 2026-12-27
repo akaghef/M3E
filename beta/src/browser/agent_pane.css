@@ -24,7 +24,7 @@
   right: calc(var(--agent-pane-width) + 14px);
 }
 
-#orrery-network-control-slot:has(> #agent-pane-toggle) {
+#orrery-network-control-slot:not([hidden]):has(> #agent-pane-toggle) {
   display: inline-flex;
 }
 
@@ -49,8 +49,8 @@
   min-width: 0;
   min-height: 0;
   padding-top: 4.25rem;
-  border-inline-start: 1px solid var(--grid-line);
-  background: var(--grid-bg);
+  border-inline-start: 1px solid var(--rule);
+  background: var(--panel);
   color: var(--ink);
   font: 14px/1.45 Inter, "Segoe UI", "Yu Gothic UI", sans-serif;
 }
@@ -65,7 +65,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 8px 16px;
-  border-bottom: 1px solid var(--grid-line);
+  border-bottom: 1px solid var(--rule);
 }
 
 #agent-pane h2,
@@ -97,7 +97,7 @@
 
 #agent-pane .agent-pane-hierarchy-title {
   margin: 12px 0 2px;
-  color: var(--status-ink);
+  color: var(--ink-soft);
   font-size: 13px;
 }
 .agent-pane-tree,
@@ -109,7 +109,7 @@
 .agent-pane-tree li > ul {
   margin-inline-start: 4px;
   padding-inline-start: 13px;
-  border-inline-start: 2px solid var(--grid-line);
+  border-inline-start: 2px solid var(--rule);
 }
 .agent-pane-tree ul ul ul ul ul {
   margin-inline-start: 0;
@@ -118,7 +118,7 @@
 }
 .agent-pane-tree > li {
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--grid-line);
+  border-bottom: 1px solid var(--rule);
 }
 .agent-pane-tree > li:last-child { border-bottom: 0; }
 .agent-pane-fold {
@@ -147,7 +147,7 @@
 }
 
 .agent-pane-role {
-  color: var(--status-ink);
+  color: var(--ink-soft);
   font-size: 12px;
   font-weight: 500;
 }
@@ -172,7 +172,7 @@
 
 .agent-pane-entry dt,
 .agent-pane-empty {
-  color: var(--status-ink);
+  color: var(--ink-soft);
 }
 
 .agent-pane-entry dd {
@@ -203,7 +203,7 @@
     grid-area: 2 / 1;
     padding-top: 0;
     border-inline-start: 0;
-    border-top: 1px solid var(--grid-line);
+    border-top: 1px solid var(--rule);
   }
 
   #agent-pane-toggle {

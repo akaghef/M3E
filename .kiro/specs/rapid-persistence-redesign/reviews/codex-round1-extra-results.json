@@ -1,0 +1,199 @@
+[
+  {
+    "name": "relationship_endpoint",
+    "query": "MATCH ()-[r:EDGE {id:1}]->(), (n:Item {id:2}) CREATE (r)-[:ABOUT]->(n)",
+    "params": {},
+    "ok": false,
+    "ms": 19.244,
+    "code": "Neo.ClientError.Statement.SyntaxError",
+    "message": "Type mismatch: r defined with conflicting type Relationship (expected Node) (line 1, column 55 (offset: 54))\n\"MATCH ()-[r:EDGE {id:1}]->(), (n:Item {id:2}) CREATE (r)-[:ABOUT]->(n)\"\n                                                       ^"
+  },
+  {
+    "name": "missing_unique_property",
+    "query": "CREATE ()-[:UniqueRel]->() RETURN 1",
+    "params": {},
+    "ok": true,
+    "ms": 16.000958999999995,
+    "rows": [
+      {
+        "1": 1
+      }
+    ]
+  },
+  {
+    "name": "index_states",
+    "query": "SHOW INDEXES YIELD name,type,state,populationPercent,failureMessage RETURN name,type,state,populationPercent,failureMessage",
+    "params": {},
+    "ok": true,
+    "ms": 38.637958,
+    "rows": [
+      {
+        "name": "connection_id",
+        "type": "RANGE",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "index_1b9dcc97",
+        "type": "LOOKUP",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "index_460996c0",
+        "type": "LOOKUP",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "item_id",
+        "type": "RANGE",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "length_range",
+        "type": "RANGE",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "length_text",
+        "type": "TEXT",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "rel_index",
+        "type": "RANGE",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      },
+      {
+        "name": "rel_unique",
+        "type": "RANGE",
+        "state": "ONLINE",
+        "populationPercent": 100,
+        "failureMessage": ""
+      }
+    ]
+  },
+  {
+    "name": "settings",
+    "query": "SHOW SETTINGS YIELD name,value WHERE name IN ['server.memory.heap.max_size','server.memory.pagecache.size','db.memory.transaction.total.max'] RETURN name,value",
+    "params": {},
+    "ok": true,
+    "ms": 30.23433400000002,
+    "rows": [
+      {
+        "name": "db.memory.transaction.total.max",
+        "value": "1.00GiB"
+      },
+      {
+        "name": "server.memory.heap.max_size",
+        "value": "2.00GiB"
+      },
+      {
+        "name": "server.memory.pagecache.size",
+        "value": "512.00MiB"
+      }
+    ]
+  },
+  {
+    "name": "null_in_property_map",
+    "query": "CREATE (n:NullProbe {a:null,b:0,c:false,d:\"\"}) RETURN properties(n)",
+    "params": {},
+    "ok": true,
+    "ms": 43.20179199999998,
+    "rows": [
+      {
+        "properties(n)": {
+          "b": 0,
+          "c": false,
+          "d": ""
+        }
+      }
+    ]
+  },
+  {
+    "name": "large_unindexed",
+    "query": "CREATE (:LongUnindexed {value:$value}) RETURN size($value) AS characters",
+    "params": {
+      "value": {
+        "character": "x",
+        "repeat": 100000
+      }
+    },
+    "ok": true,
+    "ms": 21.283749999999998,
+    "rows": [
+      {
+        "characters": 100000
+      }
+    ]
+  },
+  {
+    "name": "transaction_commit_nodes_and_edges",
+    "query": "MATCH (root:TxRoot) UNWIND range(1,$size) AS i CREATE (root)-[:TXEDGE {id:i,order:i}]->(:TxCommitted {id:i,text:$text})",
+    "params": {
+      "size": {
+        "low": 10000,
+        "high": 0
+      },
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "ok": true,
+    "ms": 98.37183399999998,
+    "rows": []
+  },
+  {
+    "name": "transaction_commit_nodes_and_edges",
+    "query": "MATCH (root:TxRoot) UNWIND range(1,$size) AS i CREATE (root)-[:TXEDGE {id:i,order:i}]->(:TxCommitted {id:i,text:$text})",
+    "params": {
+      "size": {
+        "low": 100000,
+        "high": 0
+      },
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "ok": true,
+    "ms": 1938.632416,
+    "rows": []
+  },
+  {
+    "name": "transaction_commit_nodes_and_edges",
+    "query": "MATCH (root:TxRoot) UNWIND range(1,$size) AS i CREATE (root)-[:TXEDGE {id:i,order:i}]->(:TxCommitted {id:i,text:$text})",
+    "params": {
+      "size": {
+        "low": 250000,
+        "high": 0
+      },
+      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "ok": false,
+    "ms": 2777.5454170000003,
+    "code": "Neo.TransientError.General.MemoryPoolOutOfMemoryError",
+    "message": "The allocation of an extra 4.0 MiB would use more than the limit 1.0 GiB. Currently using 1021.1 MiB. db.memory.transaction.total.max threshold reached"
+  },
+  {
+    "name": "final_counts",
+    "query": "MATCH (n:Item) WITH count(n) AS nodes MATCH ()-[r:EDGE]->() WITH nodes,count(r) AS edges MATCH (c:Connection) RETURN nodes,edges,count(c) AS connections",
+    "params": {},
+    "ok": true,
+    "ms": 358.0524170000008,
+    "rows": [
+      {
+        "nodes": 1000001,
+        "edges": 1000000,
+        "connections": 1000001
+      }
+    ]
+  }
+]

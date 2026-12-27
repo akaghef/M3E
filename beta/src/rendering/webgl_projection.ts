@@ -1,3 +1,4 @@
+import { THEMES, type Theme } from "../shared/design_tokens";
 import { renderUpdateMetrics } from "./render_update_metrics";
 import { WebGLSceneTiles, translatePaintScene, type PaintScene, type PaintCommand } from "./webgl_scene_tiles";
 import { FrameInvalidation } from "./frame_invalidation";
@@ -95,6 +96,8 @@ export interface RenderInteractionState {
   dragSourceNodeIds?: string[];
   dropTargetNodeId?: string | null;
   reorderLine?: { x1: number; x2: number; y: number } | null;
+  /** Colours of the outlines. The light theme when absent. */
+  theme?: Theme;
 }
 
 export type HitResult =
@@ -673,6 +676,7 @@ export class WebGLRenderingProjection implements RenderingProjection {
     const snapshot = this.snapshot;
     if (!gl || !snapshot || !this.overlayBuffer) return;
     const vertices: number[] = [];
+    const theme = this.interaction.theme ?? THEMES.light;
     const selected = new Set(this.interaction.selectedNodeIds);
     const affected = new Set(selected);
     const dragged = new Set(this.interaction.dragSourceNodeIds);
@@ -683,13 +687,13 @@ export class WebGLRenderingProjection implements RenderingProjection {
       const node = this.nodesById.get(id);
       if (!node) return;
       if (node.id === this.interaction.editingNodeId) return;
-      if (selected.has(node.id) && !snapshot.selectionInPaint) pushOutline(vertices, node, rgba("#6f39ff", node.opacity ?? 1), node.id === this.interaction.primarySelectedNodeId ? 4 : 2);
-      if (node.id === this.interaction.hoveredNodeId && !selected.has(node.id)) pushOutline(vertices, node, rgba("#2f70ff", 0.82 * (node.opacity ?? 1)), 2);
-      if (dragged.has(node.id)) pushOutline(vertices, node, rgba("#d99a16", node.opacity ?? 1), 3);
-      if (node.id === this.interaction.dropTargetNodeId) pushOutline(vertices, node, rgba("#1b9c64", node.opacity ?? 1), 4);
+      if (selected.has(node.id) && !snapshot.selectionInPaint) pushOutline(vertices, node, rgba(theme.accent, node.opacity ?? 1), node.id === this.interaction.primarySelectedNodeId ? 4 : 2);
+      if (node.id === this.interaction.hoveredNodeId && !selected.has(node.id)) pushOutline(vertices, node, rgba(theme.line, 0.82 * (node.opacity ?? 1)), 2);
+      if (dragged.has(node.id)) pushOutline(vertices, node, rgba(theme.muted, node.opacity ?? 1), 3);
+      if (node.id === this.interaction.dropTargetNodeId) pushOutline(vertices, node, rgba(theme.target, node.opacity ?? 1), 4);
     });
     const line = this.interaction.reorderLine;
-    if (line) pushRect(vertices, line.x1, line.y - 2, line.x2 - line.x1, 4, rgba("#1b9c64"));
+    if (line) pushRect(vertices, line.x1, line.y - 2, line.x2 - line.x1, 4, rgba(theme.target));
     gl.bindBuffer(gl.ARRAY_BUFFER, this.overlayBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
     this.overlayVertexCount = vertices.length / 6;

@@ -6,21 +6,33 @@
 #   downloads/                 verified archives (Neo4j tarball, Temurin JRE)
 #   dist/neo4j-community-<v>/  the Neo4j distribution, never edited
 #   dist/temurin-jre-<v>/      the Java runtime
-#   instances/main/            real data: bolt 127.0.0.1:7687, auth on, HTTP 127.0.0.1:7474
+#   instances/main/            real data (Final): bolt 127.0.0.1:7687, auth on, HTTP 127.0.0.1:7474
 #   instances/test/            disposable test data: bolt 127.0.0.1:7688, auth off, no HTTP
-# The main instance's password is generated once into <M3E home>/secrets/neo4j-password (0600)
-# and never printed. Each instance runs as a LaunchAgent (RunAtLoad, KeepAlive).
+#                              after the first install, mark it once: node scripts/neo4j/test-instance.mjs mark
+#                              (tests and cleanup refuse a server without the mark)
+#   instances/beta/            isolated Beta data: bolt 127.0.0.1:7689, auth on, HTTP 127.0.0.1:7475
+# Passwords are generated once into <M3E home>/secrets/neo4j-password (main) and
+# <M3E home>/secrets/neo4j-beta-password (beta) with mode 0600 and never printed.
+# Each instance runs as a LaunchAgent (RunAtLoad, KeepAlive).
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-usage: install.sh [--home DIR] [--instances main,test] [--main-port N] [--main-http-port N]
-                  [--test-port N] [--heap-initial SIZE] [--heap-max SIZE] [--label-suffix S]
+usage: install.sh [--home DIR] [--instances main,test[,beta]] [--channel final|beta]
+                  [--port N] [--main-port N] [--main-http-port N]
+                  [--beta-port N] [--beta-http-port N]
+                  [--test-port N] [--heap-initial SIZE] [--heap-max SIZE]
+                  [--label-suffix S] [--print-plan]
   --home            M3E home (default: $M3E_HOME or ~/Library/Application Support/M3E)
-  --instances       which instances to install (default: main,test; the Mac mini uses main)
+  --instances       which instances to install (default: main,test; add beta for physical Beta/Final separation)
+  --channel         shorthand to install one channel's Neo4j: final (main:7687) or beta (beta:7689)
+  --port            Bolt port override for a single selected channel/instance
+  --beta-port       Bolt port for the isolated beta instance (default: 7689)
+  --beta-http-port  HTTP port for the isolated beta instance (default: 7475; pass "off" to disable)
   --heap-initial/--heap-max  JVM heap of each instance (default 1g / 2g: one Command may carry
                     32 MB of text, which a transaction holds several times over)
-  --label-suffix    appended to the LaunchAgent labels (com.m3e.neo4j<S>, com.m3e.neo4j-test<S>)
+  --label-suffix    appended to the LaunchAgent labels (com.m3e.neo4j<S>, com.m3e.neo4j-test<S>, com.m3e.neo4j-beta<S>)
+  --print-plan      print resolved instance ports, labels, and password paths without making changes
 EOF
 }
 
@@ -31,33 +43,89 @@ TEMURIN_RELEASE="$(sed -n 's/^TEMURIN_RELEASE=//p' "$HERE/versions.env")"
 
 HOME_DIR="${M3E_HOME:-$HOME/Library/Application Support/M3E}"
 INSTANCES="main,test"
+INSTANCES_SET=0
+CHANNEL=""
+SINGLE_PORT=""
 MAIN_PORT=7687
 MAIN_HTTP_PORT=7474
+BETA_PORT=7689
+BETA_HTTP_PORT=7475
 TEST_PORT=7688
 HEAP_INITIAL=1g
 HEAP_MAX=2g
 LABEL_SUFFIX=""
+PRINT_PLAN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --home) HOME_DIR="$2"; shift 2 ;;
-    --instances) INSTANCES="$2"; shift 2 ;;
+    --instances) INSTANCES="$2"; INSTANCES_SET=1; shift 2 ;;
+    --channel) CHANNEL="$2"; shift 2 ;;
+    --port) SINGLE_PORT="$2"; shift 2 ;;
     --main-port) MAIN_PORT="$2"; shift 2 ;;
     --main-http-port) MAIN_HTTP_PORT="$2"; shift 2 ;;
+    --beta-port) BETA_PORT="$2"; shift 2 ;;
+    --beta-http-port) BETA_HTTP_PORT="$2"; shift 2 ;;
     --test-port) TEST_PORT="$2"; shift 2 ;;
     --heap-initial) HEAP_INITIAL="$2"; shift 2 ;;
     --heap-max) HEAP_MAX="$2"; shift 2 ;;
     --label-suffix) LABEL_SUFFIX="$2"; shift 2 ;;
+    --print-plan) PRINT_PLAN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
 done
+
+if [[ -n "$CHANNEL" ]]; then
+  if [[ "$INSTANCES_SET" == 1 ]]; then
+    echo "use either --channel or --instances, not both" >&2
+    exit 2
+  fi
+  case "$CHANNEL" in
+    final) INSTANCES="main" ;;
+    beta) INSTANCES="beta" ;;
+    *) echo "unknown --channel: $CHANNEL (use final or beta)" >&2; exit 2 ;;
+  esac
+fi
+
+if [[ "$BETA_HTTP_PORT" == "off" || "$BETA_HTTP_PORT" == "none" ]]; then
+  BETA_HTTP_PORT=""
+fi
+
+if [[ -n "$SINGLE_PORT" ]]; then
+  if [[ "$INSTANCES" == *,* ]]; then
+    echo "--port applies to a single instance; use --main-port / --beta-port / --test-port for multiple instances" >&2
+    exit 2
+  fi
+  case "$INSTANCES" in
+    main) MAIN_PORT="$SINGLE_PORT" ;;
+    beta) BETA_PORT="$SINGLE_PORT" ;;
+    test) TEST_PORT="$SINGLE_PORT" ;;
+    *) echo "unknown instance: $INSTANCES" >&2; exit 2 ;;
+  esac
+fi
+
+SECRETS="$HOME_DIR/secrets"
+PASSWORD_FILE="$SECRETS/neo4j-password"
+BETA_PASSWORD_FILE="$SECRETS/neo4j-beta-password"
+
+if [[ "$PRINT_PLAN" == 1 ]]; then
+  IFS=',' read -r -a planned <<< "$INSTANCES"
+  for instance in "${planned[@]}"; do
+    case "$instance" in
+      main) echo "instance=main bolt=127.0.0.1:$MAIN_PORT http=${MAIN_HTTP_PORT:-off} label=com.m3e.neo4j$LABEL_SUFFIX password_file=$PASSWORD_FILE" ;;
+      beta) echo "instance=beta bolt=127.0.0.1:$BETA_PORT http=${BETA_HTTP_PORT:-off} label=com.m3e.neo4j-beta$LABEL_SUFFIX password_file=$BETA_PASSWORD_FILE" ;;
+      test) echo "instance=test bolt=127.0.0.1:$TEST_PORT http=off label=com.m3e.neo4j-test$LABEL_SUFFIX password_file=" ;;
+      *) echo "unknown instance: $instance" >&2; exit 2 ;;
+    esac
+  done
+  exit 0
+fi
+
 [[ "$(uname -s)" == "Darwin" ]] || { echo "install.sh is for macOS; use install.ps1 on Windows." >&2; exit 1; }
 
 ROOT="$HOME_DIR/neo4j"
 DOWNLOADS="$ROOT/downloads"
 DIST="$ROOT/dist"
-SECRETS="$HOME_DIR/secrets"
-PASSWORD_FILE="$SECRETS/neo4j-password"
 NEO4J_HOME="$DIST/neo4j-community-$NEO4J_VERSION"
 TEMURIN_FILE_VERSION="${TEMURIN_RELEASE#jdk-}"; TEMURIN_FILE_VERSION="${TEMURIN_FILE_VERSION//+/_}"
 TEMURIN_MAJOR="${TEMURIN_FILE_VERSION%%.*}"
@@ -164,21 +232,29 @@ fi
 extract_once "$DOWNLOADS/$jre_name" "$JRE_DIR"
 [[ -x "$JAVA_HOME_DIR/bin/java" ]] || { echo "no java in $JAVA_HOME_DIR" >&2; exit 1; }
 
-# Password of the main instance: generated once, never printed, never replaced.
-if [[ ",$INSTANCES," == *",main,"* ]]; then
+# Passwords for authenticated instances (main, beta): generated once, never printed, never replaced.
+ensure_password_file() {
+  local label="$1" file="$2"
   install -d -m 700 "$SECRETS"
   chmod 700 "$SECRETS"
-  if [[ -s "$PASSWORD_FILE" ]]; then
-    unchanged "password file present"
+  if [[ -s "$file" ]]; then
+    unchanged "$label: password file present"
   else
-    ( umask 077; openssl rand -hex 24 > "$PASSWORD_FILE" )
-    changed "generated the password file"
+    ( umask 077; openssl rand -hex 24 > "$file" )
+    changed "$label: generated the password file"
   fi
-  chmod 600 "$PASSWORD_FILE"
+  chmod 600 "$file"
+}
+
+if [[ ",$INSTANCES," == *",main,"* ]]; then
+  ensure_password_file main "$PASSWORD_FILE"
+fi
+if [[ ",$INSTANCES," == *",beta,"* ]]; then
+  ensure_password_file beta "$BETA_PASSWORD_FILE"
 fi
 
 setup_instance() {
-  local name="$1" port="$2" http_port="$3" auth="$4" pagecache="$5" label="$6"
+  local name="$1" port="$2" http_port="$3" auth="$4" pagecache="$5" label="$6" pw_file="${7:-}"
   local dir="$ROOT/instances/$name" conf content plist restart=0 domain="gui/$(id -u)"
   install -d -m 700 "$dir" "$dir/conf" "$dir/data" "$dir/logs" "$dir/run" "$dir/import" "$dir/plugins"
   conf="$dir/conf"
@@ -283,7 +359,7 @@ $(grep '^server.jvm.additional=' "$NEO4J_HOME/conf/neo4j.conf")"
 
   if [[ "$auth" == "true" ]]; then
     local password
-    password="$(cat "$PASSWORD_FILE")"
+    password="$(cat "$pw_file")"
     if echo 'RETURN 1;' | cypher "$port" neo4j "$password" >/dev/null 2>&1; then
       unchanged "$name: neo4j logs in with the password file"
     else
@@ -308,8 +384,9 @@ $(grep '^server.jvm.additional=' "$NEO4J_HOME/conf/neo4j.conf")"
 IFS=',' read -r -a wanted <<< "$INSTANCES"
 for instance in "${wanted[@]}"; do
   case "$instance" in
-    main) setup_instance main "$MAIN_PORT" "$MAIN_HTTP_PORT" true 256m "com.m3e.neo4j$LABEL_SUFFIX" ;;
-    test) setup_instance test "$TEST_PORT" "" false 128m "com.m3e.neo4j-test$LABEL_SUFFIX" ;;
+    main) setup_instance main "$MAIN_PORT" "$MAIN_HTTP_PORT" true 256m "com.m3e.neo4j$LABEL_SUFFIX" "$PASSWORD_FILE" ;;
+    beta) setup_instance beta "$BETA_PORT" "$BETA_HTTP_PORT" true 256m "com.m3e.neo4j-beta$LABEL_SUFFIX" "$BETA_PASSWORD_FILE" ;;
+    test) setup_instance test "$TEST_PORT" "" false 128m "com.m3e.neo4j-test$LABEL_SUFFIX" "" ;;
     *) echo "unknown instance: $instance" >&2; exit 2 ;;
   esac
 done

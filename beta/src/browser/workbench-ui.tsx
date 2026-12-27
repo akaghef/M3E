@@ -1,3 +1,6 @@
+import { AUTHORED_COLORS } from "../shared/design_tokens";
+import type { NodePresentation } from "../rendering/node_presentation";
+import { NodeDetailsCard, NodeOverlay } from "./node_details";
 import { ViewerFilterBar, ViewerFilterCount } from "./viewer-filter-bar";
 import { RENDER_UPDATE_KEYS, renderUpdateMetrics, renderUpdateRate } from "../rendering/render_update_metrics";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +24,6 @@ import {
   PanelRight,
   PenLine,
   Presentation,
-  RefreshCw,
   SendHorizontal,
   Settings,
   Share2,
@@ -45,7 +47,12 @@ import "./workbench-ui.css";
 import { NodeAttributionPanel } from "./node_attribution_panel";
 
 type ToolId = "select" | "nodes" | "pen" | "highlighter" | "date" | "eraser" | "note";
-type ModalId = "menu" | "settings" | "share" | "help" | "ai" | null;
+const observingNetwork = new URLSearchParams(location.search).get("surface") === "agent-network";
+function toggleNetwork() {
+  window.dispatchEvent(new Event("m3e:toggle-agent-network"));
+}
+
+type ModalId = "settings" | "share" | "help" | "ai" | null;
 type ProgressiveSurfaceMode = "tree" | "system" | "scatter" | "logic-chart" | "timeline" | "radial" | "lane";
 type ProgressiveLayoutDirection = "left/right" | "left" | "right" | "up/down" | "up" | "down";
 type ProgressiveDepthAlign = "aligned" | "packed";
@@ -54,6 +61,8 @@ type ProgressiveLinkRoute = "simple-bezier" | "orthogonal" | "straight";
 type ProgressiveMode = "gui" | "active-node";
 type RapidGenerateAction = "detail" | "examples" | "classify" | "related";
 type ViewerTheme = "light" | "dark";
+/** A hidden button in viewer.html that puts a node type on the selected nodes. */
+type NodeTypeButtonId = "component-task" | "component-task-list" | "component-agent";
 type ProgressiveNodeId =
   | "gui"
   | "active-root"
@@ -86,6 +95,8 @@ type ProgressiveNodeId =
   | "rapid-unknowns"
   | "rapid-evidence"
   | "rapid-output"
+  | "node-type"
+  | NodeTypeButtonId
   | "node-export-json"
   | "node-export-mm"
   | "node-export-vault"
@@ -142,10 +153,19 @@ type ProgressiveNodeId =
   | "timeline-space-loose"
   | "system"
   | "radial-surface"
+  | "agent-network"
   | "scatter-surface"
-  | "scatter-normal"
+  | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
+  | "scatter-repel"
+  | "scatter-repel-weak"
+  | "scatter-repel-normal"
+  | "scatter-repel-strong"
+  | "scatter-length"
+  | "scatter-length-short"
+  | "scatter-length-normal"
+  | "scatter-length-long"
   | "pen"
   | "highlighter"
   | "date"
@@ -163,6 +183,7 @@ type ProgressiveNode = {
 };
 
 type UiSnapshot = {
+  presentation?: NodePresentation;
   mode: string;
   keyboardMode: string;
   surface: string;
@@ -305,6 +326,7 @@ function readSnapshot(): UiSnapshot {
     surface: modeMeta.match(/\/\s*(.+)$/)?.[1]?.trim() || "Tree",
     scope: metaEl?.dataset.scopeId?.trim() || parseField(meta, "scope"),
     mapId: metaEl?.dataset.mapId?.trim() || meta.match(/map:\s*[^|]*\(([^)]+)\)/)?.[1]?.trim() || "local-map",
+    presentation: byId<HTMLElement & { nodePresentation?: NodePresentation }>("board")?.nodePresentation,
     selected: parseField(meta, "selected"),
     selectedNodeId,
     selectedNodeLabel,
@@ -435,14 +457,25 @@ function TopBar({
         <span className="wb-operation-mode" aria-label="Node operation mode" aria-live="polite">
           {snapshot.keyboardMode === "grab" ? "Grab" : snapshot.keyboardMode === "edit" ? "Edit" : "Navigate"}
         </span>
-        <button className="wb-board-title" type="button" onClick={() => openModal("menu")}>
-          <small>{snapshot.surface}</small>
+        <button className="wb-board-title" type="button" aria-label="View" popoverTarget="wb-view-menu">
+          <small>{observingNetwork ? "Agent Network" : snapshot.surface}</small>
           <ChevronDown size={14} />
         </button>
+        <div id="wb-view-menu" popover="auto" onClick={event => event.currentTarget.hidePopover()}>
+          <strong>View</strong>
+          {(["tree", "logic-chart", "radial", "timeline", "system", "scatter"] as const).map(mode =>
+            <button key={mode} type="button" onClick={() => clickLegacy("view-" + mode)}
+              aria-pressed={document.documentElement.dataset.surfaceViewMode === mode}>
+              {byId("view-" + mode)?.textContent}
+            </button>)}
+          <button type="button" aria-pressed={document.documentElement.dataset.surfaceViewMode === "lane"}
+            onClick={() => setSurfaceLayout("lane", currentLayoutSpace(), laneDirectionForNavigation())}>Lane</button>
+          <button type="button" onClick={toggleNetwork}><Waypoints size={16} /> {observingNetwork ? "マップに戻る" : "Agent Network"}</button>
+        </div>
       </div>
       <div className="wb-top-actions">
-        <span id="orrery-network-control-slot" />
-        <span id="local-sync-control-slot" />
+        <span id="orrery-network-control-slot" hidden={observingNetwork} />
+        <span id="local-sync-control-slot" hidden={observingNetwork} />
         <div className="wb-status-chip" title={snapshot.status}>
           <Cloud size={14} />
           <span>{snapshot.cloud.replace("Cloud: ", "")}</span>
@@ -749,6 +782,7 @@ function RightPanel({
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
 }): React.ReactElement {
+  const info = snapshot.presentation?.detailsFor(snapshot.selectedNodeId);
   if (collapsed) {
     return (
       <button
@@ -783,12 +817,14 @@ function RightPanel({
       <section className="wb-panel-section">
         <div className="wb-section-title">Selected node</div>
         <div className="wb-selected-card">
-          <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
-          <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          {info ? <NodeDetailsCard info={info} hidden={[snapshot.mapId, snapshot.scope, snapshot.selectedNodeId]} /> : <>
+            <strong>{snapshot.selected.replace(/\s*\(\d+\)$/, "")}</strong>
+            <span>{byId("scope-meta")?.textContent || "Scope"}</span>
+          </>}
         </div>
         {snapshot.meetingCardEnabled && <button type="button" aria-pressed={snapshot.meetingCardActive}
           onClick={() => clickLegacy("component-meeting-card")}>会議カード</button>}
-        <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />
+        {!observingNetwork && <NodeAttributionPanel key={JSON.stringify([snapshot.mapId, snapshot.selectedNodeId])} mapId={snapshot.mapId} nodeId={snapshot.selectedNodeId} savedAt={snapshot.savedAt} />}
         <div className="wb-stats">
           <span>{snapshot.nodes} nodes</span>
           <span>{snapshot.links} links</span>
@@ -803,7 +839,7 @@ function RightPanel({
           <span>{tool === "select" ? "Select mode" : `${tool} active`}</span>
         </div>
         <div className="wb-colors">
-          {["#242424", "#7c3cff", "#e64980", "#2f9e44"].map((color) => (
+          {AUTHORED_COLORS.pens.map((color) => (
             <button
               key={color}
               type="button"
@@ -860,55 +896,16 @@ function BottomControls({ snapshot, openModal }: { snapshot: UiSnapshot; openMod
 }
 
 function setScatterRange(id: string, value: string): void {
+  // Circular placement has no force, so its force inputs stay disabled.
+  if (byId<HTMLInputElement>(id)?.disabled) return;
   setLegacyInput(id, value, "input");
   setLegacyInput(id, value, "change");
 }
 
-function ScatterToolbar({ visible }: { visible: boolean }): React.ReactElement | null {
-  if (!visible) {
-    return null;
-  }
-  return (
-    <div className="wb-scatter-panel" data-testid="workbench-scatter-panel">
-      <div className="wb-scatter-modes">
-        <button type="button" onClick={() => clickLegacy("scatter-normal")}>Normal</button>
-        <button type="button" onClick={() => clickLegacy("scatter-add-node")}>Add Node</button>
-        <button type="button" onClick={() => clickLegacy("scatter-add-edge")}>Add Edge</button>
-        <button type="button" onClick={() => clickLegacy("scatter-colorize")}>Colorize</button>
-        <button type="button" onClick={() => clickLegacy("scatter-delete")}>Delete</button>
-      </div>
-      <div className="wb-scatter-sim">
-        <button type="button" onClick={() => clickLegacy("scatter-animate")}>Animate</button>
-        <button type="button" onClick={() => clickLegacy("scatter-collapse")}>折り畳み・展開</button>
-        <button type="button" onClick={() => clickLegacy("scatter-reflow")}>
-          <RefreshCw size={15} /> Reflow
-        </button>
-        <label>
-          <span>Repel</span>
-          <input
-            type="range"
-            min="20000"
-            max="600000"
-            step="10000"
-            defaultValue={byId<HTMLInputElement>("scatter-repulsion")?.value || "200000"}
-            onChange={(event) => setScatterRange("scatter-repulsion", event.currentTarget.value)}
-          />
-        </label>
-        <label>
-          <span>Length</span>
-          <input
-            type="range"
-            min="80"
-            max="320"
-            step="10"
-            defaultValue={byId<HTMLInputElement>("scatter-edge-length")?.value || "180"}
-            onChange={(event) => setScatterRange("scatter-edge-length", event.currentTarget.value)}
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
+const DISPERSE_STEPS: Record<"repel" | "length", Array<[ProgressiveNodeId, string, string]>> = {
+  repel: [["scatter-repel-weak", "弱い", "80000"], ["scatter-repel-normal", "標準", "200000"], ["scatter-repel-strong", "強い", "400000"]],
+  length: [["scatter-length-short", "短い", "120"], ["scatter-length-normal", "標準", "180"], ["scatter-length-long", "長い", "260"]],
+};
 
 function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): ProgressiveNode[] {
   const nodes: ProgressiveNode[] = [
@@ -923,6 +920,7 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "export-json", label: "Export JSON", hint: "download map JSON", parentId: "board", action: () => clickLegacy("download-btn") },
     { id: "export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "board", action: () => clickLegacy("download-mm-btn") },
     { id: "export-vault", label: "Export to Vault", hint: "write linear notes", parentId: "board", action: () => clickLegacy("export-vault-btn") },
+    { id: "agent-network", label: "Agent Network", hint: "通信をライブで見る", parentId: "view", action: toggleNetwork },
     { id: "tree", label: "Tree surface", hint: "classic right tree", parentId: "view", action: () => clickLegacy("view-tree") },
     { id: "logic-chart-surface", label: "Logic Chart", hint: "logic templates", parentId: "view", action: () => setSurfaceLayout("logic-chart", "tight", "right") },
     { id: "logic-chart-direction", label: "Direction", hint: "layout growth axis", parentId: "logic-chart-surface" },
@@ -975,9 +973,22 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "layout-link-simple-bezier", label: "Simple Bezier", hint: "curved GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "simple-bezier" }), active: () => currentLinkRoute() === "simple-bezier" },
     { id: "layout-link-orthogonal", label: "Orthogonal", hint: "right-angle GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "orthogonal" }), active: () => currentLinkRoute() === "orthogonal" },
     { id: "layout-link-straight", label: "Straight", hint: "direct GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "straight" }), active: () => currentLinkRoute() === "straight" },
-    { id: "scatter-normal", label: "Normal", hint: "select scatter objects", parentId: "scatter", action: () => clickLegacy("scatter-normal") },
+    { id: "scatter-force", label: "Force", hint: "force layout", parentId: "scatter", action: () => clickLegacy("scatter-force") },
+    { id: "scatter-circular", label: "Circular", hint: "円形配置", parentId: "scatter", action: () => clickLegacy("scatter-circular") },
+    { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },
     { id: "scatter-animate", label: "Animate", hint: "run force layout", parentId: "scatter", action: () => clickLegacy("scatter-animate") },
     { id: "scatter-reflow", label: "Reflow", hint: "settle force layout", parentId: "scatter", action: () => clickLegacy("scatter-reflow") },
+    // The Repel and Length sliders had no other home than the permanent panel (Decision Pool 2026-12-28-001).
+    { id: "scatter-repel", label: "反発", hint: "node 同士が離れる強さ", parentId: "scatter" },
+    ...DISPERSE_STEPS.repel.map(([id, label, value]) => ({
+      id, label, hint: `Repel ${value}`, parentId: "scatter-repel" as const,
+      action: () => setScatterRange("scatter-repulsion", value), active: () => byId<HTMLInputElement>("scatter-repulsion")?.value === value,
+    })),
+    { id: "scatter-length", label: "辺の長さ", hint: "つながる node の間の長さ", parentId: "scatter" },
+    ...DISPERSE_STEPS.length.map(([id, label, value]) => ({
+      id, label, hint: `Length ${value}`, parentId: "scatter-length" as const,
+      action: () => setScatterRange("scatter-edge-length", value), active: () => byId<HTMLInputElement>("scatter-edge-length")?.value === value,
+    })),
     { id: "pen", label: "Pen", hint: "freehand draw", parentId: "annotation", action: () => clickLegacy("draw-pen") },
     { id: "highlighter", label: "Highlighter", hint: "wide translucent stroke", parentId: "annotation", action: () => clickLegacy("draw-highlighter") },
     { id: "date", label: "Date label", hint: "stamp date", parentId: "annotation", action: () => clickLegacy("draw-date") },
@@ -1007,6 +1018,9 @@ function makeActiveNodeProgressiveNodes(rootLabel: string): ProgressiveNode[] {
   const exportSubtree = (format: "json" | "mm" | "vault") => () => {
     window.dispatchEvent(new CustomEvent("m3e:export-subtree", { detail: { format } }));
   };
+  const nodeType = (id: NodeTypeButtonId, label: string, hint: string): ProgressiveNode => ({
+    id, label, hint, parentId: "node-type", action: () => clickLegacy(id), active: () => byId(id)?.getAttribute("aria-pressed") === "true",
+  });
   return [
     { id: "active-root", label: rootLabel, hint: "active node" },
     { id: "rapid-expand", label: "N2 展開", hint: "node/subtree を広げる", parentId: "active-root" },
@@ -1033,6 +1047,10 @@ function makeActiveNodeProgressiveNodes(rootLabel: string): ProgressiveNode[] {
     { id: "node-export-json", label: "Export JSON", hint: "部分木をダウンロード", parentId: "rapid-output", action: exportSubtree("json") },
     { id: "node-export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "rapid-output", action: exportSubtree("mm") },
     { id: "node-export-vault", label: "Export to Vault", hint: "部分木を Markdown へ出力", parentId: "rapid-output", action: exportSubtree("vault") },
+    { id: "node-type", label: "Node type", hint: "付ける・外す", parentId: "active-root" },
+    nodeType("component-task", "タスク", "期限と重要度を持つ"),
+    nodeType("component-task-list", "タスクの一覧", "下のタスクを並べる"),
+    nodeType("component-agent", "人・AI agent", "担当に選べる"),
   ];
 }
 
@@ -1411,6 +1429,7 @@ function HelpModal({ close }: { close: () => void }): React.ReactElement {
           <span><kbd>Shift+Enter</kbd>Navigate: edit all text / Edit: newline</span>
           <span><kbd>{primaryKeyLabel}+Enter</kbd>Keep text, next node and edit</span>
           <span><kbd>{primaryKeyLabel}+C / X / V</kbd>Navigate: nodes / Edit: text</span>
+          <span><kbd>B</kbd>Open or close the fields of a task beside its card</span>
           <span><kbd>[</kbd><kbd>]</kbd>Scope</span>
           <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Mode</span>
           <span><kbd>-</kbd><kbd>=</kbd>Zoom</span>
@@ -1430,7 +1449,8 @@ function WorkbenchApp(): React.ReactElement {
   const [theme, setViewerTheme] = useViewerTheme();
   const [tool, setTool] = useState<ToolId>("select");
   const [modal, setModal] = useState<ModalId>(null);
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  // Inspector starts hidden; the side tab opens it.
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(true);
   const [progressiveOpen, setProgressiveOpen] = useState(false);
   const [progressiveMode, setProgressiveMode] = useState<ProgressiveMode>("gui");
   const activeRootLabel = cleanSelectedLabel(snapshot.selected);
@@ -1476,7 +1496,6 @@ function WorkbenchApp(): React.ReactElement {
         mode={progressiveMode}
         activeRootLabel={activeRootLabel}
       />
-      <ScatterToolbar visible={snapshot.surface === "Scatter"} />
       <RightPanel
         snapshot={snapshot}
         tool={tool}
@@ -1485,8 +1504,9 @@ function WorkbenchApp(): React.ReactElement {
         setCollapsed={setInspectorCollapsed}
       />
       <BottomControls snapshot={snapshot} openModal={setModal} />
-      <div className="wb-toast">{snapshot.status}</div>
+      <div className={observingNetwork ? "wb-toast wb-network-status" : "wb-toast"}>{snapshot.status}</div>
       <ViewerFilterCount />
+      {snapshot.presentation && <NodeOverlay key={snapshot.scope} presentation={snapshot.presentation} hidden={[snapshot.mapId, snapshot.scope]} />}
       {modalContent}
     </div>
   );

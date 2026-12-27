@@ -30,8 +30,9 @@ const DIRECTIONS = new Set<SavedSurfaceView["direction"]>(["left/right", "left",
 const SPACES = new Set<SavedSurfaceView["space"]>(["tight", "normal", "loose"]);
 const SHAPES = new Set<NonNullable<SurfaceNodeView["shape"]>>(["rect", "diamond", "rounded"]);
 
-/** ここで定義: MapSurface.surfaceView の保存形。direction と space だけを持つ。 */
+/** ここで定義: MapSurface.surfaceView の保存形。 */
 export interface SavedSurfaceView {
+  disperse?: NonNullable<MapSurface["surfaceView"]>["disperse"];
   direction: "left/right" | "left" | "right" | "up/down" | "up" | "down";
   space: "tight" | "normal" | "loose";
 }
@@ -351,7 +352,12 @@ function readSurfaceView(surfaceKey: string, raw: unknown): SavedSurfaceView | u
   if (!DIRECTIONS.has(source.direction) || !SPACES.has(source.space)) {
     throw new Error(`Surface ${surfaceKey} has an invalid surfaceView.`);
   }
-  return { direction: source.direction, space: source.space };
+  const { direction, space, disperse } = source;
+  if (disperse === undefined) return { direction, space };
+  if (!disperse || !["force", "circular"].includes(disperse.placement) || typeof disperse.neighbourEmphasis !== "boolean") {
+    throw new Error(`Surface ${surfaceKey} has invalid Disperse options.`);
+  }
+  return { direction, space, disperse: { ...disperse } };
 }
 
 function copyCoordinate(

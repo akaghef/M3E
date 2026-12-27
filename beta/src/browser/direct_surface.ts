@@ -1,12 +1,14 @@
 import type { GraphLink, TreeNode } from "../shared/types";
 import type { LayoutNodePosition, LayoutResult } from "../shared/layout_port";
 import { ownsBox, resolvePainter, type NodeDerivedValue } from "../rendering/node_draw_registry";
+import { branchColor } from "../shared/design_tokens";
 import type { DirectTheme } from "../rendering/paint_factory";
 import type { DirectAnnotation, DirectEdge, DirectNode, DirectSceneRequest } from "../rendering/direct_types";
 import { componentKind, tabularProps } from "../rendering/component_kind";
 import { latexOf } from "../rendering/latex_paint";
 import { tableModelFromChildren } from "../rendering/tabular_paint";
 import type { AgentPaintPayload, FolderPreviewPayload } from "../rendering/paint_payloads";
+import type { PaintContext } from "../rendering/paint_context";
 import type { TableViewChild } from "./table_view";
 import { resolveNodeDetailsPreview } from "../shared/node_details_preview";
 
@@ -22,7 +24,6 @@ export interface DirectCollectHooks {
   dropTargetId: string | null;
   collapsedIds: ReadonlySet<string>;
   selectedLinkId: string | null;
-  palette: readonly string[];
   nodeHitHeight: number;
   label(node: TreeNode): string;
   children(id: string): string[];
@@ -37,9 +38,11 @@ export interface DirectCollectHooks {
   badge(node: TreeNode): string;
   collapsedCount(node: TreeNode): number | undefined;
   styleAttributes(node: TreeNode): Record<string, string | undefined>;
+  /** What the painter reads besides the node. Called only when the resolved painter sets fieldContext. */
+  fieldContext?(node: TreeNode): PaintContext | undefined;
   scriptNode(id: string): { visible: boolean; color: string | null };
   scriptEdge(source: string, target: string, linkId?: string | null): boolean;
-  dimmed(id: string): boolean;
+  dimmed(id: string, kind?: "node" | "link"): boolean;
   parentPath(parent: LayoutNodePosition, child: LayoutNodePosition): { d: string; labelX: number; labelY: number; sourceSide?: string; targetSide?: string };
   linkEnds(source: LayoutNodePosition, target: LayoutNodePosition, link: GraphLink): {
     source: { x: number; y: number; side?: string };
@@ -131,6 +134,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     nodes.push({
       id,
       text,
+      rawText,
       body: node.details || "",
       hasDetails: Boolean(resolveNodeDetailsPreview(node, hooks.stateNodes)),
       nodeType: node.nodeType || "text",
@@ -152,8 +156,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       table,
       agent,
       preview: hooks.preview(id, visual, place.h) ?? undefined,
-      derived: hooks.derived(node),
       theme: hooks.theme,
+      ...((painter.fieldContext && hooks.fieldContext?.(node)) || { derived: hooks.derived(node) }),
     });
   }
   const visible = new Set(nodes.map((node) => node.id));
@@ -184,7 +188,7 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
         if (edgeShown) hooks.onParent?.(node.id, childId);
         const routed = hooks.parentPath(place, child);
         const depth = place.depth || 0;
-        const color = style["m3e:edge-color"] || hooks.theme.edgeOverride || hooks.palette[(depth + index) % hooks.palette.length] || hooks.theme.accent;
+        const color = style["m3e:edge-color"] || branchColor(hooks.theme, depth + index);
         const dash = style["m3e:edge-style"] === "dashed" ? [10, 6] : style["m3e:edge-style"] === "dotted" ? [3, 3] : [];
         const id = `edge:${node.id}:${childId}`;
         edges.push({
@@ -219,6 +223,8 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     if ((!hooks.runtime(source.id) && !hooks.inScope(source.id)) || (!hooks.runtime(target.id) && !hooks.inScope(target.id))) continue;
     if (sourceId === targetId) continue;
     const linkShown = hooks.scriptEdge(sourceId, targetId, link.id);
+    // A filtered link stays selectable, but contributes no visible relationship.
+    const visibleLink = linkShown && !hooks.dimmed(link.id, "link") && !hooks.dimmed(sourceId) && !hooks.dimmed(targetId);
     const surfaceKey = link.id;
     if (linkShown) hooks.onGraph?.(surfaceKey, link, sourceId, targetId);
     if (seenLinks.has(surfaceKey)) continue;
@@ -227,16 +233,16 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
       const line = hooks.scatterLine(sourcePos, targetPos);
       const label = (link.label || link.relationType || "").trim();
       edges.push({
-        id: link.id, kind: "graph-link",
+        id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink,
         d: `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`,
         sourceNodeId: sourceId, targetNodeId: targetId,
-        color: link.color || hooks.theme.edgeOverride || "#555555",
+        color: link.color || hooks.theme.line,
         width: 4,
         label: label || undefined,
         labelX: line.mx, labelY: line.my - 10,
         direction: link.direction || "forward",
         dash: link.style === "dashed" ? [8, 6] : [],
-        opacity: (link.style === "soft" ? 0.7 : 0.95) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
+        opacity: (link.style === "soft" ? 0.7 : 0.95) * (visibleLink ? 1 : 0.18),
         selected: hooks.selectedLinkId === link.id,
       });
       continue;
@@ -259,16 +265,16 @@ export function collectDirectScene(hooks: DirectCollectHooks): DirectSceneReques
     const d = hooks.linkPath(ends.source, ends.target, wave);
     const labelPoint = hooks.linkLabel(ends.source, ends.target, wave);
     const depth = sourcePos.depth || 0;
-    const color = link.color || hooks.theme.edgeOverride || hooks.palette[Math.abs(Math.round(depth * 31 + (targetPos.depth || 0) * 17 + sourcePos.y + targetPos.y)) % hooks.palette.length] || hooks.theme.accent;
+    const color = link.color || branchColor(hooks.theme, depth * 31 + (targetPos.depth || 0) * 17 + sourcePos.y + targetPos.y);
     const label = (link.label || link.relationType || "").trim();
     edges.push({
-      id: link.id, kind: "graph-link", d,
+      id: link.id, kind: "graph-link", relationType: link.relationType, visible: visibleLink, d,
       sourceNodeId: sourceId, targetNodeId: targetId, color, width: 3,
       label: label || undefined,
       labelX: labelPoint.x, labelY: labelPoint.y - 12 - Math.abs(wave) * 0.35 - 10,
       direction: link.direction || "forward",
       dash: link.style === "dashed" ? [8, 6] : [],
-      opacity: (link.style === "soft" ? 0.7 : 1) * (hooks.dimmed(sourceId) || hooks.dimmed(targetId) || !linkShown ? 0.18 : 1),
+      opacity: (link.style === "soft" ? 0.7 : 1) * (visibleLink ? 1 : 0.18),
       selected: hooks.selectedLinkId === link.id,
     });
   }

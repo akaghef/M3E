@@ -48,7 +48,7 @@
         "beta/src/shared/ot_force.ts", "beta/src/shared/webcola.ts", "beta/src/shared/view_filter*.ts",
         "beta/src/shared/tree_grab.ts", "beta/src/shared/reorder_insertion.ts", "beta/src/shared/parent_child_edge_adapter.ts",
         "beta/src/shared/clipboard_subtree.ts", "beta/src/node/attribution.ts", "beta/src/shared/concreteness_axis.ts", "beta/src/shared/graph_link_attributes.ts",
-        "beta/viewer.css", "beta/viewer.html", "beta/home.html", "beta/artifacts.html", "beta/public/**",
+        "beta/src/shared/design_tokens.ts", "beta/src/shared/agent_node.css", "beta/viewer.css", "beta/viewer.html", "beta/home.html", "beta/artifacts.html", "beta/public/**",
         "beta/tests/fixtures/edge-port-golden/**", "beta/tests/fixtures/layout-golden/**"
       ],
       "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
@@ -60,7 +60,8 @@
         "tests/unit/tree_grab*", "tests/unit/reorder_insertion*", "tests/unit/view_filter*", "tests/unit/pinch_zoom*",
         "tests/unit/inline_node_editor*", "tests/unit/clipboard_subtree*", "tests/unit/concreteness_axis*",
         "tests/unit/graph_link_attributes*", "tests/unit/save_*", "tests/unit/autosave_status*", "tests/unit/markdown_renderer*",
-        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*", "tests/unit/image_*", "tests/unit/paint_*", "tests/unit/direct_*"
+        "tests/unit/node_attribution*", "tests/unit/structural_delta_work*", "tests/unit/scope_view_client*", "tests/unit/image_*", "tests/unit/paint_*", "tests/unit/direct_*",
+        "tests/unit/design_tokens*", "tests/unit/money_card_paint*", "tests/unit/agent_icon_appearance*"
       ]
     },
     {

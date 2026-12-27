@@ -15,18 +15,46 @@ if [[ -z "${M3E_HOME:-}" ]]; then
 fi
 # The record store's Neo4j on this device (loopback only). The password stays in a 0600 file;
 # only its path is passed, so no secret appears in the environment or a process listing.
-export M3E_NEO4J_BOLT="${M3E_NEO4J_BOLT:-bolt://127.0.0.1:7687}"
-export M3E_NEO4J_USER="${M3E_NEO4J_USER:-neo4j}"
-if [[ -z "${M3E_NEO4J_PASSWORD_FILE:-}" && -z "${M3E_NEO4J_PASSWORD:-}" && -f "$M3E_HOME/secrets/neo4j-password" ]]; then
-  export M3E_NEO4J_PASSWORD_FILE="$M3E_HOME/secrets/neo4j-password"
+# Supports physical Beta/Final Neo4j separation (P0-4): prefer M3E_NEO4J_BOLT, then
+# M3E_BETA_NEO4J_BOLT, then a provisioned beta instance (instances/beta, default port 7689),
+# falling back to the legacy shared 7687 instance until the operator provisions beta Neo4j.
+BETA_NEO4J_CONF="$M3E_HOME/neo4j/instances/beta/conf/neo4j.conf"
+BETA_NEO4J_PROVISIONED=0
+if [[ -z "${M3E_NEO4J_BOLT:-}" ]]; then
+  if [[ -n "${M3E_BETA_NEO4J_BOLT:-}" ]]; then
+    export M3E_NEO4J_BOLT="$M3E_BETA_NEO4J_BOLT"
+    BETA_NEO4J_PROVISIONED=1
+  elif [[ -f "$BETA_NEO4J_CONF" ]]; then
+    beta_bolt_addr="$(sed -n 's/^server\.bolt\.listen_address=//p' "$BETA_NEO4J_CONF" | tail -n 1)"
+    export M3E_NEO4J_BOLT="bolt://${beta_bolt_addr:-127.0.0.1:7689}"
+    BETA_NEO4J_PROVISIONED=1
+  else
+    export M3E_NEO4J_BOLT="bolt://127.0.0.1:7687"
+  fi
+fi
+export M3E_NEO4J_USER="${M3E_NEO4J_USER:-${M3E_BETA_NEO4J_USER:-neo4j}}"
+if [[ -z "${M3E_NEO4J_DATABASE:-}" && -n "${M3E_BETA_NEO4J_DATABASE:-}" ]]; then
+  export M3E_NEO4J_DATABASE="$M3E_BETA_NEO4J_DATABASE"
+fi
+if [[ -z "${M3E_NEO4J_PASSWORD_FILE:-}" && -z "${M3E_NEO4J_PASSWORD:-}" ]]; then
+  if [[ -n "${M3E_BETA_NEO4J_PASSWORD_FILE:-}" ]]; then
+    export M3E_NEO4J_PASSWORD_FILE="$M3E_BETA_NEO4J_PASSWORD_FILE"
+  elif [[ "$BETA_NEO4J_PROVISIONED" == "1" && -f "$M3E_HOME/secrets/neo4j-beta-password" ]]; then
+    export M3E_NEO4J_PASSWORD_FILE="$M3E_HOME/secrets/neo4j-beta-password"
+  elif [[ -f "$M3E_HOME/secrets/neo4j-password" ]]; then
+    export M3E_NEO4J_PASSWORD_FILE="$M3E_HOME/secrets/neo4j-password"
+  fi
 fi
 export M3E_SEED_DB_PATH="${M3E_SEED_DB_PATH:-$M3E_HOME/seeds/core-seed.sqlite}"
 export M3E_CHANNEL="${M3E_CHANNEL:-beta}"
-export M3E_WORKSPACE_ID="${M3E_WORKSPACE_ID:-ws_REMH1Z5TFA7S93R3HA0XK58JNR}"
-export M3E_WORKSPACE_LABEL="${M3E_WORKSPACE_LABEL:-Akaghef-personal}"
-export M3E_MAP_ID="${M3E_MAP_ID:-map_BG9BZP6NRDTEH1JYNDFGS6S3T5}"
-export M3E_MAP_LABEL="${M3E_MAP_LABEL:-開発}"
-export M3E_MAP_SLUG="${M3E_MAP_SLUG:-beta-dev}"
+# Beta is the test channel: everyday data (Akaghef-personal) runs on Final, so the default
+# workspace is the test workspace. A local-mode workspace must not be opened by two servers
+# on one device (Channel_Release_Policy.md).
+export M3E_WORKSPACE_ID="${M3E_WORKSPACE_ID:-sandbox}"
+export M3E_WORKSPACE_LABEL="${M3E_WORKSPACE_LABEL:-Sandbox}"
+export M3E_MAP_ID="${M3E_MAP_ID:-akaghef-beta}"
+export M3E_MAP_LABEL="${M3E_MAP_LABEL:-Akaghef-Beta}"
+export M3E_MAP_SLUG="${M3E_MAP_SLUG:-akaghef-beta}"
 export M3E_DATA_DIR="${M3E_DATA_DIR:-$M3E_HOME/workspaces/$M3E_WORKSPACE_ID}"
 export M3E_DB_FILE="${M3E_DB_FILE:-data.sqlite}"
 export M3E_PORT="$PORT"

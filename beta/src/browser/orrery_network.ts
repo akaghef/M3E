@@ -1,3 +1,4 @@
+import type { Theme } from "../shared/design_tokens";
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
@@ -38,6 +39,7 @@ export class OrreryNetwork {
   private frame = 0;
   private stream: EventSource | null = null;
   private canvasObservation = false;
+  private liveView?: (snapshot: OrrerySnapshot | null, connected: boolean) => void;
   private observationAvailable = false;
   private abort: AbortController | null = null;
   private generation = 0;
@@ -57,7 +59,8 @@ export class OrreryNetwork {
 
   constructor(private readonly host: NetworkHost) {
     this.toggle.id = "orrery-network-toggle";
-    this.toggle.textContent = "NETWORK";
+    this.toggle.textContent = "Map + Network";
+    this.toggle.title = "マップに通信を重ねて表示";
     this.toggle.type = "button";
     this.toggle.className = "wb-pill";
     this.toggle.setAttribute("aria-pressed", "false");
@@ -111,23 +114,23 @@ export class OrreryNetwork {
     const style = document.createElement("style");
     style.textContent = `
       #orrery-network-toggle{min-height:32px;padding:0 10px;border-radius:7px;font-weight:650}
-      #orrery-network-toggle[aria-pressed="true"]{background:#e9ddff;color:#6d31f5}
-      #orrery-network-panel{position:fixed;right:16px;bottom:36px;width:min(360px,45vw);max-height:55vh;overflow:auto;background:var(--panel-bg,#fff);color:var(--text-color,#243044);border:1px solid #8494ab;border-radius:10px;padding:12px;z-index:45;font:12px system-ui;box-shadow:0 4px 18px #0002}
+      #orrery-network-toggle[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent-ink)}
+      #orrery-network-panel{position:fixed;right:16px;bottom:36px;width:min(360px,45vw);max-height:55vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:10px;padding:12px;z-index:45;font:12px system-ui;box-shadow:var(--shadow-high)}
       #orrery-network-panel[hidden]{display:none} #orrery-network-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui} #orrery-network-panel label{display:block} #orrery-network-panel button{margin:5px 4px 5px 0} #orrery-network-status{display:block;font-weight:650}
-      [data-orrery-node-id]{cursor:grab;--agent-color:#8297b3;--agent-color-ink:#425979;--agent-awaiting:#e5b91f}
-      [data-orrery-node-id].orrery-selected{filter:drop-shadow(0 0 4px #3c8dff)}
-      [data-orrery-node-id] .agent-card-outer{fill:#fff;stroke:var(--agent-color);stroke-width:2}
-      [data-orrery-node-id] .agent-card-attention{stroke:#e5b91f;stroke-width:3}
-      [data-orrery-node-id] .agent-card-surface{fill:#f8fafc;stroke:#9aa9bc}
-      [data-orrery-node-id] text{fill:#243044;font-family:system-ui}
-      [data-orrery-node-id] .agent-card-rule{stroke:#9aa9bc}
-      [data-orrery-node-id] .agent-card-pet-placeholder{fill:#e8edf5;stroke:#9aa9bc}
-      [data-orrery-node-id] .agent-card-semantic-dot{fill:#8297b3}
-      .orrery-device-boundary{--agent-normal:#3978d4;--agent-unset:#ffffff;pointer-events:none}
-      .orrery-device-boundary rect{fill:none;stroke:var(--agent-normal);stroke-width:1.6}
-      .orrery-device-boundary[data-orrery-semantic="unset"] rect{stroke:var(--agent-unset);filter:drop-shadow(0 0 .8px #687181)}
-      .orrery-device-boundary text{fill:#243044;font:600 13px system-ui}
-      .orrery-flow-mark{fill:var(--agent-normal,#3978d4);stroke:#245ca8;stroke-width:1;pointer-events:none}
+      [data-orrery-node-id]{cursor:grab;--agent-color:var(--state-unset);--agent-color-ink:var(--state-unset-ink)}
+      [data-orrery-node-id].orrery-selected{filter:drop-shadow(0 0 4px var(--accent))}
+      [data-orrery-node-id] .agent-card-outer{fill:var(--node);stroke:var(--agent-color);stroke-width:2}
+      [data-orrery-node-id] .agent-card-attention{stroke:var(--state-awaiting);stroke-width:3}
+      [data-orrery-node-id] .agent-card-surface{fill:var(--tint);stroke:var(--rule)}
+      [data-orrery-node-id] text{fill:var(--ink);font-family:system-ui}
+      [data-orrery-node-id] .agent-card-rule{stroke:var(--rule)}
+      [data-orrery-node-id] .agent-card-pet-placeholder{fill:var(--tint);stroke:var(--rule)}
+      [data-orrery-node-id] .agent-card-semantic-dot{fill:var(--agent-color)}
+      .orrery-device-boundary{pointer-events:none}
+      .orrery-device-boundary rect{fill:none;stroke:var(--state-normal);stroke-width:1.6}
+      .orrery-device-boundary[data-orrery-semantic="unset"] rect{stroke:var(--state-unset)}
+      .orrery-device-boundary text{fill:var(--ink);font:600 13px system-ui}
+      .orrery-flow-mark{fill:var(--state-normal);stroke:var(--state-normal-ink);stroke-width:1;pointer-events:none}
     `;
     document.head.append(style);
     // Capture before legacy authoring listeners. The runtime owner never hands its IDs to them.
@@ -152,7 +155,7 @@ export class OrreryNetwork {
       }, true);
     }
     document.addEventListener("keydown", event => {
-      if (!this.enabled || !this.selected) return;
+      if (this.liveView || !this.enabled || !this.selected) return;
       if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable=true]")) {
         // Keep native input behavior (including range arrows), but never let it
         // reach the Viewer's document-level authoring shortcuts.
@@ -166,7 +169,18 @@ export class OrreryNetwork {
       if (event.key === "Escape") { this.selected = null; this.updateDetail(); host.render(); }
       event.preventDefault(); event.stopImmediatePropagation();
     }, true);
+    // The ad hoc view, map overlay and Agent Pane share one EventSource.
+    window.addEventListener("m3e:observe-network", event => {
+      const { render, signal } = (event as CustomEvent).detail;
+      this.liveView = render;
+      signal.addEventListener("abort", () => {
+        if (this.liveView === render) { this.liveView = undefined; this.syncObservation(); }
+      }, { once: true });
+      this.syncObservation();
+      if (this.snapshot) render(this.snapshot, this.observationAvailable);
+    });
     window.addEventListener("pagehide", () => this.disconnect());
+    window.addEventListener("pageshow", event => { if (event.persisted) this.syncObservation(); });
     if (new URLSearchParams(location.search).get("network") === "1") this.setEnabled(true);
   }
 
@@ -191,30 +205,35 @@ export class OrreryNetwork {
   }
 
   private syncObservation(): void {
-    if (!this.enabled && !this.canvasObservation) {
+    if (!this.enabled && !this.canvasObservation && !this.liveView) {
       this.disconnect();
       this.snapshot = null;
     } else if (!this.stream) {
       const generation = this.generation;
       this.transport = "connecting";
-      this.abort = new AbortController();
-      void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
-        if (!response.ok) throw new Error("runtime_unavailable");
-        return response.json();
-      }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
-        if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
-      });
+      // The SSE handshake carries the initial snapshot. Only the legacy overlay
+      // and Agent Pane need the separate bootstrap request.
+      if (!this.liveView) {
+        this.abort = new AbortController();
+        void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
+          if (!response.ok) throw new Error("runtime_unavailable");
+          return response.json();
+        }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
+          if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
+        });
+      }
       this.stream = new EventSource("/api/orrery/events");
       this.stream.addEventListener("snapshot", event => {
         if (generation !== this.generation) return;
         try { this.accept(JSON.parse((event as MessageEvent).data)); }
-        catch { this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
+        catch { this.observationAvailable = false; this.liveView?.(this.snapshot, false); this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
       });
       this.stream.onerror = () => {
         if (generation !== this.generation) return;
         this.observationAvailable = false;
         this.host.observe?.(null);
         this.transport = "disconnected — last observation retained";
+        this.liveView?.(this.snapshot, false);
         this.updateDetail();
       };
     }
@@ -241,6 +260,7 @@ export class OrreryNetwork {
     this.snapshot = next;
     this.observationAvailable = true;
     this.transport = next.sources.map(source => `${source.hostId}: ${source.state}`).join(" · ") || "no observation source";
+    this.liveView?.(next, true);
     if (this.canvasObservation) this.host.observe?.(next);
     if (this.flowReady) this.queueFlows(next.evidence.filter(evidence => !previous.has(evidence.id)));
     this.flowReady = true;
@@ -298,6 +318,19 @@ export class OrreryNetwork {
       result.totalWidth = Math.max(result.totalWidth, node.x + node.w / 2 + 80);
       result.totalHeight = Math.max(result.totalHeight, node.y + node.h / 2 + 80);
     }
+    // The initial host grid is axis aligned. Give long links a separate arc
+    // so they remain visible and selectable past the intervening cards.
+    for (const id of this.projection.runtimeLinkIds) {
+      const link = this.projection.state.links?.[id];
+      if (!link) continue;
+      const a = result.pos[link.sourceNodeId], b = result.pos[link.targetNodeId];
+      if (!a || !b) continue;
+      if (a.y === b.y && Math.abs(a.x - b.x) > a.w + b.w) {
+        link.sourcePort = link.targetPort = a.x < b.x ? "top" : "bottom";
+      } else if (a.x === b.x && Math.abs(a.y - b.y) > a.h + b.h) {
+        link.sourcePort = link.targetPort = a.y < b.y ? "right" : "left";
+      }
+    }
     return result;
   }
 
@@ -346,15 +379,15 @@ export class OrreryNetwork {
   }
 
   /** Device boundaries and flow marks in world space. Not placed by a node painter. */
-  paintChrome(): PaintCommand[] {
+  paintChrome(theme: Theme): PaintCommand[] {
     if (!this.enabled || !this.projection) return [];
     const commands: PaintCommand[] = [];
     for (const frame of this.deviceFrames()) {
-      const stroke = frame.semantic === "unset" ? "#ffffff" : "#3978d4";
+      const stroke = theme.states[frame.semantic === "unset" ? "unset" : "normal"].line;
       commands.push(pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 16), paintStyle({
         fill: "none", stroke, width: 1.6,
       }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: false }));
-      commands.push(textCommand(frame.hostId, frame.x + 12, frame.y + 16, 13, paintStyle({ fill: "#243044" }), {
+      commands.push(textCommand(frame.hostId, frame.x + 12, frame.y + 16, 13, paintStyle({ fill: theme.ink }), {
         font: fontCss(13, 600), editorBody: false,
       }));
     }
@@ -366,7 +399,7 @@ export class OrreryNetwork {
       const point = this.edgePoint(flow.linkId, t);
       if (!point) continue;
       commands.push(pathCommand(circlePath(point.x, point.y, 6), paintStyle({
-        fill: "#3978d4", stroke: "#245ca8", width: 1,
+        fill: theme.states.normal.line, stroke: theme.states.normal.ink, width: 1,
       }), { x: point.x - 8, y: point.y - 8, width: 16, height: 16 }, { editorBody: false }));
     }
     return commands;

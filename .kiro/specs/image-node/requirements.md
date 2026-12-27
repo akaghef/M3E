@@ -119,7 +119,7 @@ akaghef。Swingby の機体の CAD で、どの Assembly（CAD の組立品。�
 3. 通常の Beta で、人の操作を確かめる。画像のファイルを node の上に落とすと、その node の子に画像 node ができること。貼り付けると、選んでいる node の子にできること。画像 node の上に落とすと画像だけが替わり、名前と `m3e:consist-of` の relation edge が残ること。どれも 1 回の undo で戻ること。
 4. 二つの端末と remote で、片方で作った画像 node が、もう片方で pull したあとに画像つきで描かれること。blob が remote に届く前に、その blob を参照する Command が確定しないこと。
 5. 1 件の画像 node を push したときに運ぶ byte 数と問い合わせの数が、workspace の blob の総数を変えても変わらないことを試験で確かめる。
-6. 受入には CAD の実際の画像を使う。Swingby の CAD の画像はリポジトリに入れない。自動テストは生成した画像を使う。
+6. 受入には CAD の実際の画像を使う。Swingby の CAD の画像はリポジトリに入れない（[Decision_Pool 2026-12-23-004](../../../docs/06_Operations/Decision_Pool.md#2026-12-23-004)）。自動テストは生成した画像を使う。
 7. どの Surface View に切り替えても、画像 node の画像と名前が見えることを、自動の試験と通常の Beta で確かめる。読み込み中と、画像が無いときの表示も同じとする。
 8. 仮想候補の 2 件は、表し方が決まるまでふつうの画像 node として作る。図面は、Assembly とつなぐ relationType が決まるまで受入例から外す。
 

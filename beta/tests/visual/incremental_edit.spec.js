@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const {test,expect}=require("@playwright/test");
 const { nodeClass, rememberNode, rememberedNode, nodeWidth, edgePathByTarget, nodeWorld, nodeText, graphLinkPath } = require("../paint_scene");
 const {keysBetween}=require("../../dist/shared/record_model/order_key.js");
@@ -34,7 +35,7 @@ for(const renderer of ["svg","webgl"]) {
       await expect(page.locator("#board")).toHaveAttribute("data-ready","true");
       await expect(page.locator("#meta")).toContainText("nodes: 307");
       if(renderer==="webgl") await expect.poll(()=>page.evaluate(()=>Boolean(window.__m3eWebGLProjection?.getDebugState().active))).toBe(true);
-      await expect(page.getByTestId("workbench-right-panel")).toBeVisible();
+      await openInspector(page);
       await page.locator("#board").focus();
       await expect(page.locator("#board")).toBeFocused();
       await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowDown");

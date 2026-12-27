@@ -7,15 +7,12 @@
     <title>M3E</title>
         <script>
           (() => {
+            let theme = "light";
             try {
-              const storedTheme = localStorage.getItem("m3e:viewer-theme");
-              const theme = storedTheme === "light" || storedTheme === "dark" || storedTheme === "neon" ? storedTheme : "neon";
-              document.documentElement.dataset.theme = theme;
-              document.documentElement.style.colorScheme = theme;
-            } catch {
-              document.documentElement.dataset.theme = "neon";
-              document.documentElement.style.colorScheme = "dark";
-            }
+              if (localStorage.getItem("m3e:viewer-theme") === "dark") theme = "dark";
+            } catch { /* Storage may be unavailable. The light theme stands. */ }
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.style.colorScheme = theme;
           })();
         </script>
         <link rel="stylesheet" href="./viewer.css" />
@@ -67,6 +64,9 @@
           <button id="scope-nav-btn" class="mode-btn" type="button" aria-expanded="false" title="Open scope navigator">Scopes</button>
           <button id="local-fs-toggle" class="mode-btn" type="button" aria-expanded="false" title="Open local files">Files</button>
           <button id="component-meeting-card" class="mode-btn" type="button" aria-pressed="false" title="選択したノードの会議カード表示を切り替える" data-edit-only>会議カード</button>
+          <button id="component-task" class="mode-btn" type="button" aria-pressed="false" data-edit-only>タスク</button>
+          <button id="component-task-list" class="mode-btn" type="button" aria-pressed="false" data-edit-only>タスクの一覧</button>
+          <button id="component-agent" class="mode-btn" type="button" aria-pressed="false" data-edit-only>人・AI agent</button>
           <button id="component-tabular-toggle" class="mode-btn" type="button" aria-pressed="false" title="Toggle tabular component on selected node" data-edit-only>Tabular</button>
           <button id="pen-tool" class="tool-btn" type="button" aria-label="Pen tool" aria-pressed="false" title="Pen tool (Shift+P)" data-edit-only>Pen</button>
           <div class="import-wrap" data-edit-only>
@@ -101,12 +101,9 @@
           <button id="v4-panel-btn" class="mode-btn" type="button">V4</button>
         </div>
         <div id="scatter-toolbar" class="scatter-toolbar" role="toolbar" aria-label="Disperse tools" hidden data-edit-only>
-          <button id="scatter-normal" class="scatter-tool-btn is-active" type="button" title="Normal">Normal</button>
-          <button id="scatter-add-node" class="scatter-tool-btn" type="button" title="Add node">Add Node</button>
-          <button id="scatter-add-edge" class="scatter-tool-btn" type="button" title="Add edge">Add Edge</button>
-          <button id="scatter-colorize" class="scatter-tool-btn" type="button" title="Colorize">Colorize</button>
-          <button id="scatter-delete" class="scatter-tool-btn" type="button" title="Delete">Delete</button>
-          <span class="toolbar-sep" aria-hidden="true">|</span>
+          <button id="scatter-force" class="scatter-tool-btn" type="button" aria-pressed="true">Force</button>
+          <button id="scatter-circular" class="scatter-tool-btn" type="button" aria-pressed="false">Circular</button>
+          <button id="scatter-neighbours" class="scatter-tool-btn" type="button" aria-pressed="false">近傍の強調</button>
           <button id="scatter-animate" class="scatter-tool-btn" type="button" aria-pressed="false" title="Animate force layout (A)">Animate</button>
           <button id="scatter-collapse" class="scatter-tool-btn" type="button" title="選択したノードの子孫を折り畳む・展開する">折り畳み・展開</button>
           <button id="scatter-reflow" class="scatter-tool-btn" type="button" title="Reflow with force layout">Reflow</button>
@@ -352,6 +349,7 @@
               <div class="cheatsheet-row"><kbd>F2</kbd><span>Edit (select all)</span></div>
               <div class="cheatsheet-row"><kbd>Tab</kbd><span>Add child</span></div>
               <div class="cheatsheet-row"><kbd>Delete</kbd><span>Delete node</span></div>
+              <div class="cheatsheet-row"><kbd>B</kbd><span>項目の木（Tree）</span></div>
               <div class="cheatsheet-row"><kbd>Mod+Enter</kbd><span>Next &amp; edit</span></div>
               <div class="cheatsheet-row"><kbd>Alt+Enter</kbd> / <kbd>Alt+L</kbd><span>Edit edge label</span></div>
             </div>

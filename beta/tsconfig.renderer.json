@@ -14,6 +14,7 @@
     "src/browser/viewer_theme.ts",
     "src/browser/webgl_projection.ts",
     "src/browser/orrery_network.ts",
+    "src/browser/orrery_projection.ts",
     "src/browser/agent_activity_overlay.ts",
     "src/browser/agent_pane.ts",
     "src/browser/viewer-filter-scene.ts",

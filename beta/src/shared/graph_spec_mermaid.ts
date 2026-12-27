@@ -1,3 +1,4 @@
+import { THEMES } from "./design_tokens";
 import {
   GRAPH_SPEC_END,
   GRAPH_SPEC_START,
@@ -13,6 +14,10 @@ export interface GraphSpecMermaidOptions {
 
 const START_NODE = "__m3e_start";
 const END_NODE = "__m3e_end";
+
+// Mermaid text leaves M3E, so it carries the values of the light theme.
+const theme = THEMES.light;
+const classDef = (name: string, fill: string, stroke: string): string => `  classDef ${name} fill:${fill},stroke:${stroke},stroke-width:1px;`;
 
 export function graphSpecToMermaid(spec: GraphSpec, options: GraphSpecMermaidOptions = {}): string {
   const direction = options.direction ?? "LR";
@@ -46,10 +51,10 @@ export function graphSpecToMermaid(spec: GraphSpec, options: GraphSpecMermaidOpt
   }
 
   lines.push(
-    "  classDef router fill:#fff7d6,stroke:#8a6d1f,stroke-width:1px;",
-    "  classDef subsystem fill:#e9f2ff,stroke:#3569a8,stroke-width:1px;",
-    "  classDef sideEffect fill:#ffecec,stroke:#b44747,stroke-width:1px;",
-    "  classDef terminal fill:#eaf7ea,stroke:#3f7d3f,stroke-width:1px;",
+    classDef("router", theme.tint, theme.scopeLine),
+    classDef("subsystem", theme.lineSoft, theme.line),
+    classDef("sideEffect", theme.dangerSoft, theme.danger),
+    classDef("terminal", theme.states.done.soft, theme.states.done.line),
   );
 
   const classLines = classAssignments(spec.nodes, conditionalSources);

@@ -4,17 +4,30 @@
 //   record: after an intended write, save the scope's current nodes as the baseline.
 //   check:  compare the scope with the baseline; nodes that disappeared or whose text
 //           became empty, and GraphLinks that disappeared, are loss. Loss is reported through m3e_feedback (and a macOS
-//           notification with --notify) and exits 2. An unreachable server exits 3.
+//           notification with --notify) and exits 2. An unreachable server, workspace mismatch,
+//           or missing target exits 3.
 //
 // Reads go through the running app's MCP endpoint (m3e_get); the guard never writes map
 // content. Usage:
-//   node scripts/ops/map-loss-guard.mjs <record|check> --target <scope URI> --ledger <file>
-//        [--base http://localhost:4173] [--notify]
+//   node scripts/ops/map-loss-guard.mjs <record|check>
+//        --target <scope URI> [--ledger <file>]
+//        [--base URL | --port N | --channel final|beta]
+//        [--workspace <workspaceId>] [--map <mapId> --scope <scopeId|URI>] [--notify]
+//
+// Environment defaults (overridden by CLI flags):
+//   M3E_MAP_LOSS_GUARD_BASE / M3E_API_URL
+//   M3E_MAP_LOSS_GUARD_PORT / M3E_PORT
+//   M3E_MAP_LOSS_GUARD_CHANNEL (final -> 38482, beta -> 4173; default: final)
+//   M3E_MAP_LOSS_GUARD_WORKSPACE
+//   M3E_MAP_LOSS_GUARD_TARGET / M3E_MAP_LOSS_GUARD_SCOPE / M3E_MAP_LOSS_GUARD_MAP
+//   M3E_MAP_LOSS_GUARD_LEDGER
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+
+const CHANNEL_PORTS = {final: 38482, beta: 4173};
 
 const hash = text => crypto.createHash('sha256').update(text ?? '').digest('hex');
 
@@ -46,11 +59,27 @@ async function call(base, name, args) {
     body: JSON.stringify({name, arguments: args}),
   });
   const body = await response.json();
-  if (!body.ok) throw new Error(`${name}: ${body.error?.message ?? response.status}`);
+  if (!body.ok) {
+    const code = body.error?.code ? `[${body.error.code}] ` : '';
+    throw new Error(`${name}: ${code}${body.error?.message ?? response.status}`);
+  }
   return body;
 }
 
-export async function snapshot(base, target) {
+async function verifyWorkspace(base, expectedWorkspace) {
+  if (!expectedWorkspace) return;
+  const response = await fetch(`${base}/api/collab/config`);
+  if (!response.ok) throw new Error(`workspace check failed (HTTP ${response.status} at ${base}/api/collab/config)`);
+  const body = await response.json();
+  const actual = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+  if (!actual) throw new Error(`workspace check failed: ${base}/api/collab/config did not return workspaceId`);
+  if (actual !== expectedWorkspace) {
+    throw new Error(`workspace mismatch at ${base}: server serves "${actual}", expected "${expectedWorkspace}"`);
+  }
+}
+
+export async function snapshot(base, target, workspace) {
+  await verifyWorkspace(base, workspace);
   const nodes = {};
   const links = {};
   let offset = 0;
@@ -70,32 +99,88 @@ export async function snapshot(base, target) {
     linkOffset = linkOffset == null ? null : (page.next_link_offset ?? null);
     if (offset == null && linkOffset == null) break;
   }
-  return {target, revision, taken_at: new Date().toISOString(), nodes, links};
+  return {target, ...(workspace ? {workspace} : {}), revision, taken_at: new Date().toISOString(), nodes, links};
 }
 
-function parseArgs(argv) {
+function resolvePort(rawPort) {
+  if (!/^[1-9][0-9]*$/.test(String(rawPort))) throw new Error(`invalid port: ${rawPort}`);
+  const port = Number(rawPort);
+  if (port < 1 || port > 65535) throw new Error(`port out of range: ${rawPort}`);
+  return port;
+}
+
+function resolveTarget(target, scope, map) {
+  const raw = target || scope;
+  if (!raw) return undefined;
+  if (raw.startsWith('m3e://')) return raw;
+  if (map) return `m3e://maps/${encodeURIComponent(map)}/scopes/${encodeURIComponent(raw)}`;
+  return raw;
+}
+
+export function parseArgs(argv, env = process.env) {
   const [mode, ...rest] = argv;
-  const options = {mode, base: 'http://localhost:4173', notify: false};
+  const options = {
+    mode,
+    base: undefined,
+    port: undefined,
+    channel: undefined,
+    workspace: env.M3E_MAP_LOSS_GUARD_WORKSPACE?.trim() || undefined,
+    target: env.M3E_MAP_LOSS_GUARD_TARGET?.trim() || undefined,
+    scope: env.M3E_MAP_LOSS_GUARD_SCOPE?.trim() || undefined,
+    map: env.M3E_MAP_LOSS_GUARD_MAP?.trim() || undefined,
+    ledger: env.M3E_MAP_LOSS_GUARD_LEDGER?.trim() || undefined,
+    notify: false,
+  };
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === '--notify') options.notify = true;
-    else if (['--target', '--ledger', '--base'].includes(rest[i])) options[rest[i].slice(2)] = rest[++i];
-    else throw new Error(`unknown argument: ${rest[i]}`);
+    const arg = rest[i];
+    if (arg === '--notify') options.notify = true;
+    else if (['--target', '--scope', '--map', '--ledger', '--base', '--port', '--channel', '--workspace'].includes(arg)) {
+      const value = rest[++i];
+      if (value === undefined) throw new Error(`missing value for ${arg}`);
+      options[arg.slice(2)] = value;
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
   }
-  if (!['record', 'check'].includes(mode) || !options.target || !options.ledger) {
-    throw new Error('usage: map-loss-guard.mjs <record|check> --target <scope URI> --ledger <file> [--base URL] [--notify]');
+
+  let base = options.base;
+  if (base) {
+    base = base.replace(/\/+$/, '');
+  } else if (options.port !== undefined) {
+    base = `http://127.0.0.1:${resolvePort(options.port)}`;
+  } else if (options.channel !== undefined) {
+    const ch = options.channel.toLowerCase();
+    if (!(ch in CHANNEL_PORTS)) throw new Error(`unknown channel: ${options.channel} (use final or beta)`);
+    base = `http://127.0.0.1:${CHANNEL_PORTS[ch]}`;
+  } else if (env.M3E_MAP_LOSS_GUARD_BASE?.trim() || env.M3E_API_URL?.trim()) {
+    base = (env.M3E_MAP_LOSS_GUARD_BASE?.trim() || env.M3E_API_URL?.trim()).replace(/\/+$/, '');
+  } else if (env.M3E_MAP_LOSS_GUARD_PORT?.trim() || env.M3E_PORT?.trim()) {
+    base = `http://127.0.0.1:${resolvePort(env.M3E_MAP_LOSS_GUARD_PORT?.trim() || env.M3E_PORT?.trim())}`;
+  } else if (env.M3E_MAP_LOSS_GUARD_CHANNEL?.trim()) {
+    const ch = env.M3E_MAP_LOSS_GUARD_CHANNEL.trim().toLowerCase();
+    if (!(ch in CHANNEL_PORTS)) throw new Error(`unknown channel: ${ch} (use final or beta)`);
+    base = `http://127.0.0.1:${CHANNEL_PORTS[ch]}`;
+  } else {
+    base = `http://127.0.0.1:${CHANNEL_PORTS.final}`;
   }
-  return options;
+
+  const target = resolveTarget(options.target, options.scope, options.map);
+  if (!['record', 'check'].includes(mode) || !target || !options.ledger) {
+    throw new Error('usage: map-loss-guard.mjs <record|check> --target <scope URI> --ledger <file> [--base URL | --port N | --channel final|beta] [--workspace ID] [--map ID --scope ID] [--notify]');
+  }
+  return {mode, base, target, workspace: options.workspace, ledger: options.ledger, notify: options.notify};
 }
 
 const label = node => JSON.stringify(node.name);
 
-export async function main(argv) {
-  const options = parseArgs(argv);
+export async function main(argv, env = process.env) {
+  const options = parseArgs(argv, env);
   let current;
   try {
-    current = await snapshot(options.base, options.target);
+    current = await snapshot(options.base, options.target, options.workspace);
   } catch (error) {
-    console.error(`map-loss-guard: cannot read the scope (${error.message})`);
+    const wsNote = options.workspace ? ` workspace=${options.workspace}` : '';
+    console.error(`map-loss-guard: cannot read the scope at ${options.base}${wsNote} target=${options.target} (${error.message})`);
     return 3;
   }
   if (options.mode === 'record') {
@@ -116,6 +201,7 @@ export async function main(argv) {
   if (lost.length + emptied.length + lostLinks.length === 0) return 0;
   const what = `記録済みscopeからノードが消失した: 消失 ${lost.length} 件、本文が空になった ${emptied.length} 件、GraphLink 消失 ${lostLinks.length} 件（記録 ${before} → 現在 ${after}）。`
     + ` 例: ${[...lost, ...emptied, ...lostLinks].slice(0, 10).map(label).join(', ')}`;
+  const wsFlag = options.workspace ? ` --workspace ${options.workspace}` : '';
   try {
     await call(options.base, 'm3e_feedback', {
       what,
@@ -123,7 +209,7 @@ export async function main(argv) {
       where: options.target,
       when: `記録 ${previous.taken_at}（revision ${previous.revision}）から検査 ${current.taken_at}（revision ${current.revision}）の間`,
       who: 'map-loss-guard',
-      how: `node scripts/ops/map-loss-guard.mjs check --target ${options.target}`,
+      how: `node scripts/ops/map-loss-guard.mjs check --base ${options.base}${wsFlag} --target ${options.target}`,
     });
   } catch (error) {
     console.error(`map-loss-guard: feedback was not recorded (${error.message})`);

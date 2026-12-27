@@ -3,7 +3,7 @@
 M3E プロジェクト固有の語、および揺れがちな語を正規化する辞書。
 **新しい語を skill / map / code に持ち込む前にここへ登録する**。揺れを見つけたら正規語を決めて記載する。
 
-最終更新: 2026-12-14
+最終更新: 2026-12-27
 
 ---
 
@@ -28,6 +28,8 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | **nodeType** | node の型。例: `text` / `image` / `folder` / `alias` / `agent` | node, agent | 自然言語では `node type` と表記する。例示は閉じた列挙ではない。用語としての型と、現在の保存・実装で対応する型一覧は区別する。後者は [Data Model](../03_Spec/Data_Model.md#nodetype-一覧) を参照 |
 | **確度** | node が表す命題や事象が成り立つ確からしさ。保存の欄は `certainty`。`0`〜`100` の整数は百分率で、`-1` は未設定 | node, alias | すべての node が必ず持つ。alias は自分の値を持たず、参照先の実体の値を読む。証明の有無を表さない。仕様は [Database_Spec.md](../03_Spec/Database_Spec.md) 3.2 |
 | **agent** | AI agent と human を合わせた上位集合。`agent = AI agent ∪ human` | nodeType, node | `agent` は node type の一例であり、agent を表す node に用いる。無修飾の agent を AI のみに限定しない |
+| **Task node** | 期限・重要度・状態・担当・完了条件を持つ node。拡張 `m3e:nodeType:task` を付けた node | nodeType, タスクの一覧, agent | 3 節の計画階層の Task を map の上に置く形。順の規則、画面の語、操作は [Task_Node.md](../03_Spec/Task_Node.md) |
+| **タスクの一覧** | 自分の下にある Task node を、期限の早い順か重要度の高い順に並べて描く node。拡張 `m3e:nodeType:taskList` を付けた node | Task node, nodeType | 見せ方だけを変え、木の順と親子は変えない |
 | **edge** | 2つの node 間の線の総称。parent edge と relation edge を含み、選択・表示の単位として扱う | node, parent edge, relation edge, edge port | 線のレコードの形は [record-schema.md](../../.kiro/specs/rapid-persistence-redesign/record-schema.md) に従う |
 | **parent edge** | 親から子への線。木の所有関係と兄弟順序を表し、一つの scope に載る | edge, node, scope, EdgeStyle | root 以外の node は入ってくる parent edge をちょうど1本持ち、parent edge は循環しない |
 | **relation edge** | 木の外側の関係を表す線。`relationType`、`label`、向き、描画スタイル、port を持つ | edge, node, relationType, LinkStyle, LinkPort | 木の所有関係と兄弟順序を変えない。Tree の部分木配置には寄与せず、force 配置への寄与は Surface View の仕様に従う |
@@ -35,9 +37,11 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | **edge port** | ノード矩形上の**接続点**。`side = left / right / top / bottom` と座標を持つ幾何要素 | edge, EdgeStyle, LinkPort | 実装 `beta/src/shared/edge_port.ts` の `EdgePortSide` / `EdgePortPoint` / `EdgePorts`。`selectPorts(srcRect, dstRect, branchDirection)` が選ぶ対象。**seam port とは無関係の別概念** |
 | **LinkPort** | relation edge に保存される端点指定。`auto / left / right / top / bottom` | edge port, relation edge | `edge port` をデータとして持つもの。`auto` の意味が fixed-side sanitize と齟齬あり（reconcile 対象）|
 | **EdgeStyle** | parent edge の**描画スタイル**。`orthogonal / line / curve / force-link` | parent edge, LinkStyle, Surface View | `LinkStyle` は relation edge の描画スタイル（default/dashed/soft/emphasis）。[map_layout_modes.md](../03_Spec/map_layout_modes.md) の Surface View の `edge` option（型名 `SurfaceViewEdge`）は parent edge に適用する。Lane は parent edge を線として描かず、この option を持たない。Lane の relation edge は既存の経路設定に従う。実装正本は `beta/src/shared/edge_route.ts`（型名 `EdgeRouteStyle`、canon 値と一致）。`layout_port.ts` の `LayoutEdgeRoute`(elbow/bezier/straight) と `LayoutLinkRoute`(simple-bezier/orthogonal/straight) は drift で reconcile 対象 |
+| **Agent Network** | 通信を観測する間だけ開く View。参加者、向き、新しい通信と履歴を表示する | Viewer, Surface View, Topology | 開閉や新着でマップの内容・配置を変更しない。[観測仕様](../../.kiro/specs/agent-orrery-map/agent-network.md) |
 | **Surface View** | 同じ Topology を表示・配置する方式 | Layout, Topology, Tree, Axial, Radial, Disperse, System, Lane | 正本は `Tree / Axial / Radial / Disperse / System / Lane`。View の切替だけでは永続 Topology を変えない。`Lane` は root 直下の子 node を並行するレーンとして並べ、孫 node 間の relation edge を主線として表示する。詳細は [map_layout_modes.md](../03_Spec/map_layout_modes.md) を参照 |
 | **先祖 (ancestor)** | ある node からparent edge を親方向へ辿って到達する node。親、祖父母、root を含むが、起点 node 自身は含まない | node, parent edge, 子孫, パンくず | パンくず表示は、現在位置の node に至る**先祖 chain**を root から順に表示する |
 | **子孫 (descendant)** | ある node からparent edge を子方向へ1段以上辿って到達する node。起点 node 自身は含まない | node, parent edge, 先祖, 部分木 | node copy は、選択 node を根とする部分木、すなわち選択 node とその**全子孫**を複製する仕様 |
+| **category chain** | Concreteness Axis の level を並べた列。3D ビュー（Concreteness Axis の表示）を、カテゴリごとにチェインで表したもの | Concreteness Axis, 先祖 | 例: 生物の分類の「界 > 門 > 綱」。列の各項が 1 つの level に当たる。先祖 chain は node の列で、別のもの。[Decision Pool 2026-12-27-013](../06_Operations/Decision_Pool.md) |
 
 ### ノード操作の状態と移動
 
@@ -393,7 +397,7 @@ PJ04 の用語を全体 glossary に昇格したもの。
 | **Run** | GraphSpec + input + provider 設定から開始される 1 回の実行 | Runtime, Thread, Trace Store | Run は Thread を生成または再開する |
 | **Thread** | 1 回または resume 可能な実行系列。checkpoint chain を `thread_id` で辿る | Run, checkpoint, Runtime Board | LangGraph 的な thread と対応する |
 | **Publish** | Authoring Map を GraphSpec へ固定し、Runtime Board で実行可能にする操作 | compile, GraphSpec, Authoring Map | `compile` より上位の運用語。設計から稼働対象へ送る境界 |
-| **Concreteness Axis** | 通常のmapをlevel 0とする仮想z軸。`j`で奥（+1）、`k`で手前（−1）。scopeのgroupingを段階的にcollapseする | node, scope, Surface Tree | [正本](../03_Spec/Concreteness_Axis.md)。現在levelはViewState。各levelのscope境界・親子関係は既存attributesで保存し、元のlevel 0の親子関係を保持する |
+| **Concreteness Axis** | 通常のmapをlevel 0とする仮想z軸。`j`で奥（+1）、`k`で手前（−1）。scopeのgroupingを段階的にcollapseする | node, scope, Surface Tree, category chain | [正本](../03_Spec/Concreteness_Axis.md)。現在levelはViewState。各levelのscope境界・親子関係は既存attributesで保存し、元のlevel 0の親子関係を保持する |
 
 **基本分離**:
 

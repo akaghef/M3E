@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.m3e.final</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>@RELEASE_DIR@/scripts/final/launch.sh</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>@RELEASE_DIR@</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>M3E_HOME</key>
+        <string>@M3E_HOME@</string>
+        <key>M3E_CHANNEL</key>
+        <string>final</string>
+        <key>M3E_PORT</key>
+        <string>38482</string>
+        <key>M3E_OPEN_BROWSER</key>
+        <string>0</string>
+        <key>M3E_NEO4J_BOLT</key>
+        <string>bolt://127.0.0.1:7687</string>
+        <key>M3E_NEO4J_USER</key>
+        <string>neo4j</string>
+        <key>M3E_NEO4J_PASSWORD_FILE</key>
+        <string>@NEO4J_PASSWORD_FILE@</string>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>@LOG_DIR@/final.log</string>
+    <key>StandardErrorPath</key>
+    <string>@LOG_DIR@/final.err.log</string>
+</dict>
+</plist>

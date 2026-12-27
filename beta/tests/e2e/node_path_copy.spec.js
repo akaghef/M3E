@@ -55,7 +55,6 @@ async function createAndOpenMap(page, request) {
   expect(response.status()).toBe(200);
   await page.goto(`/viewer.html?localMapId=${encodeURIComponent(mapId)}`);
   await expect(page.locator("#meta")).toContainText("nodes: 2", { timeout: 15_000 });
-  await page.getByRole("button", { name: "Hide inspector" }).click();
   await page.locator("#board").click({ position: { x: 500, y: 500 } });
   await page.keyboard.press("Alt+v");
   await page.waitForTimeout(300);

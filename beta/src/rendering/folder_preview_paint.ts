@@ -42,7 +42,7 @@ export function folderPreviewCommands(input: NodePaintInput): PaintCommand[] {
     const from = sidePoint(source, center(target));
     const to = sidePoint(target, center(source));
     commands.push(pathCommand(smooth(from.x, from.y, to.x, to.y), paintStyle({
-      fill: "none", stroke: "rgba(122,53,255,0.58)", width: 2, cap: "round",
+      fill: "none", stroke: input.theme.line, width: 2, cap: "round",
     }), {
       x: Math.min(from.x, to.x) - 8,
       y: Math.min(from.y, to.y) - 8,
@@ -52,19 +52,19 @@ export function folderPreviewCommands(input: NodePaintInput): PaintCommand[] {
     if (link.label) {
       const x = (from.x + to.x) / 2;
       const y = (from.y + to.y) / 2 - 6;
-      commands.push(textCommand(link.label, x - labelWidth(link.label, 10) / 2, y, 10, paintStyle({ fill: "#6f39ff" }), {
+      commands.push(textCommand(link.label, x - labelWidth(link.label, 10) / 2, y, 10, paintStyle({ fill: input.theme.lineLabel }), {
         font: fontCss(10, 700),
       }));
     }
   }
   for (const child of preview.children) {
     commands.push(pathCommand(roundRectPath(child.x, child.y, child.w, child.h, 8), paintStyle({
-      fill: "rgba(255,255,255,0.92)",
-      stroke: child.scope ? "rgba(154,107,31,0.9)" : "rgba(102,102,102,0.72)",
+      fill: input.theme.node,
+      stroke: child.scope ? input.theme.scopeLine : input.theme.nodeLine,
       width: 2,
       dash: child.scope ? [6, 4] : [],
     }), { x: child.x, y: child.y, width: child.w, height: child.h }));
-    commands.push(textCommand(child.label, child.x + 10, child.y + child.h / 2 + 6, 18, paintStyle({ fill: "#2f2f2f" }), {
+    commands.push(textCommand(child.label, child.x + 10, child.y + child.h / 2 + 6, 18, paintStyle({ fill: input.theme.ink }), {
       font: fontCss(18, 600),
     }));
   }

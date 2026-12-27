@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 654
+- Indexed files: 651
 
 ## Reading Routes
 
@@ -74,6 +74,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Map_Structure_Index.md](<./03_Spec/Map_Structure_Index.md>) | Markdown | Map Structure Index | このファイルは索引のみ。canonical rule の本文を重複させない。 |
 | [03_Spec/Mindmap_Format.md](<./03_Spec/Mindmap_Format.md>) | Markdown | Mindmap Format | Mindmap Format（MF）は、M3E の node、親子構造、relation edge、scope を目的に合った形式で出力する仕様である。M3E の読み取り結果を LLM に渡す既定の形式は MF-T（TOON）。成果物... |
 | [03_Spec/Model_State_And_Schema_V2.md](<./03_Spec/Model_State_And_Schema_V2.md>) | Markdown | Model State 分離と Schema v2 仕様 | 本仕様は以下を明確化する。 |
+| [03_Spec/Node_Field_Editing.md](<./03_Spec/Node_Field_Editing.md>) | Markdown | node の欄の編集（カードと項目の木） | 状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-20-002](../06_Operations/Decision_Pool.md#2026-12-20-002)、[2026-12-20-00... |
 | [03_Spec/Node_Path_Notation.md](<./03_Spec/Node_Path_Notation.md>) | Markdown | Node Path Notation | M3E マップ上のノードを、会話・ログ・スキル指示・Map Manager 指示で指し示すための公式表記法。 |
 | [03_Spec/Obsidian_Vault_Integration.md](<./03_Spec/Obsidian_Vault_Integration.md>) | Markdown | Obsidian Vault 連携仕様（Import / Export / Live Mode） | 最終更新: 2026-04-15 |
 | [03_Spec/README.md](<./03_Spec/README.md>) | Markdown | 03_Spec/ | **役割**: 機能仕様。**何を作るか**を記述する。 |
@@ -84,8 +85,10 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Scope_Binding.md](<./03_Spec/Scope_Binding.md>) | Markdown | Scope Binding | 最終更新: 2026-06-06 |
 | [03_Spec/Scope_Routing_Shortcuts.md](<./03_Spec/Scope_Routing_Shortcuts.md>) | Markdown | Scope Routing Shortcuts | 最終更新: 2026-06-05 |
 | [03_Spec/Scope_Transition.md](<./03_Spec/Scope_Transition.md>) | Markdown | Scope 遷移仕様 | 最終更新: 2026-04-01 |
+| [03_Spec/Selection_Navigation.md](<./03_Spec/Selection_Navigation.md>) | Markdown | 選択の移動の向き（Selection Navigation） | 最終更新: 2026-12-24 |
 | [03_Spec/supabase_migration_docs_to_maps.sql](<./03_Spec/supabase_migration_docs_to_maps.sql>) | SQL | supabase migration docs to maps | -- ========================================================================== |
 | [03_Spec/supabase_schema.sql](<./03_Spec/supabase_schema.sql>) | SQL | supabase schema | -- ========================================================================== |
+| [03_Spec/Task_Node.md](<./03_Spec/Task_Node.md>) | Markdown | Task node（タスクの取り扱い） | 状態: 【実装済み】。方向はあかげふが指定（[Decision_Pool 2026-12-27-008](../06_Operations/Decision_Pool.md#2026-12-27-008)、[2026-12-20-00... |
 | [03_Spec/Team_Collaboration.md](<./03_Spec/Team_Collaboration.md>) | Markdown | Team Collaboration | 最終更新: 2026-04-08 |
 | [03_Spec/UI_Seam_Integration_Contract_Evidence.md](<./03_Spec/UI_Seam_Integration_Contract_Evidence.md>) | Markdown | UI Seam Integration Contract — Evidence Appendix (Codex read-only investigati... | Line numbers are approximate as of dev-beta 43e8571. This file is the evidence base for |
 | [03_Spec/UI_Seam_Integration_Contract.md](<./03_Spec/UI_Seam_Integration_Contract.md>) | Markdown | UI Seam Integration Contract | 最終更新: 2026-07-02 |
@@ -145,7 +148,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [06_Operations/Todo_Pool.md](<./06_Operations/Todo_Pool.md>) | Markdown | Todo Pool | 確定前の粗い TODO を一時プールし、正式タスク化前の取りこぼしを防ぐ。 |
 | [06_Operations/TODO_today.md](<./06_Operations/TODO_today.md>) | Markdown | TODO_today — 2026-04-15 | > 今日処理する課題。正本は [Todo_Pool.md](Todo_Pool.md)。 |
 | [06_Operations/Version_Registry.md](<./06_Operations/Version_Registry.md>) | Markdown | Version Registry | リリースタグとデータスキーマバージョンの対応表。 |
-| [06_Operations/Worktree_Separation_Rules.md](<./06_Operations/Worktree_Separation_Rules.md>) | Markdown | Worktree Separation Rules | 最終更新: 2026-10-09 |
+| [06_Operations/Worktree_Separation_Rules.md](<./06_Operations/Worktree_Separation_Rules.md>) | Markdown | Worktree Separation Rules | 最終更新: 2026-12-27 |
 
 ### 09_Decisions - ADR
 
@@ -383,6 +386,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/261017_lane_view_graphlink_reification.md](<./ideas/261017_lane_view_graphlink_reification.md>) | Markdown | Lane view と relation edge の関係の実体化 | 最終更新: 2026-10-17 |
 | [ideas/261021_external_scope_append_update_rate.md](<./ideas/261021_external_scope_append_update_rate.md>) | Markdown | 外部からのスコープ追加中に画面更新レートが低下した観察 | Basis: TOB-O |
 | [ideas/261026_dag_dedicated_view.md](<./ideas/261026_dag_dedicated_view.md>) | Markdown | DAG 専用の View | 最終更新: 2026-10-26 |
+| [ideas/261218_graph_calculation_software.md](<./ideas/261218_graph_calculation_software.md>) | Markdown | M3E はグラフ計算ソフト（Excel は表計算ソフト） | 記録日: 2026-12-18。状態: 構想。あかげふの発案。採否・実装は未決定。 |
+| [ideas/261221_relative_reference_requirements.md](<./ideas/261221_relative_reference_requirements.md>) | Markdown | `.>` 相対参照の要件（node の本文の中の参照） | 記録日: 2026-12-21。状態: 要件の洗い出し。採否と仕様は未決。あかげふの意向は [Decision_Pool](../06_Operations/Decision_Pool.md) の 2026-12-21-001。 |
 | [ideas/30_ux/gamification/01_concept.md](<./ideas/30_ux/gamification/01_concept.md>) | Markdown | 01. コンセプト — なぜ M3E にゲーミフィケーションか | M3E は研究思考支援ツールである。 |
 | [ideas/30_ux/gamification/02_streak_and_badge.md](<./ideas/30_ux/gamification/02_streak_and_badge.md>) | Markdown | 02. K1 ストリーク と K2 バッジの選択肢 | 「日課カウンタ」と「達成バッジ」を、研究者用途で副作用を抑える方向に複数案で並べる。 |
 | [ideas/30_ux/gamification/03_quest_and_quiz.md](<./ideas/30_ux/gamification/03_quest_and_quiz.md>) | Markdown | 03. K3 クエストシステム と K5 デイリークイズ | 「やるべきことを冒険化」と「過去ノードからランダム出題」を選択肢で並べる。 |
@@ -502,6 +507,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/60_workflow/structure_snippets/05_catalog_creative_decision.md](<./ideas/60_workflow/structure_snippets/05_catalog_creative_decision.md>) | Markdown | 05. カタログ — 創造・意思決定系 | 発散（アイデア出し）と収束（選択・意思決定）の両側。 |
 | [ideas/60_workflow/structure_snippets/06_invocation_ui.md](<./ideas/60_workflow/structure_snippets/06_invocation_ui.md>) | Markdown | 06. 呼び出し UI — パッと出す方法のバリエーション | 「種類をとにかくたくさん用意したい」と「パッと出したい」は両立が難しい。 |
 | [ideas/60_workflow/structure_snippets/07_data_mvp.md](<./ideas/60_workflow/structure_snippets/07_data_mvp.md>) | Markdown | 07. データモデル・MVP・戦略 | スニペットをデータとして表現し、最初に何を作るかを整理。 |
+| [ideas/60_workflow/structure_snippets/08_bracket_node_and_framework.html](<./ideas/60_workflow/structure_snippets/08_bracket_node_and_framework.html>) | HTML | 08 bracket node and framework | HTML |
 | [ideas/60_workflow/structure_snippets/README.md](<./ideas/60_workflow/structure_snippets/README.md>) | Markdown | 構造スニペット — 思考フレームワークをパッと呼び出す | 研究・思考・分析で使う構造化フレームワーク（5W1H、SWOT、MECE、PICO ...）を |
 | [ideas/70_concept/agent_society/01_layer_stack.md](<./ideas/70_concept/agent_society/01_layer_stack.md>) | Markdown | As1: 3 層プロトコルスタックの一般化（inko / agmsg / sync） | > 通信・状態複製・意味伝達を 1 枚のチャットに潰すのが今の組織の標準形であり、 |
 | [ideas/70_concept/agent_society/02_person_as_interface.md](<./ideas/70_concept/agent_society/02_person_as_interface.md>) | Markdown | As2: 人 = クラスターのインターフェース、agent 組織 = カプセル化された private 実装 | > 「人間が上流化する」とは、人間が偉くなることではなく、 |
@@ -522,11 +528,6 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/70_concept/thought_physics/04_phenomena.md](<./ideas/70_concept/thought_physics/04_phenomena.md>) | Markdown | 04. 創発現象 — 気象予報・地震・季節・生態系 | 物性（02）と挙動（03）の上に立ち上がる **集団的・時間的現象**。 |
 | [ideas/70_concept/thought_physics/05_mvp_path.md](<./ideas/70_concept/thought_physics/05_mvp_path.md>) | Markdown | 05. MVP・横断観察・未決質問 | 物理隠喩は **広大** だが、最小実装で価値検証できる切り口を絞る。 |
 | [ideas/70_concept/thought_physics/README.md](<./ideas/70_concept/thought_physics/README.md>) | Markdown | 思考の物理学メタファー（Thought Physics） | ノードに「重力」「磁力」「温度」「鮮度」などの **物性** を持たせ、 |
-| [ideas/ChatGPT-M3Eのコンテンツ販売.md](<./ideas/ChatGPT-M3Eのコンテンツ販売.md>) | Markdown | M3Eのコンテンツ販売 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-Map Logic Limitations.md](<./ideas/ChatGPT-Map Logic Limitations.md>) | Markdown | Map Logic Limitations | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-ハードコピーとソフトコピー.md](<./ideas/ChatGPT-ハードコピーとソフトコピー.md>) | Markdown | ハードコピーとソフトコピー | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-固定費と戦略.md](<./ideas/ChatGPT-固定費と戦略.md>) | Markdown | 固定費と戦略 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
-| [ideas/ChatGPT-温度とグラフ構造.md](<./ideas/ChatGPT-温度とグラフ構造.md>) | Markdown | 温度とグラフ構造 | **User:** Anonymous (kawami.s.aa@m.titech.ac.jp) |
 | [ideas/description_example.md](<./ideas/description_example.md>) | Markdown | M3E 機能紹介 — 開発プロジェクト活用ガイド | M3E（Model, Map, Meaning Engine）は、科学研究者の構造的思考を支援するツールです。ツリー構造のデータモデルを中核に、論文分解・仮説比較・前提整理・設計判断といった知的作業を扱います。本ドキュメントでは、開発... |
 | [ideas/Home_page.md](<./ideas/Home_page.md>) | Markdown | Home page | 回のセッションで実装した差分を自然言語でまとめます。 |
 | [ideas/memo_ideas.md](<./ideas/memo_ideas.md>) | Markdown | M3EのAI協働に関する知見整理 | 会話の中で得られた知見を整理すると、M3Eは単なるマインドマップではなく、人間と複数のAIが同じ構造を共有しながら仕事を進めるための共同作業基盤として捉えるのが適切である。ユーザーは技術スタックそのものを把握する必要はなく、可視化され... |
@@ -614,16 +615,13 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [research/m3e_data_structure_conversations/raw_conversations/260403_キーコンフィグ相談.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_キーコンフィグ相談.md>) | Markdown | キーコンフィグ相談 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260403_クラウド同期マージ問題.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_クラウド同期マージ問題.md>) | Markdown | クラウド同期マージ問題 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260403_データマイグレーションの実際.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_データマイグレーションの実際.md>) | Markdown | データマイグレーションの実際 | <sub>2026-04-03</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260403_固定費と戦略.md](<./research/m3e_data_structure_conversations/raw_conversations/260403_固定費と戦略.md>) | Markdown | 固定費と戦略 | <sub>2026-04-03</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_Give_push_permission.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_Give_push_permission.md>) | Markdown | Give push permission | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_HTML要素と設計.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_HTML要素と設計.md>) | Markdown | HTML要素と設計 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_M3EとAgent_Workflow.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_M3EとAgent_Workflow.md>) | Markdown | M3EとAgent Workflow | <sub>2026-04-04</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260404_M3Eのコンテンツ販売.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_M3Eのコンテンツ販売.md>) | Markdown | M3Eのコンテンツ販売 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_ScopeとNodeの設定.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_ScopeとNodeの設定.md>) | Markdown | ScopeとNodeの設定 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_ハイブリッド検索の重要性.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_ハイブリッド検索の重要性.md>) | Markdown | ハイブリッド検索の重要性 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260404_評価と比較の分離.md](<./research/m3e_data_structure_conversations/raw_conversations/260404_評価と比較の分離.md>) | Markdown | 評価と比較の分離 | <sub>2026-04-04</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260405_M3E_vs_M3E.md](<./research/m3e_data_structure_conversations/raw_conversations/260405_M3E_vs_M3E.md>) | Markdown | M3E vs M^3E | <sub>2026-04-05</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260405_Obsidianのビジネスモデル.md](<./research/m3e_data_structure_conversations/raw_conversations/260405_Obsidianのビジネスモデル.md>) | Markdown | Obsidianのビジネスモデル | <sub>2026-04-05</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_AI_memory_reflection.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_AI_memory_reflection.md>) | Markdown | AI memory reflection | <sub>2026-04-06</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_AI_orchestration_in_M3E.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_AI_orchestration_in_M3E.md>) | Markdown | AI orchestration in M3E | <sub>2026-04-06</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260406_位相空間_定義.md](<./research/m3e_data_structure_conversations/raw_conversations/260406_位相空間_定義.md>) | Markdown | 位相空間 定義 | <sub>2026-04-06</sub> |
@@ -654,7 +652,6 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [research/m3e_data_structure_conversations/raw_conversations/260419_数学書の解析と構造化.md](<./research/m3e_data_structure_conversations/raw_conversations/260419_数学書の解析と構造化.md>) | Markdown | 数学書の解析と構造化 | <sub>2026-04-19</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_ネットワーク同期とセキュリティ.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_ネットワーク同期とセキュリティ.md>) | Markdown | ネットワーク同期とセキュリティ | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_位相と埋め込みアルゴリズム.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_位相と埋め込みアルゴリズム.md>) | Markdown | 位相と埋め込みアルゴリズム | <sub>2026-04-20</sub> |
-| [research/m3e_data_structure_conversations/raw_conversations/260420_戦略立案の改善.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_戦略立案の改善.md>) | Markdown | 戦略立案の改善 | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260420_目標整理と最小化.md](<./research/m3e_data_structure_conversations/raw_conversations/260420_目標整理と最小化.md>) | Markdown | 目標整理と最小化 | <sub>2026-04-20</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260421_M3E威力の伝え方.md](<./research/m3e_data_structure_conversations/raw_conversations/260421_M3E威力の伝え方.md>) | Markdown | M3E威力の伝え方 | <sub>2026-04-21</sub> |
 | [research/m3e_data_structure_conversations/raw_conversations/260421_PDFメタデータ分類法.md](<./research/m3e_data_structure_conversations/raw_conversations/260421_PDFメタデータ分類法.md>) | Markdown | PDFメタデータ分類法 | <sub>2026-04-21</sub> |

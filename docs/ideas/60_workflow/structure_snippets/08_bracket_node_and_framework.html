@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>括る node と framework の仕様案</title>
+<meta name="claude:search" content="M3E の parent edge と framework の仕様案をまとめた文書。括る node と parent edge のラベルという二つの書き方を同じ triple に読む規則、framework を背後の scope に置き前面の node が参照する構造、温度で決める新設への圧力を、図と表で説明する。読むための一枚のページで、操作する部分は無い。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<style>
+/* layout: one reading column; each rule sits next to the figure or table that shows it; paired figures stack on phones */
+:root {
+  --bg: #f5f7f9;
+  --surface: #ffffff;
+  --fg: #18212c;
+  --muted: #5a6676;
+  --line: #d5dbe3;
+  --edge: #8794a5;
+  --accent: #0a6c86;        /* 名前（relationType、枠の名前）と背後の枠 node */
+  --accent-soft: #dcf0f5;
+  --mark: #b0541a;          /* 印と括る node */
+  --mark-soft: #fbe9dc;
+  --ok: #2c6e3f;
+  --ok-soft: #e0f1e4;
+  --font-body: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151b; --surface: #19202a; --fg: #e3e8ee; --muted: #98a4b4; --line: #313b48; --edge: #74818f;
+    --accent: #62c6de; --accent-soft: #16343d; --mark: #f0a468; --mark-soft: #3b2718;
+    --ok: #7fcb93; --ok-soft: #1a3222; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #19202a; --fg: #e3e8ee; --muted: #98a4b4; --line: #313b48; --edge: #74818f;
+  --accent: #62c6de; --accent-soft: #16343d; --mark: #f0a468; --mark-soft: #3b2718;
+  --ok: #7fcb93; --ok-soft: #1a3222; color-scheme: dark;
+}
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.8;
+  padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+h1 { font-size: 28px; line-height: 1.35; margin: 0; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 19px; line-height: 1.45; margin: 0; font-weight: 700; text-wrap: balance; }
+h3 { font-size: 14px; margin: 0; font-weight: 700; color: var(--muted); }
+p { margin: 0; max-width: 42em; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meta { color: var(--muted); font-size: 13px; }
+section { display: flex; flex-direction: column; gap: 16px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.92em; }
+code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+
+.key { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 14px 18px; }
+.key ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; max-width: 44em; }
+
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 14px 12px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+figure .scroll { overflow-x: auto; }
+figure svg { display: block; width: 100%; height: auto; }
+figure svg.wide { min-width: 660px; }
+figure svg.mid { min-width: 560px; max-width: 640px; }
+figcaption { font-size: 13px; color: var(--muted); line-height: 1.65; }
+
+/* diagram vocabulary */
+.n { fill: var(--surface); stroke: var(--edge); stroke-width: 1.2; }
+.t { fill: var(--fg); font-size: 12.5px; font-family: var(--font-body); }
+.e { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+.ah { fill: var(--edge); }
+.rb { fill: var(--accent-soft); }
+.rt { fill: var(--accent); font-size: 11px; font-family: var(--font-mono); }
+.mk { fill: var(--mark-soft); stroke: var(--mark); stroke-width: 1.6; }
+.ml { fill: none; stroke: var(--mark); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.mh { fill: var(--mark); }
+.dl { fill: var(--mark); font-size: 11.5px; font-family: var(--font-body); font-weight: 500; }
+.bk { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.2; }
+.nm { fill: var(--accent); font-size: 10.5px; font-family: var(--font-mono); }
+.nt { fill: var(--muted); font-size: 11px; font-family: var(--font-body); }
+.zone { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.zt { fill: var(--muted); font-size: 11.5px; font-family: var(--font-body); font-weight: 700; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; flex: none; }
+.sw-node { width: 26px; height: 15px; border: 1.2px solid var(--edge); border-radius: 3px; background: var(--surface); }
+.sw-rel { font-family: var(--font-mono); font-size: 11px; font-style: normal; background: var(--accent-soft); color: var(--accent); padding: 0 7px; border-radius: 9px; }
+.sw-mk { width: 26px; height: 15px; border: 1.6px solid var(--mark); border-radius: 3px; background: var(--mark-soft); }
+.sw-bk { width: 26px; height: 15px; border: 1.2px solid var(--accent); border-radius: 3px; background: var(--accent-soft); }
+.sw-ml { width: 28px; height: 0; border-top: 1.6px dashed var(--mark); }
+
+.triples { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; font-family: var(--font-mono); font-size: 13px; line-height: 1.9; overflow-x: auto; white-space: nowrap; }
+.triples b { color: var(--accent); font-weight: 500; }
+
+.anatomy { display: flex; flex-wrap: wrap; gap: 10px; }
+.anatomy div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 150px; flex: 1; }
+.anatomy .seg { font-family: var(--font-mono); font-size: 20px; color: var(--accent); }
+.anatomy .what { font-weight: 700; font-size: 13px; }
+.anatomy .note { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; line-height: 1.7; }
+table.w { min-width: 640px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+td.id { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+td.k { font-weight: 500; white-space: nowrap; }
+td.pick { background: var(--ok-soft); }
+.tag { display: inline-block; font-size: 11.5px; padding: 0 8px; border-radius: 9px; white-space: nowrap; font-weight: 500; }
+.tag.done { background: var(--ok-soft); color: var(--ok); }
+.tag.dir { background: var(--accent-soft); color: var(--accent); }
+.tag.prop { background: var(--mark-soft); color: var(--mark); }
+ul { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; max-width: 42em; }
+.src { font-size: 12.5px; color: var(--muted); line-height: 1.9; max-width: none; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>括る node と framework の仕様案</h1>
+  <p class="meta">2026-12-21 時点の草案。あかげふの方向づけは docs/06_Operations/Decision_Pool.md の 2026-12-21-002 に記録した。対象は、parent edge の <span class="mono">relationType</span> の書き方・読み方・表示と、framework（5W1H、Lean Canvas など）の保存。仕様書・コード・map は変えていない。</p>
+  <div class="legend" aria-label="図の記号">
+    <span><i class="sw-node"></i>node</span>
+    <span><i class="sw-rel">x:y</i>名前（relationType、枠の名前）</span>
+    <span><i class="sw-mk"></i>括る node（色は図の中だけ。画面では普通の node と同じ）</span>
+    <span><i class="sw-bk"></i>背後の枠 node</span>
+    <span><i class="sw-ml"></i>印（背後の枠 node への参照）</span>
+  </div>
+  <div class="key">
+    <ol>
+      <li>framework は、背後の scope に node で置く。前面の括る node は、背後の枠 node を指す。その参照が印になる。</li>
+      <li>この形は、DB 仕様書が人と組織図の例で決めている「実体と alias」と同じである。印は alias の参照先として持つ案を推す。新しく作る仕組みが最も少ない。</li>
+      <li>括る node で書いても、parent edge のラベルで書いても、同じ triple に読める。</li>
+      <li>前面では枠を自由に足せる。仕分けで背後に足した枠が資産になる。新設への圧力の強さは、面の温度で決める。</li>
+    </ol>
+  </div>
+</header>
+
+<section>
+  <h2>1. 問題：同じ内容に書き方が二つある</h2>
+  <p>同じ関係の子が多いときは、間に node を挟んで括るほうが読みやすい。少ないときは parent edge にラベルを付けるほうが軽い。今はどちらも保存の形が違い、括る node は普通の node と区別がつかない。機械は「What 何を」が実体なのか述語なのかを判定できない。</p>
+  <div class="pair">
+    <figure>
+      <h3>括る node で書く（今）</h3>
+      <svg viewBox="0 0 450 205" role="img" aria-label="法人化の下に What と Who の node を挟み、その下に内容の node がぶら下がる">
+        <path class="e" d="M76 105 H101 V45 H126"/><path class="e" d="M101 105 V150 H126"/>
+        <path class="e" d="M218 45 H268"/><path class="e" d="M218 150 H243 V125 H268"/><path class="e" d="M243 150 V175 H268"/>
+        <rect class="n" x="10" y="90" width="66" height="30" rx="5"/><text class="t" x="43" y="109.5" text-anchor="middle">法人化</text>
+        <rect class="n" x="126" y="30" width="92" height="30" rx="5"/><text class="t" x="172" y="49.5" text-anchor="middle">What 何を</text>
+        <rect class="n" x="126" y="135" width="92" height="30" rx="5"/><text class="t" x="172" y="154.5" text-anchor="middle">Who 誰が</text>
+        <rect class="n" x="268" y="30" width="172" height="30" rx="5"/><text class="t" x="354" y="49.5" text-anchor="middle">合同会社を設立する</text>
+        <rect class="n" x="268" y="110" width="172" height="30" rx="5"/><text class="t" x="354" y="129.5" text-anchor="middle">代表社員：社会人メンバー</text>
+        <rect class="n" x="268" y="160" width="172" height="30" rx="5"/><text class="t" x="354" y="179.5" text-anchor="middle">出資者・業務執行社員</text>
+      </svg>
+      <figcaption>「What 何を」「Who 誰が」は nodeType が text の普通の node。枠だという情報はどこにも保存されていない。</figcaption>
+    </figure>
+    <figure>
+      <h3>parent edge のラベルで書く（今）</h3>
+      <svg viewBox="0 0 450 205" role="img" aria-label="法人化から内容の node へ直接つなぎ、線に what と who のラベルを付ける">
+        <path class="e" d="M76 105 H101 V45 H268"/><path class="e" d="M101 105 V125 H268"/><path class="e" d="M101 125 V175 H268"/>
+        <rect class="n" x="10" y="90" width="66" height="30" rx="5"/><text class="t" x="43" y="109.5" text-anchor="middle">法人化</text>
+        <rect class="rb" x="162" y="35" width="46" height="20" rx="10"/><text class="rt" x="185" y="49" text-anchor="middle">what</text>
+        <rect class="rb" x="165" y="115" width="40" height="20" rx="10"/><text class="rt" x="185" y="129" text-anchor="middle">who</text>
+        <rect class="rb" x="165" y="165" width="40" height="20" rx="10"/><text class="rt" x="185" y="179" text-anchor="middle">who</text>
+        <rect class="n" x="268" y="30" width="172" height="30" rx="5"/><text class="t" x="354" y="49.5" text-anchor="middle">合同会社を設立する</text>
+        <rect class="n" x="268" y="110" width="172" height="30" rx="5"/><text class="t" x="354" y="129.5" text-anchor="middle">代表社員：社会人メンバー</text>
+        <rect class="n" x="268" y="160" width="172" height="30" rx="5"/><text class="t" x="354" y="179.5" text-anchor="middle">出資者・業務執行社員</text>
+      </svg>
+      <figcaption>枠の node は無い。子が無い枠は置けず、同じラベルが線の数だけ繰り返される。</figcaption>
+    </figure>
+  </div>
+  <p>実例は map「素材」の「例：5W1H で法人化を整理する」と「例：5W1H を線のラベルで持つ」、および scope「Lean Canvas」。</p>
+</section>
+
+<section>
+  <h2>2. 構造：framework は背後、具体は前面</h2>
+  <p>framework そのものを背後の scope に node で置く。具体の内容は前面の scope に書く。前面の枠の node（括る node）は、背後の枠の node を指す。その参照が印になり、括る node と普通の node を分ける。真偽の attribute は作らない。</p>
+  <figure>
+    <div class="scroll">
+    <svg class="wide" viewBox="0 0 770 312" role="img" aria-label="前面の scope では法人化の下に What、Who、Where の括る node があり、その下に内容が並ぶ。括る node はそれぞれ、背後の scope にある同じ枠の node を指す">
+      <rect class="zone" x="4" y="6" width="464" height="300" rx="8"/>
+      <rect class="zone" x="520" y="6" width="246" height="300" rx="8"/>
+      <text class="zt" x="16" y="25">前面：scope「法人化」</text>
+      <text class="zt" x="532" y="25">背後：scope「5W1H」</text>
+      <path class="e" d="M80 180 H130"/><path class="e" d="M105 180 V95 H130"/><path class="e" d="M105 180 V280 H130"/>
+      <path class="e" d="M230 95 H280"/><path class="e" d="M230 180 H255 V160 H280"/><path class="e" d="M255 180 V200 H280"/>
+      <path class="e" d="M704 156 H694 V64 H684"/><path class="e" d="M694 129 H684"/><path class="e" d="M694 156 V249 H684"/>
+      <path class="ml" d="M180 80 V64 H546"/><polygon class="mh" points="546,60 554,64 546,68"/>
+      <path class="ml" d="M180 165 V129 H546"/><polygon class="mh" points="546,125 554,129 546,133"/>
+      <path class="ml" d="M180 265 V249 H546"/><polygon class="mh" points="546,245 554,249 546,253"/>
+      <text class="dl" x="296" y="57">印：背後の枠 node への参照</text>
+      <rect class="n" x="14" y="165" width="66" height="30" rx="5"/><text class="t" x="47" y="184.5" text-anchor="middle">法人化</text>
+      <rect class="mk" x="130" y="80" width="100" height="30" rx="5"/><text class="t" x="180" y="99.5" text-anchor="middle">What 何を</text>
+      <rect class="mk" x="130" y="165" width="100" height="30" rx="5"/><text class="t" x="180" y="184.5" text-anchor="middle">Who 誰が</text>
+      <rect class="mk" x="130" y="265" width="100" height="30" rx="5"/><text class="t" x="180" y="284.5" text-anchor="middle">Where どこで</text>
+      <rect class="n" x="280" y="80" width="176" height="30" rx="5"/><text class="t" x="368" y="99.5" text-anchor="middle">合同会社を設立する</text>
+      <rect class="n" x="280" y="145" width="176" height="30" rx="5"/><text class="t" x="368" y="164.5" text-anchor="middle">代表社員：社会人メンバー</text>
+      <rect class="n" x="280" y="185" width="176" height="30" rx="5"/><text class="t" x="368" y="204.5" text-anchor="middle">出資者・業務執行社員</text>
+      <text class="nt" x="242" y="284">子なし（未記入の枠）</text>
+      <rect class="bk" x="556" y="42" width="128" height="44" rx="5"/><text class="t" x="620" y="60" text-anchor="middle">What 何を</text><text class="nm" x="620" y="76" text-anchor="middle">fw:5w1h:what</text>
+      <rect class="bk" x="556" y="107" width="128" height="44" rx="5"/><text class="t" x="620" y="125" text-anchor="middle">Who 誰が</text><text class="nm" x="620" y="141" text-anchor="middle">fw:5w1h:who</text>
+      <rect class="bk" x="556" y="227" width="128" height="44" rx="5"/><text class="t" x="620" y="245" text-anchor="middle">Where どこで</text><text class="nm" x="620" y="261" text-anchor="middle">fw:5w1h:where</text>
+      <rect class="bk" x="704" y="134" width="56" height="44" rx="5"/><text class="t" x="732" y="152" text-anchor="middle">5W1H</text><text class="nm" x="732" y="168" text-anchor="middle">fw:5w1h</text>
+      <text class="nt" x="620" y="294" text-anchor="middle">Why・When・How は省略</text>
+    </svg>
+    </div>
+    <figcaption>背後の枠 node は名前を持つ。前面の括る node は名前を持たず、背後を指すだけである。括る node の文字は背後から来る。Where のように子が無い枠も node として置ける。</figcaption>
+  </figure>
+  <h3>この文書で使う語</h3>
+  <ul>
+    <li><strong>framework</strong>：枠の組に名前を付けたもの。5W1H、Lean Canvas など。</li>
+    <li><strong>枠</strong>：framework の中の一つの区画。入れ子にできる。</li>
+    <li><strong>背後</strong>：framework を node で書いた scope。枠ごとに node が一つある（背後の枠 node）。</li>
+    <li><strong>前面</strong>：framework を使って具体の内容を書いている scope。</li>
+    <li><strong>括る node</strong>：前面にある枠の node。背後の枠 node を指す。</li>
+    <li><strong>印</strong>：ある node が括る node であることを示すもの。背後の枠 node への参照があることで定める。</li>
+  </ul>
+  <p>この形は、DB 仕様書 12 節が人と組織図の例で決めている形と同じである。実体は一つの面に一つだけ置き、他の面には alias を置く。alias は子を持てる。「A さん」を枠に、「A さんのタスク」を内容に読み替えると、そのまま framework になる。</p>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>この文書の語</th><th>Glossary と DB 仕様書の語</th><th>出どころ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">背後</td><td>枠の実体を置く面（DB 仕様書は「正本の面」と呼ぶ）</td><td>12.2</td></tr>
+      <tr><td class="k">背後の枠 node</td><td>実体（alias の参照先）。体系に昇格させた後は、Glossary の Deep entity</td><td>12.1、12.2</td></tr>
+      <tr><td class="k">括る node</td><td>その実体の alias。子を持つ。Glossary の Rapid occurrence に当たる</td><td>3.2、12.2</td></tr>
+      <tr><td class="k">印</td><td>alias の <span class="mono">target</span>。Glossary の entity binding を保存する形</td><td>12.4</td></tr>
+      <tr><td class="k">framework を node に当てる</td><td>部分木に対する「出現を増やす copy」</td><td>12.8</td></tr>
+      <tr><td class="k">前面で枠を足す</td><td>面に alias でない node を足す</td><td>12.3</td></tr>
+      <tr><td class="k">足した枠を資産にする</td><td>新しい実体にする、または、すでにある実体に結ぶ</td><td>12.4</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section>
+  <h2>3. 印の保存の形：三つの候補</h2>
+  <p>印の持ち方には三つの候補がある。保存データの形が変わるので、あかげふが決める。推奨は alias である。</p>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>観点</th><th>alias の参照先（推奨）</th><th>relation edge</th><th>拡張の欄（<span class="mono">nodeRef</span>）</th></tr></thead>
+    <tbody>
+      <tr><td class="k">前面を読むだけで印が分かるか</td><td class="pick">分かる。参照先は alias の node の欄にある</td><td>分からない。両端の scope が違う relation edge は、表示も配送もしない（同期の要件 R3.4。暫定）</td><td>分かる。attribute は node の一部</td></tr>
+      <tr><td class="k">背後の文字を前面に出す仕組み</td><td class="pick">ある。参照先の文字の cache と、変更の通知（record-schema DA20）</td><td>無い（record-schema IB16 で未決）</td><td>無い（同じ）</td></tr>
+      <tr><td class="k">参照先がちょうど一つ</td><td class="pick">欄なので自動で守られる</td><td>新しい不変条件が要る</td><td>欄なので守られる</td></tr>
+      <tr><td class="k">背後の枠を消したとき</td><td class="pick">壊れた参照（<span class="mono">broken</span>）として残る。下の内容は残る</td><td>edge も同じ確定で消える（不変条件 4）。印が黙って消える</td><td>壊れた参照として残る</td></tr>
+      <tr><td class="k">後から結ぶ、外す</td><td class="pick">node を alias に変える、戻す。ID と子は変わらない（12.4）</td><td>edge を足す、消す</td><td>拡張を足す、外す</td></tr>
+      <tr><td class="k">括る node を scope の root にできるか</td><td>できない（不変条件 5）</td><td>できる</td><td>できる</td></tr>
+      <tr><td class="k">保存と配送で新しく作るもの</td><td class="pick">枠の名前の置き場だけ</td><td>配送の規則の変更、文字を渡す経路、不変条件</td><td>拡張の定義、文字を渡す経路</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>alias を推す理由は三つある。</p>
+  <ul>
+    <li>結ぶ、外す、消したときの扱い、文字の引き方が、すでに決定になっていて、store と viewer に実装がある（<span class="mono">link-entity</span> の Command、viewer の文字の出し方）。</li>
+    <li>relation edge は、今の配送の規則では前面に届かない。背後は必ず前面と別の scope になるので、例外なく当たる。</li>
+    <li>DB 仕様書 12.2 は、同一性の参照を edge のレコードにせず node の欄にした。理由は、参照先がちょうど一つに保たれること、面を読むだけで参照先が分かること、参照先を消しても壊れた参照として残せること、である。印にも同じ理由が当てはまる。意味の上では背後への edge であり、Neo4j では relationship <span class="mono">ALIAS_OF</span> として引ける。</li>
+  </ul>
+  <h3>alias にした場合の制約</h3>
+  <ul>
+    <li>括る node は scope の root になれない。</li>
+    <li>workspace をまたいで結べない（12.8）。別の workspace で使う framework は複製になり、来歴だけが残る。</li>
+    <li>今の viewer は、参照先を同じ map の中から引く。背後を別の map に置くと、括る node に文字が出ない。</li>
+    <li>MCP の <span class="mono">m3e_create</span> は、alias の下に子を作ることを拒否する。「alias は子を持てる」という決定に、この入口の実装が追い付いていない。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. 読み方：どの書き方も同じ triple になる</h2>
+  <p>学習や書き出しに渡すのは triple だけにする。書き方が二つあっても、読んだ結果は一つになる。</p>
+  <div class="triples" aria-label="どちらの書き方からも得られる triple">
+    (法人化, <b>fw:5w1h:what</b>, 合同会社を設立する)<br>
+    (法人化, <b>fw:5w1h:who</b>, 代表社員：社会人メンバー)<br>
+    (法人化, <b>fw:5w1h:who</b>, 出資者・業務執行社員)
+  </div>
+  <ul>
+    <li>括る node N の子 B は、(A, 枠の名前, B) と読む。枠の名前は、N が指す背後の枠 node が持つ。A は、N から親へたどって最初に出会う、括る node でない node である。</li>
+    <li>parent edge が <span class="mono">fw:</span> の relationType を持つときは、(親, その名前, 子) と読む。</li>
+    <li>子が無い括る node は triple を出さない。未記入の枠として読める。</li>
+    <li>参照先が枠の名前を持たない alias（人の alias など）には、この読み方を当てない。</li>
+  </ul>
+  <p>導出は一段で済む。括る node から参照先へ 1 回たどり、名前を読む。印は推測で付けない。結ぶのは、人か AI agent が出す Command だけである。</p>
+  <figure>
+    <div class="scroll">
+    <svg class="mid" viewBox="0 0 610 160" role="img" aria-label="Lean Canvas の下に課題の括る node があり、その下に内容と、既存の代替品の括る node がある。既存の代替品の下に内容がある">
+      <path class="e" d="M106 60 H150"/><path class="e" d="M222 60 H290"/><path class="e" d="M256 60 V130 H290"/><path class="e" d="M404 130 H450"/>
+      <rect class="n" x="10" y="45" width="96" height="30" rx="5"/><text class="t" x="58" y="64.5" text-anchor="middle">Lean Canvas</text>
+      <rect class="mk" x="150" y="45" width="72" height="30" rx="5"/><text class="t" x="186" y="64.5" text-anchor="middle">課題</text>
+      <text class="rt" x="186" y="36" text-anchor="middle">fw:lean:problem</text>
+      <rect class="n" x="290" y="45" width="210" height="30" rx="5"/><text class="t" x="395" y="64.5" text-anchor="middle">情報がチャットに流れて消える</text>
+      <rect class="mk" x="290" y="115" width="114" height="30" rx="5"/><text class="t" x="347" y="134.5" text-anchor="middle">既存の代替品</text>
+      <text class="rt" x="264" y="106">fw:lean:problem:alternatives</text>
+      <rect class="n" x="450" y="115" width="140" height="30" rx="5"/><text class="t" x="520" y="134.5" text-anchor="middle">チャット型の AI</text>
+    </svg>
+    </div>
+    <figcaption>入れ子の枠。読みは (Lean Canvas, fw:lean:problem, 情報が…) と (Lean Canvas, fw:lean:problem:alternatives, チャット型の AI)。主語は、括る node を飛ばした先の Lean Canvas のまま変わらない。括る node の上の名前は、参照先が持つ名前を図に添えたもので、括る node には保存されていない。名前はこの図のための例。</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>5. 名前：<span class="mono">fw:5w1h:what</span></h2>
+  <p>framework の枠には名前を付けて資産にする。接頭辞は <span class="mono">fw</span> 一つにまとめ、その後ろに framework と枠を並べる。</p>
+  <div class="anatomy">
+    <div><span class="seg">fw</span><span class="what">接頭辞</span><span class="note">framework 由来の名前であること。その場限りの <span class="mono">misc:</span> と区別される。</span></div>
+    <div><span class="seg">5w1h</span><span class="what">framework</span><span class="note">背後の scope の root が持つ key。数字で始まっても、接頭辞ではないので Turtle で書き出せる。</span></div>
+    <div><span class="seg">what</span><span class="what">枠</span><span class="note">背後の枠 node が持つ key。入れ子の枠は、コロンで下へ足す。</span></div>
+  </div>
+  <ul>
+    <li>名前は relationType の定義のレコードの key であり、背後の枠 node はその名前を持って定義を指す。前面の括る node にも、括る node に入る parent edge にも、名前を書かない。</li>
+    <li>名前は、枠を作るときに、親の名前に key を足して決める。以後は変えない。枠を動かしても、文字を直しても、名前は同じである（record-schema DA22）。</li>
+    <li>表示ラベルと説明は定義のレコードに置く（決定済みの record-schema DA23）。背後の枠 node はその編集口で、node の文字を直すと定義の表示ラベルが変わる。並び順は兄弟順、入れ子は木から読む。型を TBox に置いて node としても扱う方向（Decision_Pool 2026-12-20-001）と同じ扱いにする。</li>
+    <li>parent edge のラベルで書いた場合の表示ラベルも、同じ定義の表示ラベルから出す（今の線の表示の規則 DA24 のまま）。</li>
+    <li>名前は最初のコロンで接頭辞を切る、という規則を record-schema に足す必要がある。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>6. 見た目：描画規則の上書き</h2>
+  <p>括る node は、普通の text node と同じに見せる。背後の構造を前面に透かして描くことはしない。前面には保存された node があり、その描画規則を上書きする。</p>
+  <p>alias の既定の描画は、参照先の文字を出し、alias であることを示す。参照先が枠の名前を持つ alias では、これを上書きする。普通の text node と同じ箱で描き、alias であることを示す表示を既定では出さない。DB 仕様書 10.6 は、alias の表示を共通の側が描くと決めている。括る node はその例外になる。</p>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>背後の枠の表示ラベル</th><th>括る node の表示名</th><th>画面に出る文字</th></tr></thead>
+    <tbody>
+      <tr><td>What 何を</td><td>（無し）</td><td>What 何を</td></tr>
+      <tr><td>What 何を</td><td>何を作るか</td><td>何を作るか</td></tr>
+      <tr><td>What 何をするか（背後を書き換えた）</td><td>（無し）</td><td>What 何をするか（追従する）</td></tr>
+      <tr><td>What 何をするか（背後を書き換えた）</td><td>何を作るか</td><td>何を作るか（変わらない）</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>括る node は、持っていない値を背後に委ねる。Self や JavaScript の prototype 委譲と同じ形である。優先順は、括る node の表示名、背後の枠の表示ラベルの順になる。今の viewer が alias の文字を出す順（表示名、参照先の文字）と同じ形である。</li>
+    <li>上書きできるのは表示名だけにする。上書きは値ごとに持ち、一つ変えても他の値は背後のまま残る。</li>
+    <li>色、形、大きさを framework ごとに変える場合は、拡張の定義が持つ描画の宣言（DB 仕様書 10.6）に揃える。背後が何も宣言しなければ、普通の node と同じになる。</li>
+  </ul>
+  <h3>操作との対応</h3>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>したいこと</th><th>操作</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td>その場所だけ文字を変える</td><td>括る node の表示名を書く</td><td>他の場所は変わらない</td></tr>
+      <tr><td>背後の文字に戻す</td><td>表示名を消す</td><td>足した内容は消えない</td></tr>
+      <tr><td>枠そのものの文字を変える</td><td>背後の枠 node を編集する</td><td>表示名を持たないすべての場所に及ぶ</td></tr>
+      <tr><td>括る node を背後から切り離す</td><td>結び付けを外す（alias を alias でない node に戻す）</td><td>普通の node になる。下の内容は残る。自分の text を持たない括る node では、表示していた文字を text に写す（提案。今の実装は写さず、文字が空になる）</td></tr>
+      <tr><td>この場所から枠を外す</td><td>面から外す（12.7 の OC1）</td><td>括る node と、その下の内容が消える。背後は変わらない</td></tr>
+      <tr><td>枠を使うのをやめる</td><td>実体を終える（OC3）</td><td>背後の枠 node は残り、終わった状態になる。前面の括る node と内容は残る</td></tr>
+      <tr><td>誤って作った枠を取り消す</td><td>実体を取り消す（OC4）</td><td>前面の括る node は壊れた参照になる。下の内容は残る</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>結ぶときの <span class="mono">access</span> は、今の実装では write になる。括る node では read を既定にする。前面での編集が framework を書き換えることを防ぐためである。</p>
+</section>
+
+<section>
+  <h2>7. parent edge のラベルで書いた場合の表示</h2>
+  <p>括る node は、保存された node と一対一にする。表示のためだけの node は作らない。node を挟まない書き方では、兄弟順のまま「表示ラベルが同じ連続区間」に分け、区間ごとにラベルを 1 回だけ描く。1 本だけの区間は今と同じラベル付きの線になるので、括った関係と単独の関係が同じ規則で並ぶ。</p>
+  <div class="pair">
+    <figure>
+      <h3>保存</h3>
+      <svg viewBox="0 0 330 200" role="img" aria-label="A から B1 と B2 へ has、C へ is-a の parent edge が 3 本ある">
+        <path class="e" d="M50 100 H250"/><path class="e" d="M75 100 V35 H250"/><path class="e" d="M75 100 V165 H250"/>
+        <rect class="n" x="10" y="85" width="40" height="30" rx="5"/><text class="t" x="30" y="104.5" text-anchor="middle">A</text>
+        <rect class="rb" x="140" y="25" width="40" height="20" rx="10"/><text class="rt" x="160" y="39" text-anchor="middle">has</text>
+        <rect class="rb" x="140" y="90" width="40" height="20" rx="10"/><text class="rt" x="160" y="104" text-anchor="middle">has</text>
+        <rect class="rb" x="138" y="155" width="44" height="20" rx="10"/><text class="rt" x="160" y="169" text-anchor="middle">is-a</text>
+        <rect class="n" x="250" y="20" width="60" height="30" rx="5"/><text class="t" x="280" y="39.5" text-anchor="middle">B1</text>
+        <rect class="n" x="250" y="85" width="60" height="30" rx="5"/><text class="t" x="280" y="104.5" text-anchor="middle">B2</text>
+        <rect class="n" x="250" y="150" width="60" height="30" rx="5"/><text class="t" x="280" y="169.5" text-anchor="middle">C</text>
+      </svg>
+      <figcaption>parent edge 3 本。それぞれが自分の relationType を持つ。保存は変えない。</figcaption>
+    </figure>
+    <figure>
+      <h3>表示</h3>
+      <svg viewBox="0 0 330 200" role="img" aria-label="has のラベルを 1 回だけ描いてから B1 と B2 に分かれ、is-a は 1 本の線として描く">
+        <path class="e" d="M50 100 H75 V67 H185"/><path class="e" d="M185 67 V35 H250"/><path class="e" d="M185 67 V100 H250"/><path class="e" d="M75 100 V165 H250"/>
+        <rect class="n" x="10" y="85" width="40" height="30" rx="5"/><text class="t" x="30" y="104.5" text-anchor="middle">A</text>
+        <rect class="rb" x="108" y="57" width="40" height="20" rx="10"/><text class="rt" x="128" y="71" text-anchor="middle">has</text>
+        <rect class="rb" x="138" y="155" width="44" height="20" rx="10"/><text class="rt" x="160" y="169" text-anchor="middle">is-a</text>
+        <rect class="n" x="250" y="20" width="60" height="30" rx="5"/><text class="t" x="280" y="39.5" text-anchor="middle">B1</text>
+        <rect class="n" x="250" y="85" width="60" height="30" rx="5"/><text class="t" x="280" y="104.5" text-anchor="middle">B2</text>
+        <rect class="n" x="250" y="150" width="60" height="30" rx="5"/><text class="t" x="280" y="169.5" text-anchor="middle">C</text>
+      </svg>
+      <figcaption>has は長さ 2 の区間、is-a は長さ 1 の区間。node は増えていない。</figcaption>
+    </figure>
+  </div>
+  <ul>
+    <li>兄弟順は動かさない。同じラベルが離れていれば区間は二つに分かれる。まとめたいときは兄弟順を並べ替える。</li>
+    <li>文字で書き出すとき（linear、AI agent への出力）も同じ規則で、Turtle の <span class="mono">A has B1, B2 ; is-a C .</span> と同じ省略になる。</li>
+    <li>線をまとめると読みにくくなる場合がある。グラフ配置の ELK は、同じ種類の線をまとめる設定を既定で無効にしている。まとめて描くかどうかは切り替えられるようにする。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>8. 展開、新設、資産化：温度が強さを決める</h2>
+  <p>framework を不用意に増やすと混乱する。一方で、自由に増やしたい段階もある。この切り替えを決めるのは温度である。Engine の四つの段階に、枠で起きることをそのまま載せる。</p>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>段階</th><th>Engine.md の定義</th><th>枠で起きること</th></tr></thead>
+    <tbody>
+      <tr><td class="k">加熱</td><td>制約と評価を緩め、曖昧さを許す</td><td>新設への圧力を緩める</td></tr>
+      <tr><td class="k">膨張</td><td>node と分岐が増え、自由度が上がる</td><td>前面で枠を自由に足す。背後に結ばれていない node が増える</td></tr>
+      <tr><td class="k">冷却</td><td>評価を強め、選ぶ</td><td>結ばれていない node を一覧にして、残すものを選ぶ</td></tr>
+      <tr><td class="k">圧縮</td><td>統合し、冗長を除き、階層を整える</td><td>三つに仕分ける。背後に足した枠が資産になる</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>展開と新設</h3>
+  <ul>
+    <li>framework を node に当てる操作は、背後の枠の部分木に対する「出現を増やす copy」である。枠ごとに括る node ができ、背後の並びと入れ子がそのまま写る。</li>
+    <li>写した後の並びは前面のものである。背後で並べ替えても、すでにある前面は動かない。</li>
+    <li>雛形として写すだけなら「実体を複製する copy」を使う。その場合は印が付かず、背後の変更にも追従しない。</li>
+    <li>前面では、背後に無い枠を足してよい。足した node は alias でない普通の node で、印は無い。parent edge のラベルで書く場合は、その場の名前に <span class="mono">misc:</span> を付ける（DB 仕様書 3.8）。</li>
+  </ul>
+  <h3>仕分け</h3>
+  <figure>
+    <div class="scroll">
+    <svg class="wide" viewBox="0 0 720 230" role="img" aria-label="前面で足した三つの node の仕分け。一つめは背後にすでにある枠 Who に結ぶ。二つめは背後に新しい枠を作って結ぶ。三つめは結ばず普通の node のまま残す">
+      <text class="zt" x="89" y="16" text-anchor="middle">前面で足した node</text>
+      <text class="zt" x="373" y="16" text-anchor="middle">仕分けた後</text>
+      <text class="zt" x="624" y="16" text-anchor="middle">背後</text>
+      <path class="e" d="M164 50 H282"/><polygon class="ah" points="282,46 290,50 282,54"/>
+      <path class="e" d="M164 125 H282"/><polygon class="ah" points="282,121 290,125 282,129"/>
+      <path class="e" d="M164 200 H282"/><polygon class="ah" points="282,196 290,200 282,204"/>
+      <text class="nt" x="224" y="42" text-anchor="middle">すでにある枠に結ぶ</text>
+      <text class="nt" x="224" y="117" text-anchor="middle">背後に枠を作って結ぶ</text>
+      <text class="nt" x="224" y="192" text-anchor="middle">結ばない</text>
+      <path class="ml" d="M448 50 H532"/><polygon class="mh" points="532,46 540,50 532,54"/>
+      <path class="ml" d="M448 125 H532"/><polygon class="mh" points="532,121 540,125 532,129"/>
+      <rect class="n" x="14" y="35" width="150" height="30" rx="5"/><text class="t" x="89" y="54.5" text-anchor="middle">誰がやるか</text>
+      <rect class="n" x="14" y="110" width="150" height="30" rx="5"/><text class="t" x="89" y="129.5" text-anchor="middle">How much いくら</text>
+      <rect class="n" x="14" y="185" width="150" height="30" rx="5"/><text class="t" x="89" y="204.5" text-anchor="middle">補足のメモ</text>
+      <rect class="mk" x="298" y="35" width="150" height="30" rx="5"/><text class="t" x="373" y="54.5" text-anchor="middle">Who 誰が</text>
+      <rect class="mk" x="298" y="110" width="150" height="30" rx="5"/><text class="t" x="373" y="129.5" text-anchor="middle">How much いくら</text>
+      <rect class="n" x="298" y="185" width="150" height="30" rx="5"/><text class="t" x="373" y="204.5" text-anchor="middle">補足のメモ</text>
+      <rect class="bk" x="542" y="28" width="164" height="44" rx="5"/><text class="t" x="624" y="46" text-anchor="middle">Who 誰が</text><text class="nm" x="624" y="62" text-anchor="middle">fw:5w1h:who</text>
+      <rect class="bk" x="542" y="103" width="164" height="44" rx="5"/><text class="t" x="624" y="121" text-anchor="middle">How much いくら</text><text class="nm" x="624" y="137" text-anchor="middle">fw:5w1h:howmuch</text>
+      <text class="dl" x="706" y="96" text-anchor="end">新しく作る</text>
+      <text class="nt" x="462" y="204">印なし。普通の node のまま</text>
+    </svg>
+    </div>
+    <figcaption>結ぶと、画面の文字は背後の枠のものになる。元の文字「誰がやるか」は node に残り、外せば戻る。元の文字を見せ続けたいときは表示名に書く。二つめが資産化で、5W1H に枠が一つ増える。</figcaption>
+  </figure>
+  <p>この三択は、DB 仕様書 12.4 が書き戻しで決めている選択（新しい実体にする、すでにある実体に結ぶ、まだ昇格しない）と同じである。system は候補を示してよいが、規則で自動的には結ばない（12.1）。</p>
+  <h3>圧力の段階</h3>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>段</th><th>内容</th><th>すでにある仕組み</th></tr></thead>
+    <tbody>
+      <tr><td class="id">1</td><td>何もしない</td><td>—</td></tr>
+      <tr><td class="id">2</td><td>入力するときに、すでにある枠を候補として出す</td><td>12.1 が「候補を示してよい」と決めている</td></tr>
+      <tr><td class="id">3</td><td>結ばれていない node と <span class="mono">misc:</span> の名前を一覧に出し、仕分けを促す</td><td>定義の無い名前の一覧を引けるようにする決定（record-schema DA49）</td></tr>
+      <tr><td class="id">4</td><td>確定のときに断る</td><td>MCP は接頭辞の無い名前を拒否している（DB 仕様書 3.8）。同じ場所に足す</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul>
+    <li>相手で強さを変える。AI agent には 4 まで掛ける。人には 2 と 3 までにする。今も、MCP だけが名前を拒否し、viewer は拒否していない。</li>
+    <li>温度は二か所で効く。前面の面の温度は、その場で枠を足してよいかを決める。背後の面の温度は、framework そのものに枠を足してよいかを決める。設計中の framework は熱く、多くの場所で使われて落ち着いた framework は冷たい。</li>
+    <li>段は面の温度から導く。温度から段への写し方は agent を動かすときの設定で、map のデータに入れない。Engine.md 4 節は、面の温度から LLM の温度への写し方を同じ扱いにしている。</li>
+    <li>段を上げても、すでにある結ばれていない node は断らない。断るのは新しく足すものだけにする。</li>
+    <li>断る検査は、Command の確定の検査に置く。Neo4j の GRAPH TYPE は Enterprise 版の機能で、M3E が使う Community 版 2026.10.2 では使えない。</li>
+  </ul>
+  <h3>危険</h3>
+  <ul>
+    <li>温度の式が決まっていない（Engine.md 6 節）。式が決まるまでは、写し方を定数にして段を直接与える。</li>
+    <li>観測量を制御に使うと循環する。結ばれていない node が増えると曖昧さが増え、温度が上がり、圧力が下がる。冷えるきっかけは、人が仕分けを始めることである。</li>
+    <li>調べた既存の仕組みは、自由度を設定値で持つものがほとんどだった。観測値を使う例は OpenStreetMap だけで、それが決めるのは tag の地位であり、新設の可否ではない。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>9. 既存の仕組みから持ち帰ったこと</h2>
+  <p>四つの論点（枠が背後を指す形、型と具体の上書き、同じ関係をまとめて見せる表示、新設への圧力）について、既存のアプリと標準を調べた。設計に効いたものだけを並べる。</p>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>番号</th><th>持ち帰ったこと</th><th>元の仕組み</th><th>この仕様案での扱い</th></tr></thead>
+    <tbody>
+      <tr><td class="id">LS1</td><td>枠は前面の node で識別する</td><td>TopBraid。同じ property を複数の定義で使うと、画面が定義ごとの括りと順序を無視する</td><td>畳んだ状態と並びは括る node ごとに持つ。連続区間の折りたたみも、名前だけを鍵にしない</td></tr>
+      <tr><td class="id">LS2</td><td>背後に置いた順序は、すべての場所で変わる</td><td>TopBraid。括りの順序が一つしか持てない</td><td>並びは前面の parent edge が持つ。背後の順序は展開のときだけ使う</td></tr>
+      <tr><td class="id">LS3</td><td>上書きは値ごとに持つ</td><td>Figma の slot。中の一つを変えると slot 全体が上書き扱いになる</td><td>上書きできるのは表示名だけ。他の値は背後のまま</td></tr>
+      <tr><td class="id">LS4</td><td>切り離すときは、委ねていた値を node に写す</td><td>Figma の detach。現在の見た目を保つ</td><td>外すとき、自分の text を持たない括る node では、表示していた文字を text に写す（提案）</td></tr>
+      <tr><td class="id">LS5</td><td>元に戻す操作が要る</td><td>PowerPoint の Reset。上書きだけを消し、足したものは残す</td><td>表示名を消すと背後の文字に戻る。足した内容は消えない</td></tr>
+      <tr><td class="id">LS6</td><td>同じ見た目で挙動が違うと混乱する</td><td>PowerPoint の placeholder と text box</td><td>「普通の node と同じ見た目」の決定と緊張する。手がかりの出し方は未決（KU5）</td></tr>
+      <tr><td class="id">LS7</td><td>受け入れの度合いを段で持ち、入れ子は親を継ぐ</td><td>Elasticsearch の <span class="mono">dynamic</span>（受け入れる、索引しない、無視する、断る）</td><td>圧力の 4 段階。面ごとに決まる</td></tr>
+      <tr><td class="id">LS8</td><td>すでにある違反は咎めない段を持つ</td><td>MongoDB の <span class="mono">validationLevel</span></td><td>段を上げても、すでにある結ばれていない node は断らない</td></tr>
+      <tr><td class="id">LS9</td><td>使われた数で地位を決める</td><td>OpenStreetMap の tag（in use、de facto、approved）</td><td>一覧に使用数を出し、資産化の候補にする</td></tr>
+      <tr><td class="id">LS10</td><td>その場で足した欄を、後から型に加える</td><td>Tana。node に足した field をテンプレートに加える操作がある</td><td>仕分けの「背後に枠を作って結ぶ」</td></tr>
+      <tr><td class="id">LS11</td><td>AI の出力を、許した種類に絞る</td><td>LangChain の LLMGraphTransformer（<span class="mono">strict_mode</span>）</td><td>AI agent には段 4 まで掛ける</td></tr>
+      <tr><td class="id">LS12</td><td>関係の言葉を独立した node として持つ</td><td>CmapTools。linking phrase を concept と別に保存し、線はラベルを持たない</td><td>括る node の形そのもの</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="src">出典：
+    <a href="https://tana.inc/docs/fields">Tana の field</a>、
+    <a href="https://tana.inc/docs/supertags">Tana の supertag</a>、
+    <a href="https://help.figma.com/hc/en-us/articles/38231200344599">Figma の slot</a>、
+    <a href="https://support.microsoft.com/en-au/powerpoint/edit-and-re-apply-a-slide-layout">PowerPoint の layout の再適用</a>、
+    <a href="https://www.topquadrant.com/doc/8.4/reference/PropertyGroupsPanel.html">TopBraid の Property Groups</a>、
+    <a href="https://groups.google.com/g/topbraid-users/c/GSaPYk3pPeo">TopBraid の利用者の報告</a>、
+    <a href="https://www.w3.org/TR/shacl12-ui/">SHACL 1.2 User Interfaces</a>、
+    <a href="https://www.elastic.co/guide/en/elasticsearch/reference/current/dynamic.html">Elasticsearch の dynamic</a>、
+    <a href="https://www.mongodb.com/docs/manual/core/schema-validation/specify-validation-level/">MongoDB の validationLevel</a>、
+    <a href="https://wiki.openstreetmap.org/wiki/Any_tags_you_like">OpenStreetMap の Any tags you like</a>、
+    <a href="https://reference.langchain.com/python/langchain-neo4j/graph_transformers/llm/LLMGraphTransformer">LangChain の LLMGraphTransformer</a>、
+    <a href="https://cmap.ihmc.us/xml/CXL.html">CmapTools の CXL</a>、
+    <a href="https://eclipse.dev/elk/reference/options/org-eclipse-elk-layered-mergeEdges.html">ELK の mergeEdges</a>、
+    <a href="https://neo4j.com/docs/cypher-manual/current/schema/graph-types/">Neo4j の graph type</a>。
+    Figma の slot の不具合は利用者の報告で、今も残っているかは確かめていない。mind map のアプリ（XMind、MindManager、Freeplane）と日本語圏のアプリは調べていない。
+  </p>
+</section>
+
+<section>
+  <h2>10. 決定、提案、未決</h2>
+  <h3>あかげふが決めたこと、示した方向</h3>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>番号</th><th>内容</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td class="id">DU1</td><td>括る node であることを示すものを「印」と呼ぶ</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU2</td><td>framework の枠の名前は <span class="mono">fw:5w1h:what</span> の形にする</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU3</td><td>括る node は保存された node と一対一。parent edge のラベルで書いた場合は連続区間でまとめて描く</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU4</td><td>括る node は普通の text node と同じ見た目にする</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU5</td><td>前面で、背後に無い枠を足してよい</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU6</td><td>導出が簡単なデータ構造にする</td><td><span class="tag done">要件</span></td></tr>
+      <tr><td class="id">DU7</td><td>新設への圧力と自由の切り替えは、温度が決める</td><td><span class="tag done">決定</span></td></tr>
+      <tr><td class="id">DU8</td><td>framework を背後に置き、具体化したものを前面に置く。前面から背後への参照が印になる</td><td><span class="tag dir">方向</span></td></tr>
+      <tr><td class="id">DU9</td><td>見せ方は、背後を透かして描くのではなく、node の描画規則の上書きで行う</td><td><span class="tag dir">方向</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>提案</h3>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>番号</th><th>内容</th><th>章</th></tr></thead>
+    <tbody>
+      <tr><td class="id">PU1</td><td>印は alias の参照先として持つ。括る node は、背後の枠 node の alias になる</td><td>2、3</td></tr>
+      <tr><td class="id">PU2</td><td>読み方の規則。括る node を飛ばして主語を決め、参照先の名前を述語にする</td><td>4</td></tr>
+      <tr><td class="id">PU3</td><td>名前は定義のレコードの key。背後の枠 node はその名前を持って定義を指す。作るときに決めて、以後は変えない</td><td>5</td></tr>
+      <tr><td class="id">PU4</td><td>参照先が枠の名前を持つ alias は、普通の text node と同じに描く</td><td>6</td></tr>
+      <tr><td class="id">PU5</td><td>外すとき、自分の text を持たない括る node では、表示していた文字を text に写す</td><td>6</td></tr>
+      <tr><td class="id">PU6</td><td>括る node の <span class="mono">access</span> は read を既定にする</td><td>6</td></tr>
+      <tr><td class="id">PU7</td><td>連続区間は兄弟順を動かさずにまとめる。まとめて描くかどうかは切り替えられる</td><td>7</td></tr>
+      <tr><td class="id">PU8</td><td>framework を node に当てる操作は「出現を増やす copy」にする</td><td>8</td></tr>
+      <tr><td class="id">PU9</td><td>圧力は 4 段階。AI agent には 4 まで、人には 3 まで</td><td>8</td></tr>
+      <tr><td class="id">PU10</td><td>段は面の温度から導く。写し方は agent を動かすときの設定に置く</td><td>8</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>未決</h3>
+  <div class="tablewrap">
+  <table class="w">
+    <thead><tr><th>番号</th><th>論点</th><th>選択肢と、選ぶと変わること</th></tr></thead>
+    <tbody>
+      <tr><td class="id">KU1</td><td>印の保存の形</td><td>alias の参照先（推奨）／ relation edge ／ 拡張の欄。違いは 3 章の表。relation edge を選ぶと、scope をまたぐ relation edge の配送の規則を先に変える必要がある</td></tr>
+      <tr><td class="id">KU2</td><td>背後の枠 node が名前を持つ欄</td><td>拡張の欄（推奨。確定のときに型を検査でき、Neo4j のラベルで枠の一覧が引ける）／ 接頭辞付きの attribute を直接置く。拡張と欄の名前は、あかげふが決める</td></tr>
+      <tr><td class="id">KU3</td><td>型を node で持つときの定義の正本（Decision_Pool 2026-12-20-001 と同じ問い）</td><td>定義のレコードを正本にし、背後の枠 node はその編集口にする（推奨。決定済みの DA23 と 2026-12-20-001 の推奨に揃う。node の文字と定義の表示ラベルを同期させる）／ 背後の枠 node だけにする（一か所で済むが、決定済みの DA23 を変える）</td></tr>
+      <tr><td class="id">KU4</td><td>温度の入れ方</td><td>面の温度から段を導く（推奨。保存データは増えない。式が決まるまでは設定で代用する）／ scope ごとに段を保存する（式を待たずに面ごとに変えられる。保存データが増え、温度と食い違いうる）</td></tr>
+      <tr><td class="id">KU5</td><td>括る node を見分ける手がかり</td><td>選んだときと Inspector でだけ示す（推奨）／ 常に小さな手がかりを出す。前者は LS6 の混乱が残る</td></tr>
+      <tr><td class="id">KU6</td><td>括る node の文字を画面で書き換えたとき</td><td>その括る node の表示名に書く（推奨。その場所だけの表示になる）／ 背後の枠 node を書き換える（すべての場所に及ぶ）</td></tr>
+      <tr><td class="id">KU7</td><td>背後の scope の置き場</td><td>前面と同じ map（今の viewer で文字が出る）／ framework 用の map（viewer が別の map の参照先を引けるようにする必要がある）</td></tr>
+      <tr><td class="id">KU8</td><td>すでにある括る node への後付け</td><td>Lean Canvas の 9 個など。背後を作り、1 個ずつ結ぶ。map の内容の変更になる</td></tr>
+      <tr><td class="id">KU9</td><td>背後に枠が足されたとき、すでにある前面</td><td>何もしない（推奨。背後にあって前面に無い枠を一覧に出す）／ 自動で括る node を足す</td></tr>
+      <tr><td class="id">KU10</td><td>連続区間ごとの折りたたみ</td><td>子が多すぎる問題を解くには必要。入れるなら（親、区間）を指す鍵が要る</td></tr>
+      <tr><td class="id">KU11</td><td>Tree 以外の Surface View での描き方</td><td>配置の話なので、GUI 設計の 3 番目の段で決める</td></tr>
+      <tr><td class="id">KU12</td><td>括る node を scope の root にしたい場合</td><td>alias は root になれない。必要が出たら KU1 を見直す</td></tr>
+      <tr><td class="id">KU13</td><td>framework の版</td><td>背後の scope を体系へ昇格させるたびに、名前付きの snapshot を残す（DB 仕様書 12.4 の仕組みを使う）／ 版は持たない</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>確かめ方</h3>
+  <p>map「素材」の 5W1H の 2 例をこの規則で正規化し、空の枠を除いて同じ triple の集合になることを見る。そのまま回帰テストの fixture に使える。</p>
+</section>
+</main>
+</body>
+</html>

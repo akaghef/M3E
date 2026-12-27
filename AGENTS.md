@@ -179,7 +179,10 @@ If this context check is missing, the task is considered not started.
 
 Follow [Worktree Separation Rules](docs/06_Operations/Worktree_Separation_Rules.md), the canonical policy for all agents.
 
-- Use isolated `codex/<task>` worktrees for implementation and conflicting writes.
+- Use isolated `codex/<task>` worktrees for code changes only. Never create a worktree or branch for a documentation-only change: edit and commit it directly on `dev-beta` in the primary checkout (akaghef, 2026-12-27).
+- The unit of work is the request, tracked as a GitHub issue; worktrees and branches are disposable (akaghef, 2026-12-27). A request from akaghef is either delivered to `dev-beta` in the same session or filed as an issue (`akaghef/M3E`; material that must not be public goes to `akaghef/M3E-private`). Check open issues before starting. Close an issue with `gh issue close` only after the change is in `dev-beta` and verified on normal Beta. Never end a session with uncommitted changes or an unfiled request.
+- A decision by akaghef is in force when stated. Write it to `docs/06_Operations/Decision_Pool.md` on `dev-beta` in the primary checkout, commit and push in the same turn. Never keep a decision record in an issue, worktree, branch or uncommitted change, and never ask akaghef whether to record or merge it; only the work that implements a decision may be an issue (akaghef, 2026-12-27).
+- A small code change (a few lines for one remark, finished and verified in the session) is edited, committed and pushed directly on `dev-beta` in the primary checkout, with no worktree. Remove a worktree in the same task that used it.
 - The task owner reviews, tests, commits, integrates into `dev-beta`, and pushes directly. No mandatory PR or human merge queue.
 - Pushes to `dev-beta` pass `.githooks/pre-push`. The hook checks the committed range from the remote's previous tip and runs only the checks of the areas the change touches (`scripts/ops/ci-areas.json`; a file outside every area runs the full preflight), as defined in [Worktree Separation Rules](docs/06_Operations/Worktree_Separation_Rules.md#統合手順). Enable it once per checkout with `scripts/ops/install-git-hooks.sh`. Never bypass it with `--no-verify`. Since 2026-12-18 dev-beta pushes trigger no GitHub Actions (akaghef, speed first): a passed pre-push preflight completes delivery. Push CI and `scripts/ops/watch-ci.sh` apply to main.
 - Serialize integration/build/restart using the channel policy local lock; ORRERY reservations apply only while explicitly activated. Preserve unrelated dirty work.
@@ -234,6 +237,10 @@ Ask only when the choice changes stored data or its meaning (schema, map content
 ## GUI Design Order
 
 Decide GUI in this order: (1) semantic containment of parts (what each part means and belongs to), (2) the part set, (3) on-screen placement, done in Claude Design. Do not bring placement categories (Panel / Pane placement, fixed / floating, layout plans) into steps 1–2; Glossary `Panel` and `Pane` are placement-defined terms. An inherited issue that asks where to put something during steps 1–2 is reframed as a meaning / part question or deferred to step 3.
+
+The canonical GUI organization is the `front` node of the 開発 map (`m3e://maps/map_BG9BZP6NRDTEH1JYNDFGS6S3T5/nodes/n_1792114117819_ro2juq`). It has two scopes. `viewer` covers window, tab, Panel, surface, viewport, Pane, dialog, modal and popup. `action` covers the Menu and its Progressive Navigation. Read it before you add, move or remove any viewer control, and put each control where it places that control. A brief that asks for new controls does not override it.
+
+Never show a button that is always on screen, has nothing to do with the selection, and switches into an editing operation: adding, connecting, colouring or deleting nodes and edges (Decision Pool 2026-12-27-011, akaghef: buttons like `Add Node` are banned). Do these operations with keys and with the node's right-click menu. Do not add a permanent panel of tools to a surface (Decision Pool 2026-12-28-001, akaghef: there is no point in a permanent panel); reach tools through Progressive Navigation and the right-click menu.
 
 ## Preferred Task Order (Beta Phase)
 

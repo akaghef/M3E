@@ -1,15 +1,19 @@
+import { AUTHORED_COLORS } from "../shared/design_tokens";
+import { prepareNodePresentation, type NodePresentation } from "./node_presentation";
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
 import { markerPose, type PaintCommand, type PaintScene } from "./webgl_scene_tiles";
-import { boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
+import { circlePath, pointOnPath, boundsOfPoints, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, samplePath, textCommand, placeCommands, type DirectTheme } from "./paint_factory";
 import { painterFor, registerContentPainter, resolvePainter, type DirectSurface, type NodePaintInput } from "./node_draw_registry";
 import { commonNodePaint, type CollapseHit } from "./common_scene_paint";
 import { isBlobUrl } from "../shared/blob_ref";
 import { requestImage } from "./image_bitmaps";
 import type { RowHit } from "./scene_hit";
-import type { DirectEdge, DirectNode, DirectSceneRequest } from "./direct_types";
+import type { DirectEdge, DirectNode, DirectPart, DirectSceneRequest } from "./direct_types";
 import "./builtin_node_draw";
 import "./agent_icon";
 import "./image_node_paint";
+import "./task_card";
+import "./task_list";
 import "./meeting_card_paint";
 import "./money_card_paint";
 import "./agent_card_paint";
@@ -22,7 +26,7 @@ for (const key of ["meeting-card", "agent-card", "latex"]) {
 }
 
 export type { CollapseHit } from "./common_scene_paint";
-export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide } from "./direct_types";
+export type { DirectSceneRequest, DirectNode, DirectEdge, DirectGroup, DirectAnnotation, DirectGuide, DirectPart } from "./direct_types";
 
 function paintInput(node: DirectNode): NodePaintInput {
   return {
@@ -50,7 +54,74 @@ function paintInput(node: DirectNode): NodePaintInput {
     preview: node.preview,
     derived: node.derived,
     theme: node.theme,
+    ...(node.refLabels ? { refLabels: node.refLabels } : {}),
+    ...(node.now !== undefined ? { now: node.now } : {}),
+    ...(node.fieldsOpen ? { fieldsOpen: true } : {}),
+    ...(node.readOnly ? { readOnly: true } : {}),
+    ...(node.picture ? { picture: true } : {}),
+    ...(node.rows ? { rows: node.rows } : {}),
+    ...(node.view ? { view: node.view } : {}),
   };
+}
+
+/** The boxes of an open field form, a bracket that ties them to their card, and the mark that opens and closes it. */
+function fieldFormPaint(request: DirectSceneRequest): PaintCommand[] {
+  const { theme } = request;
+  const commands: PaintCommand[] = [];
+  const columns = new Map<string, NonNullable<DirectSceneRequest["fields"]>>();
+  for (const field of request.fields ?? []) columns.set(field.nodeId, [...(columns.get(field.nodeId) ?? []), field]);
+  const line = (path: string, bounds: { x: number; y: number; width: number; height: number }, width: number, opacity: number) =>
+    commands.push(pathCommand(path, paintStyle({ stroke: theme.muted, width, opacity }), bounds, { editorBody: false }));
+  for (const node of request.nodes) {
+    const column = columns.get(node.id);
+    if (!column) continue;
+    const opacity = node.opacity ?? 1;
+    const first = column[0]!;
+    const { x, y, w, h } = node.visual;
+    const thin = first.fontSize / 12;
+    const last = column[column.length - 1]!;
+    if (first.x >= x + w || first.x + first.w <= x) {
+      const right = first.x >= x + w;
+      const card = right ? x + w : x;
+      const edge = right ? first.x : first.x + first.w;
+      const spine = (card + edge) / 2;
+      const middles = column.map((box) => box.y + box.h / 2);
+      const top = Math.min(y + h / 2, ...middles), bottom = Math.max(y + h / 2, ...middles);
+      line([`M ${card} ${y + h / 2} H ${spine}`, `M ${spine} ${top} V ${bottom}`, ...middles.map((middle) => `M ${spine} ${middle} H ${edge}`)].join(" "), {
+        x: Math.min(card, edge), y: top, width: Math.abs(edge - card), height: Math.max(1, bottom - top),
+      }, thin, opacity);
+    } else {
+      const below = first.y >= y + h;
+      const card = below ? y + h : y;
+      const edge = below ? first.y : last.y + last.h;
+      const from = x + w / 2, to = first.x + first.w / 2;
+      line(`M ${from} ${card} V ${(card + edge) / 2} H ${to} V ${edge}`, {
+        x: Math.min(from, to), y: Math.min(card, edge), width: Math.max(1, Math.abs(to - from)), height: Math.max(1, Math.abs(edge - card)),
+      }, thin, opacity);
+    }
+    for (const field of column) {
+      const size = field.fontSize;
+      const baseline = field.y + field.h / 2 + size * 0.36;
+      const text = (value: string, at: number, fill: string) => commands.push(textCommand(value, field.x + at, baseline, size, paintStyle({ fill, opacity }), {
+        font: fontCss(size, 450, false, theme.fontFamily), editorBody: false,
+      }));
+      commands.push(pathCommand(roundRectPath(field.x, field.y, field.w, field.h, size / 3), paintStyle({
+        fill: theme.node, stroke: theme.muted, width: thin, dash: [4 * thin, 3 * thin], opacity,
+      }), { x: field.x, y: field.y, width: field.w, height: field.h }, { editorBody: false }));
+      text(field.label, size * 0.5, theme.muted);
+      text(field.value, field.valueX, theme.ink);
+    }
+  }
+  const opacityOf = new Map(request.nodes.map((node) => [node.id, node.opacity ?? 1]));
+  for (const { nodeId, open, x, y, w, h } of request.toggles ?? []) {
+    const [tail, tip] = open ? [0.65, 0.35] : [0.35, 0.65];
+    line(`M ${x + w * tail} ${y + h * 0.2} L ${x + w * tip} ${y + h / 2} L ${x + w * tail} ${y + h * 0.8}`, { x, y, width: w, height: h }, w / 8, opacityOf.get(nodeId) ?? 1);
+  }
+  return commands;
+}
+
+export function paintInputFor(node: DirectNode): NodePaintInput {
+  return paintInput(node);
 }
 
 export function nodePaintCommands(node: DirectNode): PaintCommand[] {
@@ -70,10 +141,14 @@ function scaleOpacity(commands: PaintCommand[], opacity: number): PaintCommand[]
 const ARROW_END = "M 0 1 L 10 6 L 0 11 z";
 const ARROW_START = "M 10 1 L 0 6 L 10 11 z";
 
-function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
+export function edgePaintOwner(edge: DirectEdge): string {
+  return "\0edge:" + edge.id;
+}
+
+export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectTheme): PaintCommand[] {
   const points = samplePath(edge.d) || [];
-  const width = edge.selected ? Math.max(edge.width, 4.5) : edge.width;
-  const color = edge.selected ? "#6f39ff" : edge.color;
+  const width = edge.emphasized ? edge.width + 3 : edge.selected ? Math.max(edge.width, 4.5) : edge.width;
+  const color = edge.emphasized ? theme.accent : edge.selected ? theme.accent : edge.color;
   const pad = Math.max(3, width * 2);
   const bounds = points.length ? boundsOfPoints(points, pad) : { x: 0, y: 0, width: 1, height: 1 };
   const scatterLink = surface === "scatter" && edge.kind === "graph-link" ? edge.id : undefined;
@@ -88,27 +163,39 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectThe
   if (direction === "backward" || direction === "both") heads.push("start");
   for (const end of heads) {
     if (edge.kind !== "graph-link") continue;
-    const marker = scatterMarker(points, end, color, width, scatterLink);
+    const marker = scatterMarker(points, end, color, edge.markerWidth ?? width, scatterLink);
     if (marker) commands.push(marker);
+  }
+  if (edge.progress != null) {
+    const at = pointOnPath(edge.d, edge.progress);
+    if (at) commands.push(pathCommand(circlePath(at.x, at.y, 7),
+      paintStyle({ fill: theme.accent, stroke: theme.node, width: 2 }),
+      { x: at.x - 9, y: at.y - 9, width: 18, height: 18 }));
   }
   if (edge.label && edge.labelX !== undefined && edge.labelY !== undefined) {
     const graphLink = edge.kind === "graph-link";
     const fontSize = graphLink ? 12 : 11;
     const weight = graphLink ? 700 : 600;
-    const fill = graphLink ? theme.linkLabel : theme.edgeLabel;
-    const textWidth = labelWidth(edge.label, fontSize);
+    const fill = graphLink ? theme.lineLabel : theme.lineLabel;
+    const textWidth = labelWidth(edge.label, fontSize, edge.labelCaption ? weight : undefined);
     const textX = edge.labelX - textWidth / 2;
-    if (graphLink && surface === "tree") {
-      const pillW = Math.max(48, edge.label.length * 7 + 18);
+    if (graphLink && (surface === "tree" || edge.labelBackground)) {
+      const caption = edge.labelCaption;
+      const captionWidth = caption ? labelWidth(caption, 10, 600) : 0;
+      const extra = caption ? 15 : 0;
+      const pillW = Math.max(48, Math.ceil(Math.max(textWidth, captionWidth)) + 18);
       const pillX = edge.labelX - pillW / 2;
-      const pillY = edge.labelY - 14;
-      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19, 9.5), paintStyle({
-        fill: theme.linkPill, stroke: theme.linkPillStroke, width: 1.2,
-      }), { x: pillX, y: pillY, width: pillW, height: 19 }, {
+      const pillY = edge.labelY - 14 - extra;
+      commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19 + extra, 9.5), paintStyle({
+        fill: theme.panel, stroke: theme.rule, width: 1.2,
+      }), { x: pillX, y: pillY, width: pillW, height: 19 + extra }, {
         sourceNodeId: edge.sourceNodeId, targetNodeId: edge.targetNodeId, editorBody: false,
       }));
+      if (caption) commands.push(textCommand(caption, edge.labelX - captionWidth / 2, edge.labelY - extra, 10,
+        paintStyle({ fill: theme.inkSoft }), { font: fontCss(10, 600), sourceNodeId: edge.sourceNodeId,
+          targetNodeId: edge.targetNodeId, editorBody: false, scatterLinkId: scatterLink }));
     }
-    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill }), {
+    commands.push(textCommand(edge.label, textX, edge.labelY, fontSize, paintStyle({ fill: edge.labelCaption ? theme.ink : fill }), {
       font: fontCss(fontSize, weight),
       sourceNodeId: edge.sourceNodeId,
       targetNodeId: edge.targetNodeId,
@@ -116,6 +203,7 @@ function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: DirectThe
       scatterLinkId: scatterLink,
     }));
   }
+  if (scatterLink) for (const command of commands) command.ownerId = edgePaintOwner(edge);
   return commands;
 }
 
@@ -161,9 +249,12 @@ export function paintDirectNodes(request: DirectSceneRequest, ids: ReadonlySet<s
 }
 
 export interface BuiltDirectScene {
+  presentation?: NodePresentation;
   snapshot: RenderSnapshot;
   collapseHits: CollapseHit[];
   rowHits: RowHit[];
+  /** Pressable parts that node types put in their boxes. */
+  parts: DirectPart[];
   sceneElementCount: 0;
   svgSceneBuilt: false;
 }
@@ -184,16 +275,25 @@ function tableExtras(node: DirectNode): { commands: PaintCommand[]; hits: RowHit
   return { commands, hits };
 }
 
+function placedParts(node: DirectNode): DirectPart[] {
+  if (node.surface !== "tree") return [];
+  return (resolvePainter(node).parts?.(paintInput(node)) ?? []).map((part) => ({
+    ...part, x: part.x + node.visual.x, y: part.y + node.visual.y, owner: node.id,
+  }));
+}
+
 export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene {
+  const presentation = prepareNodePresentation(request);
   const commands: PaintCommand[] = [];
   const collapseHits: CollapseHit[] = [];
   const rowHits: RowHit[] = [];
+  const parts: DirectPart[] = [];
   if (request.extraCommands?.length) commands.push(...request.extraCommands);
   for (const group of request.groups) {
     const path = roundRectPath(group.x, group.y, group.w, group.h, 12);
     commands.push(pathCommand(path, paintStyle({
-      fill: request.theme.groupFill,
-      stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+      fill: request.theme.group,
+      stroke: group.selected ? request.theme.accent : request.theme.groupLine,
       width: group.selected ? 3 : 1.5,
       dash: [6, 4],
     }), { x: group.x, y: group.y, width: group.w, height: group.h }, { groupId: group.id, editorBody: false }));
@@ -204,7 +304,8 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     const d = `M ${x1} ${y1} L ${x2} ${y2}`;
     const points = samplePath(d) || [{ x: x1, y: y1 }, { x: x2, y: y2 }];
     commands.push(pathCommand(d, paintStyle({
-      fill: "none", stroke: request.theme.guideStroke, width: request.surface === "scatter" ? 3 : 1.4,
+      fill: "none", stroke: request.guide.emphasized ? request.theme.accent : request.theme.guide,
+      width: request.guide.emphasized ? 6 : request.surface === "scatter" ? 3 : 1.4,
     }), boundsOfPoints(points, 4), { editorBody: false }));
   }
   for (const node of request.nodes) {
@@ -212,19 +313,21 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     if (common.collapse) collapseHits.push(common.collapse);
     commands.push(...nodePaintCommands(node));
     rowHits.push(...tableExtras(node).hits);
+    parts.push(...placedParts(node));
   }
+  commands.push(...fieldFormPaint(request));
   for (const annotation of request.annotations) {
     if (annotation.kind === "pen" && annotation.d) {
       const points = samplePath(annotation.d) || [];
       commands.push(pathCommand(annotation.d, paintStyle({
         fill: "none",
-        stroke: annotation.stroke || "#111111",
+        stroke: annotation.stroke || AUTHORED_COLORS.pen,
         width: annotation.strokeWidth || 2,
         opacity: annotation.opacity ?? 1,
       }), points.length ? boundsOfPoints(points, 4) : { x: 0, y: 0, width: 1, height: 1 }, { editorBody: false }));
     } else if (annotation.kind === "text" && annotation.text) {
       commands.push(textCommand(annotation.text, annotation.x || 0, annotation.y || 0, annotation.fontSize || 16, paintStyle({
-        fill: request.theme.annotationText,
+        fill: request.theme.ink,
       }), { editorBody: false }));
     }
   }
@@ -245,9 +348,9 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     label: node.text,
     labelLines: node.labelLines,
     fontSize: node.fontSize,
-    textColor: node.attributes["m3e:color"] || node.theme.label,
+    textColor: node.attributes["m3e:color"] || node.theme.ink,
     shape: node.hit.shape,
-    fill: node.attributes["m3e:bg"] || "#ffffff",
+    fill: node.attributes["m3e:bg"] || node.theme.node,
     stroke: node.attributes["m3e:border"] || node.theme.accent,
   }));
   const toEdge = (edge: DirectEdge): RenderEdge => ({
@@ -269,8 +372,8 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     y: group.y,
     width: group.w,
     height: group.h,
-    fill: request.theme.groupFill,
-    stroke: group.selected ? request.theme.accent : request.theme.groupStroke,
+    fill: request.theme.group,
+    stroke: group.selected ? request.theme.accent : request.theme.groupLine,
     strokeWidth: group.selected ? 3 : 1.5,
     dash: [6, 4],
   }));
@@ -284,7 +387,7 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
         sourceNodeId: request.guide.parentNodeId || "",
         targetNodeId: request.guide.childNodeId || "",
         points: [{ x: request.guide.x1, y: request.guide.y1 }, { x: request.guide.x2, y: request.guide.y2 }],
-        color: request.theme.guideStroke,
+        color: request.theme.guide,
         width: request.surface === "scatter" ? 3 : 1.4,
         kind: "edge" as const,
         direction: "none" as const,
@@ -295,5 +398,5 @@ export function buildDirectScene(request: DirectSceneRequest): BuiltDirectScene 
     bounds: { minX, minY, maxX, maxY },
     paintScene: { commands },
   };
-  return { snapshot, collapseHits, rowHits, sceneElementCount: 0, svgSceneBuilt: false };
+  return { snapshot, presentation, collapseHits, rowHits, parts, sceneElementCount: 0, svgSceneBuilt: false };
 }

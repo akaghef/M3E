@@ -32,6 +32,8 @@ const connection = neo4jConnectionFromEnv(process.env, "M3E_TEST_NEO4J");
 if (!connection || /:7687\b/.test(connection.uri)) {
   throw new Error("M3E_TEST_NEO4J_BOLT must name the disposable test Neo4j (not port 7687).");
 }
+// Port 7687 is refused above; the mark proves the server is the disposable test instance.
+await (await import("../../../scripts/neo4j/test-instance.mjs")).requireMark(connection.uri);
 
 function serverNeo4jEnv() {
   const env = { M3E_NEO4J_BOLT: connection.uri };

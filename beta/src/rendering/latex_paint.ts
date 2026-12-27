@@ -192,11 +192,11 @@ function drawLatex(input: NodePaintInput): PaintCommand[] {
   const cached = source ? cache.get(cacheKey(source)) : undefined;
   if (!source || !cached) {
     const shown = source ? source.latex : input.text;
-    return [textCommand(shown, 4, input.height / 2 + input.fontSize * 0.35, input.fontSize, paintStyle({ fill: input.theme.label }), {
+    return [textCommand(shown, 4, input.height / 2 + input.fontSize * 0.35, input.fontSize, paintStyle({ fill: input.theme.ink }), {
       font: fontCss(input.fontSize, 450, false, input.theme.fontFamily),
     })];
   }
-  const fill = input.attributes["m3e:color"] || input.theme.label;
+  const fill = input.attributes["m3e:color"] || input.theme.ink;
   const pixelH = cached.heightEx * latexEx(input.fontSize);
   return formulaCommands(cached, input.fontSize, fill, 4, Math.max(0, (input.height - pixelH) / 2));
 }

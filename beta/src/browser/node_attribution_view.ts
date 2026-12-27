@@ -7,7 +7,7 @@ export interface AttributionFactView {
 }
 
 const COMMIT_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-const RAW_ID = /^(?:acct_|n_|s_|c_|a_|v_|map_|cmd-|sess_|session)|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+export const RAW_ID = /^(?:acct_|n_|s_|c_|a_|v_|map_|cmd-|sess_|session)|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 
 export const ATTRIBUTION_UNAVAILABLE = "Unavailable";
 

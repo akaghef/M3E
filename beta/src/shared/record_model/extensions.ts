@@ -5,6 +5,7 @@
 // `fields[].ref` is checked for nodeRef values. A ref that is not an extension name is stored
 // and not checked: the spec does not say what a ref such as "node" means.
 
+import { AGENT_ICON_REF, isContextRemaining } from "./agent_icon";
 import { isBlobRef } from "../blob_ref";
 import { compareStrings, type ExtensionDefRecord, type ExtensionField, type ExtensionTarget, type JsonValue } from "./types";
 
@@ -112,6 +113,25 @@ export function extensionsListError(list: unknown): string | undefined {
     if (i > 0 && compareStrings(list[i - 1] as string, entry) > 0) return "extensions is not in string order.";
   }
   return undefined;
+}
+
+/** True when the list carries an extension of this name, at any version. */
+export function carriesExtensionName(extensions: readonly string[] | undefined, name: string): boolean {
+  return Boolean(extensions?.some((entry) => entry === name || entry.startsWith(`${name}@`)));
+}
+
+/**
+ * The set after an attach and a detach (10.4): `add` holds `name@version`, `remove` holds names.
+ * An added version replaces another version of the same name. Undefined when nothing is left.
+ */
+export function extensionsAfter(
+  extensions: readonly string[] | undefined,
+  change: { add?: readonly string[]; remove?: readonly string[] },
+): string[] | undefined {
+  const add = change.add ?? [];
+  const gone = [...(change.remove ?? []), ...add.map((ref) => parseExtensionRef(ref)?.name ?? ref)];
+  const kept = (extensions ?? []).filter((entry) => !gone.some((name) => carriesExtensionName([entry], name)));
+  return writtenExtensions([...kept, ...new Set(add)]);
 }
 
 function valueError(type: string, value: JsonValue, field: ExtensionField): string | undefined {
@@ -253,6 +273,10 @@ export function extensionValueErrors(
       if (error !== undefined) {
         problems.push({ message: `extension ${entry} field ${field.name} ${error}` });
         continue;
+      }
+      // §10.11 constrains this integer further than the general int type.
+      if (entry === AGENT_ICON_REF && field.name === "contextRemaining" && !isContextRemaining(attributes![key])) {
+        problems.push({ message: `extension ${entry} field ${field.name} must be in 0..100.` });
       }
       if (nodes && field.ref !== undefined && refIsCheckable(field.ref) && (field.type === "nodeRef" || field.type === "list<nodeRef>")) {
         const ids = field.type === "nodeRef" ? [attributes![key] as string] : (attributes![key] as string[]);

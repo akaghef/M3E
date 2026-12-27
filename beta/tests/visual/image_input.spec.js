@@ -1,3 +1,4 @@
+const { openInspector } = require("../helpers/viewer_test_utils");
 const { test, expect } = require("@playwright/test");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs"), http = require("node:http");
@@ -5,6 +6,7 @@ const sharp = require("sharp");
 const { blobStoreFor } = require("../../dist/node/blob/blob_store.js");
 const { handleBlobHttp } = require("../../dist/node/blob/blob_http.js");
 const { keysBetween } = require("../../dist/shared/record_model/order_key.js");
+const { THEMES } = require("../../dist/shared/design_tokens.js");
 const { clickNode, edgePairs, nodeBox, nodeText, selectedNodeId } = require("../paint_scene");
 
 // Image files dropped on the page and pasted into it. The drags are Chromium's own, with files on disk, and the
@@ -138,13 +140,14 @@ const created = (changes) => changes.filter((one) => one.kind === "node" && one.
 const parentEdge = (changes, id) => changes.find((one) => one.kind === "edge" && one.key[0] === id).after;
 const attributes = (changes, id) => Object.fromEntries(changes.filter((one) => one.kind === "attribute" && one.key[1] === id).map((one) => [one.key[2], one.after?.value]));
 
-/** How much of the screen around a node has the colour of the drop mark. */
+const MARK = [1, 3, 5].map((at) => parseInt(THEMES.light.target.slice(at, at + 2), 16));
+/** How much of the screen around a node has the colour of the drop mark. The edges beside it can have that colour too. */
 async function markAround(page, id) {
   const { x, y, width, height } = await nodeBox(page, id);
   const clip = { x: Math.max(0, x - 14), y: Math.max(0, y - 14), width: width + 28, height: height + 28 };
   const { data } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   let count = 0;
-  for (let i = 0; i < data.length; i += 3) if (Math.abs(data[i] - 0x1b) + Math.abs(data[i + 1] - 0x9c) + Math.abs(data[i + 2] - 0x64) < 30) count++;
+  for (let i = 0; i < data.length; i += 3) if (Math.abs(data[i] - MARK[0]) + Math.abs(data[i + 1] - MARK[1]) + Math.abs(data[i + 2] - MARK[2]) < 30) count++;
   return count;
 }
 
@@ -218,16 +221,16 @@ for (const [surface, renderer] of [["tree", "webgl"], ["tree", "svg"], ["scatter
       const { commands } = await open(page, { surface, renderer });
       const { "a.png": file } = await write(testInfo, { "a.png": picture(30, 20, "#83a") });
       const wing = await middle(page, "wing"), other = await middle(page, "other"), mark = () => markAround(page, "wing");
-      expect(await mark()).toBe(0);
+      const unmarked = await mark();
       await drag(page, [file], wing, ["dragEnter", "dragOver"]);
-      await expect.poll(mark).toBeGreaterThan(40);
+      await expect.poll(mark).toBeGreaterThan(unmarked + 40);
       await drag(page, [file], other, ["dragOver"]);
-      await expect.poll(mark).toBe(0);
+      await expect.poll(mark).toBe(unmarked);
       await drag(page, [file], wing, ["dragOver"]);
-      await expect.poll(mark).toBeGreaterThan(40);
+      await expect.poll(mark).toBeGreaterThan(unmarked + 40);
       // The files leave the window. The protocol has no drag event for it.
       await page.evaluate(() => document.querySelector("#board").dispatchEvent(new DragEvent("dragleave", { bubbles: true, relatedTarget: null })));
-      await expect.poll(mark).toBe(0);
+      await expect.poll(mark).toBe(unmarked);
       expect(commands).toEqual([]);
     });
   });
@@ -263,6 +266,7 @@ test("a file dropped beside the board stays without effect", async ({ page }, te
   const { commands, uploads } = await open(page);
   const { "a.png": file } = await write(testInfo, { "a.png": picture(30, 20, "#83a") });
   await middle(page, "wing");
+  await openInspector(page);
   const panel = await page.getByTestId("workbench-right-panel").boundingBox();
   await drag(page, [file], { x: panel.x + panel.width / 2, y: panel.y + 60 });
   await page.waitForTimeout(500);

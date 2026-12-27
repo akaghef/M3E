@@ -38,6 +38,31 @@ MF-Hの見出しは親子構造を表す。見出しの深さ・Node数だけを
 
 Scopeのコピーでは、そのScopeが所有する線形メモ・注釈・Scope定義・Surface設定・内部NodeView参照も保持する。全Mapのルートを部分木としてコピーするときは、元からあるMapルートのScope境界をfolderとして保持する。通常のMF-H見出しをScopeへ変更する処理とは区別する。
 
+## node type と Task
+
+`m3e_update` の `extensions: {add, remove}` は、今ある node に node type を付け外しする。`add` は版つきの名前（例 `m3e:nodeType:task@1`）、`remove` は名前で書く。外しても欄の値は残る。同じ呼び出しの `attributes` で欄の値も書け、単一の Command になる。多くの node をまとめて変えるときは `kind="batch_content"` を使う。`m3e_create(kind="node")` は `extensions` の一覧を受ける。alias には付かない。
+
+Task（[Task_Node.md](../03_Spec/Task_Node.md)）は `m3e:nodeType:task@1` を持つ node で、欄は次の attribute に書く。形が合わない値は、書き込み全体を拒否し、何を受けるかを返す。
+
+| attribute | 値 |
+|---|---|
+| `m3e:nodeType:task/status` | `open`・`in_progress`・`blocked`・`done`・`dropped`。書かなければ `open` |
+| `m3e:nodeType:task/due` | `2027-01-10`（その日の終わり。サーバーの端末の時刻）か、時差つきの時刻 `2027-01-10T18:00:00+09:00` |
+| `m3e:nodeType:task/priority` | 整数。0 が最も重要で、1、2、3 と下がる |
+| `m3e:nodeType:task/assignee` | node の URI、またはその JSON 配列。指す先は `m3e:nodeType:agent-icon@1`（肖像と名前で描く人・AI agent）か `m3e:nodeType:agent@1` を持つ、同じ Map の node |
+| `m3e:nodeType:task/doneCondition` | 文 |
+
+先に終わるべき Task があるときは、`m3e_create(kind="link")` で、先の Task を source、待つ Task を target とする `m3e:blocks` の relation edge（direction `forward`）を作る。
+
+`m3e_get(kind="tasks")` は、target の下の Task を一つの順で返す。順の規則は画面の一覧と同じである。
+
+- `order`: `due`（期限の早い順。既定）か `priority`（重要度の高い順）。
+- 終わった Task（`done`・`dropped`）は `include_finished: true` のときだけ、後ろに付く。件数はいつも `unfinished_total`・`finished_total`・`overdue_total` で返す。
+- 途中の scope の中は、`scope_depth`（数か `all`）で入る。入らなかった scope の数は `unread_scopes`。
+- 行には、期限（`due` と端末の日付 `due_date`）、期限切れか、重要度、担当、待っている Task（`waiting_on`）、完了条件、target からの場所（`place`）が入る。
+
+画面に一覧を出すには、まとめの node に `m3e:nodeType:taskList@1` を付ける。順は `m3e:nodeType:taskList/order`（`due`・`priority`）に書く。一つの node は Task か一覧のどちらかである。
+
 ## 画像 node
 
 画像ファイル（PNG・JPEG・WebP、15 MB まで）から画像 node を作るには、`m3e_create(kind="images", images=[{path, text?, attributes?}])` を使う。1〜100 件を、target の子の末尾へ入力順に、単一の Command で作る。`text` の既定は拡張子を除いたファイル名。木と relation edge を一度に作るときは、`kind="import_structure"` の `structure.nodes[]` に `image: {path}` を付ける。import の root は Scope になるので、画像を持てない。

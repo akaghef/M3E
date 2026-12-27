@@ -39,7 +39,7 @@ Edit の `Mod+Enter` だけは次ノードへの編集移動となる。
 | キー | アクション |
 |------|------------|
 | `a` | `addAliasAsChild` |
-| `b` | — |
+| `b` | tree: `toggleFieldForm`（欄を持つ node の項目の木を開く・閉じる。[Node_Field_Editing.md](../03_Spec/Node_Field_Editing.md)） |
 | `c` | — |
 | `d` | — |
 | `e` | — |

@@ -79,3 +79,18 @@ describe("read-only runtime", () => {
     expect(f.create({ sources: [{ ...f.config, format: "codex-app-v1" }] }).snapshot().actors[0].name).toBe("test");
   });
 });
+
+it("observes atomic multi-host snapshot replacement before any periodic refresh", async () => {
+  const f = setup();
+  f.write();
+  const source = { ...f.config, watch: true };
+  const options = orreryRuntimeOptionsFromEnv({ M3E_ORRERY_SOURCES: JSON.stringify([source]) });
+  const reader = f.create({ ...options, pollMs: 60000 });
+  const change = new Promise<string>(resolve => reader.subscribe(s => resolve(s.actors[0].name)));
+  const next = { ...f.snapshot, revision: "2", actors: [{ ...f.snapshot.actors[0], name: "updated" }],
+    sources: [...f.snapshot.sources, { ...f.snapshot.sources[0], hostId: "remote" }] };
+  fs.writeFileSync(source.path + ".writing", JSON.stringify(next));
+  fs.renameSync(source.path + ".writing", source.path);
+  expect(await change).toBe("updated");
+  expect(reader.snapshot().sources).toHaveLength(2);
+}, 5000);

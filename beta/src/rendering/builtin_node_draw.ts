@@ -1,20 +1,13 @@
-import { nodeDrawConfidenceColor, normalizeNodeDrawStyle } from "../shared/node_draw_port";
+import { certaintyColor, nodeStatusColor } from "../shared/design_tokens";
+import { normalizeNodeDrawStyle } from "../shared/node_draw_port";
 import type { PaintBounds, PaintCommand } from "./webgl_scene_tiles";
 import {
   circlePath, diamondPath, fontCss, labelWidth, paintStyle, pathCommand, roundRectPath, textCommand,
+  LABEL_HALO_WIDTH,
 } from "./paint_factory";
 import { registerNodePainter, type NodePaintInput, type NodePainter } from "./node_draw_registry";
 import { folderPreviewCommands } from "./folder_preview_paint";
 import { paintLatexAt } from "./latex_paint";
-
-const STATUS_COLORS: Record<string, string> = {
-  placeholder: "#999999",
-  confirmed: "#2d8c4e",
-  contested: "#d94040",
-  frozen: "#4a7fb5",
-  active: "#e89b1a",
-  review: "#9b59b6",
-};
 
 function linesOf(input: NodePaintInput): string[] {
   const lines = input.labelLines.length ? input.labelLines : [input.text || ""];
@@ -25,7 +18,7 @@ function labelCommands(input: NodePaintInput, x: number, center: boolean, italic
   const lines = linesOf(input);
   const fontSize = input.fontSize;
   const weight = input.isRoot ? 500 : input.selected ? 600 : 450;
-  const fill = input.attributes["m3e:color"] || (!input.isRoot && input.selected ? "#6f39ff" : input.theme.label);
+  const fill = input.attributes["m3e:color"] || (!input.isRoot && input.selected ? input.theme.accent : input.theme.ink);
   const lineHeight = Math.ceil(fontSize * 1.2);
   const block = (lines.length - 1) * lineHeight;
   const first = input.height / 2 - block / 2 + fontSize * 0.35;
@@ -50,12 +43,12 @@ function styleOf(input: NodePaintInput) {
 export function statusCommands(input: NodePaintInput): PaintCommand[] {
   const status = styleOf(input).status;
   if (!status) return [];
-  const color = STATUS_COLORS[status] || input.theme.accent;
+  const color = nodeStatusColor(input.theme, status);
   const width = Math.max(52, status.length * 8 + 16);
   const path = roundRectPath(0, -16, width, 22, 11);
   return [
-    pathCommand(path, paintStyle({ fill: color, stroke: "none" }), { x: 0, y: -16, width, height: 22 }, { editorBody: true }),
-    textCommand(status, 8, 0, 12, paintStyle({ fill: "#ffffff" }), {
+    pathCommand(path, paintStyle({ fill: color.soft, stroke: color.line, width: 1.5 }), { x: 0, y: -16, width, height: 22 }, { editorBody: true }),
+    textCommand(status, 8, 0, 12, paintStyle({ fill: color.ink }), {
       font: fontCss(12, 700, false, input.theme.fontFamily),
       editorBody: true,
     }),
@@ -66,7 +59,7 @@ export function confidenceCommand(input: NodePaintInput): PaintCommand[] {
   const raw = input.attributes["m3e:certainty"];
   const certainty = raw === undefined ? undefined : Number(raw);
   if (certainty === undefined || !Number.isFinite(certainty) || certainty < 0) return [];
-  const color = nodeDrawConfidenceColor(Math.max(0, Math.min(100, certainty)) / 100);
+  const color = certaintyColor(Math.max(0, Math.min(100, certainty)) / 100);
   const width = Math.max(4, input.width * (certainty / 100));
   return [pathCommand(
     `M 0 ${input.height - 3} H ${width}`,
@@ -109,19 +102,18 @@ function folderFrame(input: NodePaintInput): { x: number; y: number; w: number; 
 export function scatterDisc(input: NodePaintInput, face?: (box: PaintBounds) => PaintCommand[]): PaintCommand[] {
   const r = Math.max(8, Math.min(input.width, input.height) / 2);
   const selected = input.selected;
-  const active = input.theme.scatterFill === "#60a5fa";
-  const group = Boolean(input.collapsedGroup) && active && !selected && !input.attributes["m3e:bg"];
-  const fill = input.attributes["m3e:bg"] || (selected ? "#dff3ea" : group ? "#818cf8" : input.theme.scatterFill);
+  const group = Boolean(input.collapsedGroup) && !selected && !input.attributes["m3e:bg"];
+  const fill = input.attributes["m3e:bg"] || (selected ? input.theme.accentSoft : group ? input.theme.nodeLine : input.theme.disc);
   const stroke = input.relationEndpoint
     ? input.theme.accent
-    : input.attributes["m3e:border"] || (selected ? (active ? "#4ade80" : "#2d8c4e") : group ? "#a78bfa" : input.theme.scatterStroke);
-  const width = input.relationEndpoint ? 3 : group ? 2.5 : selected ? 3 : active ? 2 : 3;
+    : input.attributes["m3e:border"] || (selected ? input.theme.accent : input.theme.discLine);
+  const width = input.relationEndpoint ? 3 : group ? 2.5 : selected ? 3 : 2;
   const commands: PaintCommand[] = [
     pathCommand(circlePath(r, r, r), paintStyle({ fill, stroke, width, dash: group ? [5, 5] : [] }), { x: 0, y: 0, width: r * 2, height: r * 2 }, { editorBody: true }),
   ];
   if (face) commands.push(...face({ x: 3, y: 3, width: r * 2 - 6, height: r * 2 - 6 }));
   const fontSize = input.fontSize;
-  const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? "#6f39ff" : input.theme.label);
+  const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? input.theme.accent : input.theme.ink);
   const text = linesOf(input).join(" ");
   const formula = paintLatexAt(text, fontSize, color, r * 2 + 7, r);
   if (formula) commands.push(...formula.map((command) => ({ ...command, editorBody: true })));
@@ -129,8 +121,8 @@ export function scatterDisc(input: NodePaintInput, face?: (box: PaintBounds) => 
     const weight = input.isRoot ? 500 : selected ? 600 : 450;
     commands.push(textCommand(text, r * 2 + 7, r + fontSize * 0.35, fontSize, paintStyle({
       fill: color,
-      stroke: input.theme.labelHalo,
-      width: input.theme.labelHaloWidth,
+      stroke: input.theme.halo,
+      width: LABEL_HALO_WIDTH,
       strokeFirst: true,
     }), {
       font: fontCss(fontSize, weight, false, input.theme.fontFamily),
@@ -153,7 +145,7 @@ const textPainter: NodePainter = {
     if (input.surface === "scatter") return scatterDisc(input);
     const commands: PaintCommand[] = [];
     const styled = Boolean(input.attributes["m3e:bg"] || input.attributes["m3e:border"] || input.attributes["m3e:shape"]);
-    if (styled) commands.push(boxCommand(input, input.theme.nodeFill, input.theme.nodeStroke, 3, input.isRoot ? 60 : 12));
+    if (styled) commands.push(boxCommand(input, input.theme.node, input.theme.nodeLine, 3, input.isRoot ? 60 : 12));
     else if (input.selected) {
       const frameW = input.width + 28;
       const frameH = input.height - 12;
@@ -176,7 +168,7 @@ const rootPainter: NodePainter = {
   draw(input) {
     if (input.surface === "scatter") return scatterDisc(input);
     return [
-      boxCommand(input, input.theme.nodeFill, input.theme.accent, 4, input.attributes["m3e:shape"] ? 24 : 60),
+      boxCommand(input, input.theme.node, input.theme.accent, 4, input.attributes["m3e:shape"] ? 24 : 60),
       ...labelCommands(input, 0, true),
       ...statusCommands(input),
     ];
@@ -192,8 +184,8 @@ const folderPainter: NodePainter = {
     const frame = folderFrame(input);
     const commands: PaintCommand[] = [
       pathCommand(roundRectPath(frame.x, frame.y, frame.w, frame.h, 8), paintStyle({
-        fill: input.attributes["m3e:bg"] || input.theme.nodeFill,
-        stroke: input.attributes["m3e:border"] || input.theme.folderStroke,
+        fill: input.attributes["m3e:bg"] || input.theme.scope,
+        stroke: input.attributes["m3e:border"] || input.theme.scopeLine,
         width: input.selected ? (input.primary ? 3 : 2) : 3,
       }), { x: frame.x, y: frame.y, width: frame.w, height: frame.h }, { editorBody: true }),
       ...labelCommands(input, 12, false),
@@ -205,7 +197,7 @@ const folderPainter: NodePainter = {
       const pill = count > 0 ? Math.max(26, String(Math.max(1, count)).length * 14 + 14) : 0;
       const pad = input.isRoot ? 28 : 18;
       const x = input.width + (pill ? pad + pill / 2 + 8 : 18);
-      commands.push(textCommand("SCOPE", x, input.height / 2 + 6, 18, paintStyle({ fill: "#9a6b1f" }), {
+      commands.push(textCommand("SCOPE", x, input.height / 2 + 6, 18, paintStyle({ fill: input.theme.muted }), {
         font: fontCss(18, 700, false, input.theme.fontFamily),
         letterSpacing: "0.04em",
         editorBody: true,
@@ -222,15 +214,16 @@ const aliasPainter: NodePainter = {
   draw(input) {
     if (input.surface === "scatter") return scatterDisc(input);
     const state = input.attributes["m3e:alias-state"];
-    const color = state === "write" ? "#12774b" : state === "broken" ? input.theme.danger : state === "read" ? "#2f5fd9" : input.theme.label;
+    const { normal, done } = input.theme.states;
+    const color = state === "write" ? done.ink : state === "broken" ? input.theme.danger : state === "read" ? normal.ink : input.theme.ink;
     const colored = { ...input, attributes: { ...input.attributes, "m3e:color": input.attributes["m3e:color"] || color } };
     const commands: PaintCommand[] = [];
     const frame = state === "write"
-      ? { fill: "rgba(17,153,92,0.1)", stroke: "#11995c", dash: [] as number[] }
+      ? { fill: done.soft, stroke: done.line, dash: [] as number[] }
       : state === "broken"
-        ? { fill: "rgba(214,75,75,0.1)", stroke: input.theme.danger, dash: [10, 6] }
+        ? { fill: input.theme.dangerSoft, stroke: input.theme.danger, dash: [10, 6] }
         : state === "read"
-          ? { fill: "rgba(56,115,255,0.08)", stroke: "#3873ff", dash: [6, 4] }
+          ? { fill: normal.soft, stroke: normal.line, dash: [6, 4] }
           : null;
     if (frame) {
       commands.push(pathCommand(roundRectPath(0, 0, input.width, input.height, 8), paintStyle({
@@ -240,7 +233,7 @@ const aliasPainter: NodePainter = {
         dash: frame.dash,
       }), { x: 0, y: 0, width: input.width, height: input.height }, { editorBody: true }));
     } else if (input.attributes["m3e:bg"]) {
-      commands.push(boxCommand(input, input.theme.nodeFill, input.theme.nodeStroke, 2, 12));
+      commands.push(boxCommand(input, input.theme.node, input.theme.nodeLine, 2, 12));
     }
     commands.push(...labelCommands(colored, 0, false, true));
     return commands;

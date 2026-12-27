@@ -45,7 +45,7 @@ const values: Record<string, Record<string, [any, any]>> = {
     projection: [undefined, { mode: "work", from: { scopeId: "scope:root" }, range: { root: "root" }, baseSeq: 0, dissolved: [] }],
   },
   surface: { id: ["surface", "surface"], scopeId: ["scope:root", "scope:folder"], kind: ["tree", "scatter"], layout: ["tree", "scatter"],
-    surfaceView: [undefined, { direction: "right", space: "normal" }], nodeViews: [{}, { target: { x: 5 } }],
+    surfaceView: [undefined, { direction: "right", space: "normal", disperse: { placement: "circular", neighbourEmphasis: true } }], nodeViews: [{}, { target: { x: 5 } }],
   },
   view: { x: [0, 42], y: [0, 31], flowCol: [0, 2], flowRow: [0, 3], shape: ["rect", "rounded"] },
   edge: { parentId: ["folder", "root"], ord: ["a0", "a1"] },
