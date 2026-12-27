@@ -157,7 +157,7 @@ function numberOf(ctx: SigmaContext, node: TreeNode, field: string | string[] | 
 }
 
 /** The nodes of the range that meet `where`, in tree order (9.1 rules 4 and 5). */
-function rangeOf(state: AppState, ctx: SigmaContext, origin: TreeNode, def: SigmaDef): TreeNode[] {
+export function sigmaRange(state: AppState, ctx: SigmaContext, origin: TreeNode, def: SigmaDef): TreeNode[] {
   const out: TreeNode[] = [];
   const take = (node: TreeNode): boolean => {
     const ok = meets(ctx, node, def.where, origin);
@@ -196,7 +196,7 @@ function rangeOf(state: AppState, ctx: SigmaContext, origin: TreeNode, def: Sigm
 export function evaluateSigma(state: AppState, ctx: SigmaContext, originId: string, def: SigmaDef): SigmaValue | undefined {
   const origin = state.nodes[originId];
   if (!origin || isAlias(origin) || !meets(ctx, origin, def.on, origin)) return undefined;
-  const range = rangeOf(state, ctx, origin, def);
+  const range = sigmaRange(state, ctx, origin, def);
   const groups = new Map<string, number[]>();
   const counts = new Map<string, number>();
   let missing = 0;

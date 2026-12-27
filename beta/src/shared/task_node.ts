@@ -51,7 +51,8 @@ export const TASK_PRIORITY_LABEL: Readonly<Record<string, string>> = { "0": "最
 
 const ACTIVE = ["open", "in_progress", "blocked"] as const;
 
-const waiting: SigmaDef = {
+/** Unfinished tasks before this one. */
+export const TASK_WAITING_SIGMA: SigmaDef = {
   name: TASK_SIGMA.waiting,
   over: { relation: "m3e:blocks", direction: "in" },
   fn: "count",
@@ -83,7 +84,7 @@ export const TASK_EXTENSION_DEF: SigmaTypeDef & ExtensionDefRecord = {
   ],
   render: { attributes: Object.values(TASK_ATTR), size: "text" },
   rev: 1,
-  derived: [waiting, byStatus],
+  derived: [TASK_WAITING_SIGMA, byStatus],
 };
 
 export function carriesTask(node: { extensions?: readonly string[] } | undefined): boolean {

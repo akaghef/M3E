@@ -54,6 +54,13 @@ async function backend() {
       // First page is only a node; autocomplete must continue and filter for maps/scopes.
       result = args.offset === 1 ? { ok: true, items: [map, scope], next_offset: null, total: 3 } : { ok: true, items: [node], next_offset: 1, total: 3 };
     } else if (call.name === 'm3e_get' && args.kind === 'maps') result = { ok: true, items: [map], total: 1, next_offset: null };
+    else if (call.name === 'm3e_get' && args.kind === 'tasks') result = {
+      ok: true, target: scope, revision: 'private-revision', order: args.order, total: 2, unfinished_total: 2, finished_total: 1, overdue_total: 1, unread_scopes: 0, next_offset: null,
+      items: [
+        { ...node, status: 'open', due: '2026-12-25T14:59:59.999Z', due_date: '2026-12-25', overdue: true, priority: 0, assignee: [{ uri: map.uri, name: 'Aoki' }], place: ['Home', 'Moving'] },
+        { ...node, name: 'Dolphin', status: 'open', waiting_on: [node], place: [] },
+      ],
+    };
     else if (call.name === 'm3e_get' && args.format !== 'json') {
       const { name, uri, kind } = node;
       const fixtureNode = { uri, name, kind, node_type: 'text', text: '鯨, \"white\"\nOcean', parent_uri: scope.uri, edge_label: '哺乳類', order: 0, scope_uri: scope.uri };
@@ -175,6 +182,39 @@ describe('M3E MCP SDK protocol adapter', () => {
     expect(fixture.calls[0]?.arguments).toEqual({ kind: 'state', target: scope.uri, depth: 2, scope_depth: 1, format: 'MF-T' });
     const mermaid = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: scope.uri, format: 'MF-M' } });
     expect(mermaid).toMatchObject({ content: [{ type: 'text', text: expect.stringMatching(/^mindmap/) }], structuredContent: { format: 'MF-MM' } });
+  });
+
+  it('lists tasks as one TOON row each and keeps the full result structured', async () => {
+    const fixture = await backend(); const client = await connected(fixture.apiUrl);
+    const args = { kind: 'tasks', target: scope.uri, order: 'priority', include_finished: false, scope_depth: 'all' };
+    const result = await client.callTool({ name: 'm3e_get', arguments: args });
+    expect(fixture.calls).toEqual([{ name: 'm3e_get', arguments: args }]);
+    expect(decode((result.content as Array<{ text: string }>)[0]!.text)).toEqual({
+      below: 'Animals', order: 'priority', unfinished: 2, overdue: 1, unread_scopes: 0, next_offset: null,
+      tasks: [
+        { due: '2026-12-25', priority: 0, status: 'open', name: 'Whale', assignee: 'Aoki', waiting_on: '', place: 'Home > Moving', uri: node.uri },
+        { due: null, priority: null, status: 'open', name: 'Dolphin', assignee: '', waiting_on: 'Whale', place: '', uri: node.uri },
+      ],
+    });
+    expect((result.structuredContent as RecordValue).items).toHaveLength(2);
+    const wrong = await client.callTool({ name: 'm3e_get', arguments: { kind: 'tasks', target: scope.uri, order: 'name' } });
+    expect(wrong.isError).toBe(true);
+    expect(fixture.calls).toHaveLength(1);
+  });
+
+  it('forwards node types to attach and detach', async () => {
+    const fixture = await backend(); const client = await connected(fixture.apiUrl);
+    const context_id = (await client.callTool({ name: 'm3e_context', arguments: { action: 'enter', target: scope.uri } })).structuredContent!.context_id;
+    const task = 'm3e:nodeType:task@1';
+    const calls = [
+      { name: 'm3e_create', arguments: { kind: 'node', context_id, text: 'Whale', extensions: [task], attributes: { 'm3e:nodeType:task/due': '2027-01-10' } } },
+      { name: 'm3e_update', arguments: { kind: 'content', context_id, target: node.uri, extensions: { add: [task], remove: ['m3e:nodeType:taskList'] } } },
+      { name: 'm3e_update', arguments: { kind: 'batch_content', context_id, target: scope.uri, command_id: 'many', updates: [{ target: node.uri, extensions: { add: [task] } }] } },
+    ];
+    for (const call of calls) expect((await client.callTool(call)).isError, call.name).toBeFalsy();
+    expect(fixture.calls.slice(1)).toEqual(calls);
+    const wrong = await client.callTool({ name: 'm3e_update', arguments: { kind: 'content', context_id, target: node.uri, extensions: [task] } });
+    expect(wrong.isError).toBe(true);
   });
 
   it('returns Cypher rows in TOON or explicit JSON and preserves the database unavailable error', async () => {

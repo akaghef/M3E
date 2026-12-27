@@ -24,13 +24,16 @@ import { readMcpCypher } from "./mcp_cypher_read";
 import { edgeScopeRootOf, isScopeRootNode } from "../shared/scope_plane";
 import { EDGE_LABEL_ATTRIBUTE } from "../shared/record_model/to_snapshot";
 import { MINDMAP_PROPERTIES, type MindmapProperty } from "./mindmap_output";
-import { extensionsListError } from "../shared/record_model/extensions";
-import { SigmaContext, evaluateDerived, type SigmaTypeDef } from "../shared/derived_values";
+import { carriesExtensionName, extensionsAfter, extensionsListError, fillRequiredDefaults, parseExtensionRef } from "../shared/record_model/extensions";
+import { SigmaContext, evaluateDerived, sigmaRange, type SigmaTypeDef } from "../shared/derived_values";
+import { TASK_ASSIGNEE_EXTENSIONS, TASK_ATTR, TASK_WAITING_SIGMA, carriesTask, isTaskOverdue, localDateFromDue, parseAssignee } from "../shared/task_node";
+import { carriesTaskList, isTaskOrder, isTaskOver, orderTasks, tasksBelow } from "../shared/task_order";
+import { TEXT_FIELD_DEFS, fieldText, textField } from "./mcp_field_text";
 import { BUILTIN_SIGMA_TYPES } from "../shared/money_card";
 import { selectLaneSurface } from "../shared/lane_view";
 import { MCP_SURFACE_VIEWS, surfaceLayoutForKind } from "../shared/surface_layout";
 import { isBlobRef, type BlobRef } from "../shared/blob_ref";
-import { THUMB_SIDE, writeImage, type ImageMeta } from "../shared/image_node";
+import { IMAGE_EXTENSION, THUMB_SIDE, writeImage, type ImageMeta } from "../shared/image_node";
 import { imageMetaOf } from "./blob/accept_image";
 import { blobStoreFor, type BlobStore } from "./blob/blob_store";
 import { currentDataDir } from "./data_dir";
@@ -55,6 +58,8 @@ const JOURNAL_PAGE_BYTES = 120_000;
 /** Records a participation remembers having been shown, newest kept (provenance, Database_Spec 6). */
 const READ_SET_LIMIT = 10_000;
 type Args = Record<string, unknown>;
+/** A map that this call has already read. */
+type ReadMap = { mapId: string; doc: SavedMap };
 type Ref = { mapId: string; nodeId: string; kind: "map" | "scope" | "node"; uri: string; name: string; ancestors: string[] };
 type Event = { cursor: number; type: string; message: string; [key: string]: unknown };
 type Context = {
@@ -127,7 +132,7 @@ function commandIntent(tool: string, args: Args): string {
     if (args.kind === "move") return "reparent";
     if (args.kind === "scopen") return "scopen";
     if (args.kind === "unscopen") return "unscopen";
-    if ((args.attributes !== undefined || args.certainty !== undefined) && args.text === undefined) return "set-attribute";
+    if ((args.attributes !== undefined || args.certainty !== undefined || args.extensions !== undefined) && args.text === undefined) return "set-attribute";
     return "rename";
   }
   if (args.kind === "copy") return "clone";
@@ -185,7 +190,7 @@ function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null 
   catch { return fail("INVALID_TARGET", "The resource URI has invalid escaping."); }
 }
 const LINK_DIRECTIONS = ["none", "forward", "backward", "both"];
-const CONTENT_FIELDS = ["text", "attributes", "certainty", "style", "edge_label"];
+const CONTENT_FIELDS = ["text", "extensions", "attributes", "certainty", "style", "edge_label"];
 
 /** Σ values (Database_Spec 9.1) are read-only: computed from the state, never written. */
 function sigmaContextOf(state: AppState): SigmaContext {
@@ -378,7 +383,7 @@ export class M3eMcpService {
   private checkBindingMap(binding: McpFocusBinding | undefined, mapId: string): void {
     if (binding && binding.mapId !== mapId) fail("BINDING_MAP_MISMATCH", "This connection is bound to a different map.");
   }
-  private resolve(target: unknown, existing?: { mapId: string; doc: SavedMap }): { ref: Ref; doc: SavedMap } {
+  private resolve(target: unknown, existing?: ReadMap): { ref: Ref; doc: SavedMap } {
     const value = str(target, "target", 4096).trim();
     const uri = /^m3e:\/\/maps\/([^/?#]+)(?:\/(scopes|nodes)\/([^/?#]+))?$/.exec(value);
     if (uri) {
@@ -853,6 +858,7 @@ export class M3eMcpService {
   }
   private get(args: Args, context?: Context, binding?: McpFocusBinding): Args {
     if (args.kind === "export") return this.exportScope(args, context, binding);
+    if (args.kind === "tasks") return this.readTasks(args, context, binding);
     if (args.kind === "export_file") {
       fields(args, ["kind", "target"]);
       const exported = this.exports.read(this.exportWorkspace(), str(args.target, "target", 100));
@@ -1027,6 +1033,53 @@ export class M3eMcpService {
     if (!detailed) return { ...metadata, nodes: nodes.items, links: linkPage.items };
     return { ...metadata, nodes: nodes.items, links: linkPage.items, scope_payload: payloadPage.items, payload_total: payload.length, next_payload_offset: payloadPage.next };
   }
+  /** Tasks below a node in one order, by the rule that the list on the screen follows (docs/03_Spec/Task_Node.md 3, 6). */
+  private readTasks(args: Args, context?: Context, binding?: McpFocusBinding): Args {
+    fields(args, ["kind", "target", "context_id", "order", "include_finished", "scope_depth", "offset", "limit", "minSeq"]);
+    const offset = page(args), limit = page(args, "limit", 50, 100);
+    if (!limit) fail("INVALID_ARGUMENT", "limit must be positive.");
+    const order = args.order ?? "due";
+    if (!isTaskOrder(order)) fail("INVALID_ARGUMENT", "order must be due or priority.");
+    if (args.include_finished !== undefined && typeof args.include_finished !== "boolean") fail("INVALID_ARGUMENT", "include_finished must be a boolean.");
+    const scopeDepth = args.scope_depth === "all" ? Number.MAX_SAFE_INTEGER : page(args, "scope_depth");
+    const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
+    this.checkBindingMap(binding, ref.mapId);
+    if (context) {
+      this.reconcile(context, ref.mapId, doc);
+      if (!context.invalidated) context.baseline.set(ref.mapId, doc);
+    }
+    const { state } = doc;
+    const now = Date.now();
+    const { tasks, closedScopes } = tasksBelow(state, ref.nodeId, { scopeDepth });
+    const unfinished = tasks.filter(({ rank }) => !isTaskOver(rank.status));
+    const listed = orderTasks(args.include_finished === true ? tasks : unfinished, order);
+    const sigma = sigmaContextOf(state);
+    const reference = (id: string) => publicRef(refFor(ref.mapId, state, id, undefined, false))!;
+    const known = (id: string) => state.nodes[id] !== undefined;
+    const items = readPage(listed, offset, limit, ({ node, rank, path }) => {
+      const due = node.attributes?.[TASK_ATTR.due];
+      const waitingOn = sigmaRange(state, sigma, node, TASK_WAITING_SIGMA);
+      const assignee = parseAssignee(node.attributes?.[TASK_ATTR.assignee]).filter(known);
+      const doneCondition = node.attributes?.[TASK_ATTR.doneCondition];
+      return {
+        ...reference(node.id), status: rank.status,
+        ...(rank.due !== undefined ? { due, due_date: localDateFromDue(due), overdue: isTaskOverdue(due, rank.status, now) } : {}),
+        ...(rank.priority !== undefined ? { priority: rank.priority } : {}),
+        ...(assignee.length ? { assignee: assignee.map(reference) } : {}),
+        ...(waitingOn.length ? { waiting_on: waitingOn.map(({ id }) => reference(id)) } : {}),
+        ...(doneCondition ? { done_condition: doneCondition.slice(0, 4000) } : {}),
+        place: path.map((id) => name(state.nodes[id]!)),
+      };
+    });
+    if (context) this.observe(context, ref.mapId, { nodes: listed.slice(offset, offset + items.items.length).map(({ node }) => node.id) });
+    return {
+      ok: true, target: publicRef(ref), revision: revision(doc), order, items: items.items, total: listed.length,
+      unfinished_total: unfinished.length, finished_total: tasks.length - unfinished.length,
+      overdue_total: unfinished.filter(({ node, rank }) => isTaskOverdue(node.attributes?.[TASK_ATTR.due], rank.status, now)).length,
+      unread_scopes: closedScopes, offset, limit, next_offset: items.next,
+      ...(context ? { context_id: context.id, requires_refocus: context.invalidated, event_cursor: context.cursor, expires_at: this.expires(context) } : {}),
+    };
+  }
   private exportScope(args: Args, context?: Context, binding?: McpFocusBinding): Args {
     fields(args, ["kind", "target", "context_id", "format", "scope_depth", "minSeq"]);
     const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
@@ -1072,7 +1125,7 @@ export class M3eMcpService {
     return JSON.stringify([this.options.dbPath(), activeRecordStore()?.syncIdentity()]);
   }
   private mutate(tool: string, args: Args, context: Context): Args {
-    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "images", "label", "relation_type", "direction", "deep", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
+    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "images", "label", "relation_type", "direction", "deep", "extensions", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
     fields(args, allowed);
     if (context.invalidated || !context.focus) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const mapId = context.focus.mapId;
@@ -1098,6 +1151,7 @@ export class M3eMcpService {
       return this.moveBatch(args, context, mapId, current, expected, commandId);
     }
     const model = rawModel(current.state);
+    const read: ReadMap = { mapId, doc: current };
     const created: string[] = [];
     const createdLinks: string[] = [];
     let deletedLinks = 0;
@@ -1109,7 +1163,7 @@ export class M3eMcpService {
     const updatedLink = tool === "m3e_update" && args.kind === "link" ? parseLinkUri(args.target) : null;
     if (tool === "m3e_update" && args.kind === "link" && !updatedLink) fail("INVALID_TARGET", "Select a relation edge by its URI.");
     if (tool === "m3e_create" && args.kind === "link" && args.target === undefined) fail("INVALID_ARGUMENT", "A relation edge needs both source and target nodes.");
-    const resolved = deletedLink || updatedLink ? null : this.resolve(args.target ?? context.focus!.uri, { mapId, doc: current });
+    const resolved = deletedLink || updatedLink ? null : this.resolve(args.target ?? context.focus!.uri, read);
     if ((deletedLink?.mapId ?? updatedLink?.mapId ?? resolved!.ref.mapId) !== mapId) fail("FOCUS_MAP_MISMATCH", "Focus the destination map before editing it.");
     const target = resolved?.ref.nodeId ?? "";
     if (deletedLink) {
@@ -1130,7 +1184,7 @@ export class M3eMcpService {
     } else if (tool === "m3e_create") {
       const kind = str(args.kind, "kind", 30);
       const common = ["kind", "context_id", "target", "expected_revision", "command_id"];
-      fields(args, [...common, ...(kind === "node" ? ["text", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "images" ? ["images"] : kind === "link" ? ["source", "label", "relation_type", "direction"] : [])]);
+      fields(args, [...common, ...(kind === "node" ? ["text", "extensions", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "images" ? ["images"] : kind === "link" ? ["source", "label", "relation_type", "direction"] : [])]);
       if (kind !== "link" && model.state.nodes[target]!.nodeType === "alias") fail("INVALID_OPERATION", "Alias nodes cannot own children.");
       if (kind === "link") {
         // A GraphLink is a non-tree relation from source to target; it never changes ownership.
@@ -1145,7 +1199,7 @@ export class M3eMcpService {
         }
       } else if (kind === "node") {
         const id = model.addNode(target, str(args.text, "text")); created.push(id);
-        if (args.attributes !== undefined) this.patchAttributes(model.state.nodes[id]!, args.attributes);
+        if (args.attributes !== undefined) this.patchAttributes(model.state.nodes[id]!, args.attributes, read);
         if (args.certainty !== undefined) setCertainty(model.state.nodes[id]!, args.certainty);
         if (args.deep !== undefined) {
           if (args.deep === "new") intent = "create-deep";
@@ -1158,6 +1212,7 @@ export class M3eMcpService {
             createdNode.access = "write";
           } else fail("INVALID_ARGUMENT", "deep is \"new\" or {target}.");
         }
+        if (args.extensions !== undefined) this.patchExtensions(model.state.nodes[id]!, { add: args.extensions });
       }
       else if (kind === "copy") {
         const source = this.resolve(args.source);
@@ -1206,14 +1261,14 @@ export class M3eMcpService {
           if (n.extensions !== undefined) {
             const problem = extensionsListError(n.extensions);
             if (problem) fail("INVALID_STRUCTURE", problem);
-            node.extensions = (n.extensions as string[]).slice();
+            this.setExtensions(node, (n.extensions as string[]).slice());
           }
           if (n.collapsed !== undefined) {
             if (typeof n.collapsed !== "boolean") fail("INVALID_STRUCTURE", "collapsed must be a boolean.");
             node.collapsed = n.collapsed;
           }
           // Reuse native attributes, including incoming tree-edge labels and provenance.
-          if (n.attributes !== undefined) this.patchAttributes(model.state.nodes[real]!, n.attributes);
+          if (n.attributes !== undefined) this.patchAttributes(model.state.nodes[real]!, n.attributes, read);
           if (n.image !== undefined) {
             if (sourceParent === null) fail("INVALID_STRUCTURE", "The import root becomes a scope and shows no image.");
             if (n.node_type !== undefined) fail("INVALID_STRUCTURE", "A node takes either an image or a node_type.");
@@ -1250,7 +1305,7 @@ export class M3eMcpService {
           fields(entry, ["blob", "thumb", "text", "attributes"]);
           const id = model.addNode(target, str(entry.text, "text")); created.push(id);
           const node = model.state.nodes[id]!;
-          if (entry.attributes !== undefined) this.patchAttributes(node, entry.attributes);
+          if (entry.attributes !== undefined) this.patchAttributes(node, entry.attributes, read);
           writeImage(node, this.imageOf(entry));
         }
       } else if (kind === "import_mfh") {
@@ -1276,7 +1331,7 @@ export class M3eMcpService {
         }
         if (!count) fail("INVALID_MFH", "MF-H contains no headings.");
         const parsed = parseIndentedTextToNodes(headings.join("\n"), target, () => model._newId());
-        for (const [index, attrs] of attributesByHeading) this.patchAttributes(parsed[index]!, attrs);
+        for (const [index, attrs] of attributesByHeading) this.patchAttributes(parsed[index]!, attrs, read);
         model._pushHistory();
         for (const node of parsed) { model.state.nodes[node.id] = node; created.push(node.id); if (node.parentId === target) model.state.nodes[target]!.children.push(node.id); }
       } else fail("INVALID_ARGUMENT", "Unknown create kind.");
@@ -1286,7 +1341,7 @@ export class M3eMcpService {
       if (storeKinds.has(kind)) return this.storeUpdate(context, mapId, kind, args, target, commandId);
       fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", ...(kind === "content" ? CONTENT_FIELDS : kind === "move" ? ["parent", "outside_scope"] : kind === "surface" ? ["surface_view"] : kind === "scope_constraint" ? ["forbid_relation_types"] : [])]);
       if (kind === "content") {
-        this.patchContent(model.state.nodes[target]!, args);
+        this.patchContent(model.state.nodes[target]!, args, read);
       } else if (kind === "surface") {
         const node = model.state.nodes[target]!;
         if (!isScopeRootNode(model.state.rootId, node)) {
@@ -1312,7 +1367,7 @@ export class M3eMcpService {
         }
         this.patchAttributes(model.state.nodes[target]!, {
           [FORBIDDEN_RELATION_TYPES]: types.length ? JSON.stringify(types) : null,
-        });
+        }, read);
       } else if (kind === "move") {
         const parent = this.resolve(args.parent);
         if (parent.ref.mapId !== mapId) fail("CROSS_MAP_MOVE", "Cross-map moves are not supported. Copy into the other map explicitly.");
@@ -1362,16 +1417,17 @@ export class M3eMcpService {
     if (!Array.isArray(args.updates) || !args.updates.length || args.updates.length > MAX_BATCH) {
       fail("BATCH_LIMIT", "Supply between 1 and 1000 node updates.");
     }
+    const read: ReadMap = { mapId, doc: current };
     const previous = new Map<string, TreeNode>(), revised = new Map<string, TreeNode>();
     for (const raw of args.updates) {
       const patch = object(raw);
       fields(patch, ["target", ...CONTENT_FIELDS]);
-      const ref = this.resolve(patch.target, { mapId, doc: current }).ref;
+      const ref = this.resolve(patch.target, read).ref;
       if (ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "Every batch target must be in the focused map.");
       if (previous.has(ref.nodeId)) fail("INVALID_ARGUMENT", "The batch contains the same node more than once.");
       const before = current.state.nodes[ref.nodeId]!;
       const after = { ...before };
-      this.patchContent(after, patch);
+      this.patchContent(after, patch, read);
       previous.set(ref.nodeId, before);
       revised.set(ref.nodeId, after);
     }
@@ -1638,7 +1694,7 @@ export class M3eMcpService {
       link.direction = direction as GraphLink["direction"];
     }
   }
-  private patchContent(node: TreeNode, input: Args): void {
+  private patchContent(node: TreeNode, input: Args, map: ReadMap): void {
     if (!CONTENT_FIELDS.some(field => input[field] !== undefined)) fail("INVALID_ARGUMENT", "Supply at least one content, Style or parent edge property.");
     if (input.text !== undefined) {
       const text = str(input.text, "text");
@@ -1647,12 +1703,13 @@ export class M3eMcpService {
         if (!node.isBroken) node.text = node.aliasLabel;
       } else node.text = text;
     }
-    if (input.attributes !== undefined) this.patchAttributes(node, input.attributes);
+    if (input.extensions !== undefined) this.patchExtensions(node, input.extensions);
+    if (input.attributes !== undefined) this.patchAttributes(node, input.attributes, map);
     if (input.certainty !== undefined) setCertainty(node, input.certainty);
     if (input.edge_label !== undefined) {
       if (!node.parentId) fail("INVALID_TARGET", "The root node has no parent edge.");
       const label = input.edge_label === null ? null : str(input.edge_label, "edge_label", 4000);
-      this.patchAttributes(node, { [EDGE_LABEL_ATTRIBUTE]: label });
+      this.patchAttributes(node, { [EDGE_LABEL_ATTRIBUTE]: label }, map);
     }
     if (input.style === undefined) return;
     if (input.attributes && Object.prototype.hasOwnProperty.call(input.attributes, "m3e:style")) fail("INVALID_ARGUMENT", "Supply the Style patch once.");
@@ -1671,18 +1728,63 @@ export class M3eMcpService {
         style[key] = value;
       } else style[key] = str(value, key, 250);
     }
-    this.patchAttributes(node, { "m3e:style": Object.keys(style).length ? JSON.stringify(style) : null });
+    this.patchAttributes(node, { "m3e:style": Object.keys(style).length ? JSON.stringify(style) : null }, map);
   }
-  private patchAttributes(node: TreeNode, input: unknown): void {
+  /** Attaches and detaches node types (Database_Spec 10.4). Detaching one keeps its values. */
+  private patchExtensions(node: TreeNode, input: unknown): void {
+    const patch = object(input);
+    fields(patch, ["add", "remove"]);
+    const listed = (key: "add" | "remove"): string[] => {
+      const list = patch[key] ?? [];
+      if (!Array.isArray(list) || list.length > 32) fail("INVALID_ARGUMENT", `extensions.${key} is a list of up to 32 extension names.`);
+      return list.map((entry) => str(entry, `extensions.${key}`, 200));
+    };
+    const add = listed("add"), remove = listed("remove");
+    if (!add.length && !remove.length) fail("INVALID_ARGUMENT", "Name at least one extension to add or remove.");
+    const names = [...add, ...remove].map((entry) => parseExtensionRef(entry)?.name ?? entry);
+    if (names.includes(IMAGE_EXTENSION)) fail("INVALID_OPERATION", "An image node is made from its file with m3e_create kind images.");
+    const wrong = add.find((entry) => parseExtensionRef(entry)?.target !== "node");
+    if (wrong !== undefined) fail("INVALID_ARGUMENT", `${wrong} is not a node type with its version, such as m3e:nodeType:task@1.`);
+    this.setExtensions(node, extensionsAfter(node.extensions, { add, remove: names.slice(add.length) }));
+  }
+  private setExtensions(node: TreeNode, extensions: string[] | undefined): void {
+    const problem = extensionsListError(extensions);
+    if (problem) fail("INVALID_ARGUMENT", problem);
+    if (node.nodeType === "alias") fail("INVALID_OPERATION", "An alias shows the node it points at. Attach the node type to that node.");
+    if (carriesTask({ extensions }) && carriesTaskList({ extensions })) fail("INVALID_OPERATION", "A node is either a task or a list of tasks. Remove one of the two in the same call.");
+    const attributes = fillRequiredDefaults(node.extensions, extensions, node.attributes, TEXT_FIELD_DEFS);
+    if (attributes) node.attributes = attributes as TreeNode["attributes"];
+    if (extensions) node.extensions = extensions;
+    else delete node.extensions;
+  }
+  /** The id of the person or AI agent that an assignee reference names. */
+  private assigneeId(reference: string, map: ReadMap): string {
+    const { nodes } = map.doc.state;
+    const ref = nodes[reference] ? refFor(map.mapId, map.doc.state, reference) : this.resolve(reference, map).ref;
+    if (ref.mapId !== map.mapId) fail("INVALID_ARGUMENT", "An assignee must be a node of the same map.");
+    if (!TASK_ASSIGNEE_EXTENSIONS.some((type) => carriesExtensionName(nodes[ref.nodeId]?.extensions, type))) {
+      fail("INVALID_ARGUMENT", `${ref.name} does not stand for a person or an AI agent yet. Attach ${TASK_ASSIGNEE_EXTENSIONS[0]}@1 to that node first.`);
+    }
+    return ref.nodeId;
+  }
+  private patchAttributes(node: TreeNode, input: unknown, map: ReadMap): void {
     const patch = object(input);
     if (Object.keys(patch).length > 100) fail("INVALID_ARGUMENT", "Use at most 100 attribute changes at once.");
     node.attributes = { ...node.attributes };
     for (const [key, value] of Object.entries(patch)) {
       if (!key || key.length > 200 || ["__proto__", "prototype", "constructor"].includes(key)) fail("INVALID_ARGUMENT", "An attribute name is unsupported.");
       if (value !== null && !hasNamePrefix(key) && !Object.prototype.hasOwnProperty.call(node.attributes, key)) fail("INVALID_ARGUMENT", `A new attribute name needs a prefix, such as misc:${key} for a name made up on the spot or m3e: for a built-in one.`);
-      if (value === null) delete node.attributes[key];
-      else if (typeof value === "string" && value.length <= MAX_TEXT) node.attributes[key] = value;
-      else fail("INVALID_ARGUMENT", "Attribute values must be text or null to remove a key.");
+      const field = textField(key);
+      if (value === null) {
+        if (field?.required && carriesExtensionName(node.extensions, key.slice(0, key.lastIndexOf("/")))) fail("INVALID_ARGUMENT", `${key} is required while the node has that type.`);
+        delete node.attributes[key];
+        continue;
+      }
+      if (typeof value !== "string" || value.length > MAX_TEXT) fail("INVALID_ARGUMENT", "Attribute values must be text or null to remove a key.");
+      const result = field ? fieldText(field, value, (reference) => this.assigneeId(reference, map)) : { text: value };
+      if ("takes" in result) fail("INVALID_ARGUMENT", `${key} takes ${result.takes}.`);
+      if (result.text === undefined) delete node.attributes[key];
+      else node.attributes[key] = result.text;
     }
   }
   private feedback(args: Args, context?: Context): Args {
