@@ -18,7 +18,7 @@ Akaghef の単独開発を前提とする。複数の AI が作業しても、Pu
 - ブランチと commit は issue の番号を示す（commit の本文に `#123`）。issue には、作業しているブランチの名前を書く。
 - issue を閉じるのは、担当 AI が、変更が `dev-beta` に入り、通常の Beta で元の操作を確かめたあとである。閉じるときに、統合 commit と確かめた内容を書く。`dev-beta` は GitHub の既定のブランチではないので、commit の `Closes` では閉じない。`gh issue close` で閉じる。
 - セッションを終えるとき、届いていない依頼は、すべて開いた issue になっていること。未コミットの変更を置いたまま離れない。続きがあるなら、ブランチに commit して、issue にその名前と残りを書く。
-- あかげふの決定は、issue とは別に、その場で Decision Pool に記録する。Decision Pool は文書だけの変更なので、本流で直接 commit する。
+- **あかげふの決定は、言われた時点で有効である**（2026-12-27、Decision Pool 2026-12-27-007）。聞いた AI agent は、同じターンのうちに、本流（`$HOME/dev/M3E` の `dev-beta`）の Decision Pool に書いて commit し、push する。決定の記録を issue、worktree、ブランチ、未コミットの変更に置かない。記録するか、本流に入れるかを、あかげふに尋ねない。issue にしてよいのは、決定を実装する作業だけである。本流に無い決定の記録を見つけた AI agent は、その場で本流に戻す。
 
 ## 作業の分離
 

@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 655
+- Indexed files: 658
 
 ## Reading Routes
 
@@ -384,6 +384,8 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/261017_lane_view_graphlink_reification.md](<./ideas/261017_lane_view_graphlink_reification.md>) | Markdown | Lane view と relation edge の関係の実体化 | 最終更新: 2026-10-17 |
 | [ideas/261021_external_scope_append_update_rate.md](<./ideas/261021_external_scope_append_update_rate.md>) | Markdown | 外部からのスコープ追加中に画面更新レートが低下した観察 | Basis: TOB-O |
 | [ideas/261026_dag_dedicated_view.md](<./ideas/261026_dag_dedicated_view.md>) | Markdown | DAG 専用の View | 最終更新: 2026-10-26 |
+| [ideas/261218_graph_calculation_software.md](<./ideas/261218_graph_calculation_software.md>) | Markdown | M3E はグラフ計算ソフト（Excel は表計算ソフト） | 記録日: 2026-12-18。状態: 構想。あかげふの発案。採否・実装は未決定。 |
+| [ideas/261221_relative_reference_requirements.md](<./ideas/261221_relative_reference_requirements.md>) | Markdown | `.>` 相対参照の要件（node の本文の中の参照） | 記録日: 2026-12-21。状態: 要件の洗い出し。採否と仕様は未決。あかげふの意向は [Decision_Pool](../06_Operations/Decision_Pool.md) の 2026-12-21-001。 |
 | [ideas/30_ux/gamification/01_concept.md](<./ideas/30_ux/gamification/01_concept.md>) | Markdown | 01. コンセプト — なぜ M3E にゲーミフィケーションか | M3E は研究思考支援ツールである。 |
 | [ideas/30_ux/gamification/02_streak_and_badge.md](<./ideas/30_ux/gamification/02_streak_and_badge.md>) | Markdown | 02. K1 ストリーク と K2 バッジの選択肢 | 「日課カウンタ」と「達成バッジ」を、研究者用途で副作用を抑える方向に複数案で並べる。 |
 | [ideas/30_ux/gamification/03_quest_and_quiz.md](<./ideas/30_ux/gamification/03_quest_and_quiz.md>) | Markdown | 03. K3 クエストシステム と K5 デイリークイズ | 「やるべきことを冒険化」と「過去ノードからランダム出題」を選択肢で並べる。 |
@@ -503,6 +505,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/60_workflow/structure_snippets/05_catalog_creative_decision.md](<./ideas/60_workflow/structure_snippets/05_catalog_creative_decision.md>) | Markdown | 05. カタログ — 創造・意思決定系 | 発散（アイデア出し）と収束（選択・意思決定）の両側。 |
 | [ideas/60_workflow/structure_snippets/06_invocation_ui.md](<./ideas/60_workflow/structure_snippets/06_invocation_ui.md>) | Markdown | 06. 呼び出し UI — パッと出す方法のバリエーション | 「種類をとにかくたくさん用意したい」と「パッと出したい」は両立が難しい。 |
 | [ideas/60_workflow/structure_snippets/07_data_mvp.md](<./ideas/60_workflow/structure_snippets/07_data_mvp.md>) | Markdown | 07. データモデル・MVP・戦略 | スニペットをデータとして表現し、最初に何を作るかを整理。 |
+| [ideas/60_workflow/structure_snippets/08_bracket_node_and_framework.html](<./ideas/60_workflow/structure_snippets/08_bracket_node_and_framework.html>) | HTML | 08 bracket node and framework | HTML |
 | [ideas/60_workflow/structure_snippets/README.md](<./ideas/60_workflow/structure_snippets/README.md>) | Markdown | 構造スニペット — 思考フレームワークをパッと呼び出す | 研究・思考・分析で使う構造化フレームワーク（5W1H、SWOT、MECE、PICO ...）を |
 | [ideas/70_concept/agent_society/01_layer_stack.md](<./ideas/70_concept/agent_society/01_layer_stack.md>) | Markdown | As1: 3 層プロトコルスタックの一般化（inko / agmsg / sync） | > 通信・状態複製・意味伝達を 1 枚のチャットに潰すのが今の組織の標準形であり、 |
 | [ideas/70_concept/agent_society/02_person_as_interface.md](<./ideas/70_concept/agent_society/02_person_as_interface.md>) | Markdown | As2: 人 = クラスターのインターフェース、agent 組織 = カプセル化された private 実装 | > 「人間が上流化する」とは、人間が偉くなることではなく、 |
