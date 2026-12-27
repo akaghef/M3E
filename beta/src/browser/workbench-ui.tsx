@@ -1504,7 +1504,7 @@ function WorkbenchApp(): React.ReactElement {
         setCollapsed={setInspectorCollapsed}
       />
       <BottomControls snapshot={snapshot} openModal={setModal} />
-      <div className="wb-toast">{snapshot.status}</div>
+      <div className={observingNetwork ? "wb-toast wb-network-status" : "wb-toast"}>{snapshot.status}</div>
       <ViewerFilterCount />
       {snapshot.presentation && <NodeOverlay key={snapshot.scope} presentation={snapshot.presentation} hidden={[snapshot.mapId, snapshot.scope]} />}
       {modalContent}

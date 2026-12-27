@@ -454,6 +454,20 @@
   overflow-wrap: anywhere;
 }
 
+/* Leave the centre zoom controls clear while the last transmission stays visible. */
+.wb-network-status {
+  max-width: min(440px, 50% - 198px);
+  max-height: 7.5em;
+  overflow-y: auto;
+}
+
+@media (max-width: 760px) {
+  .wb-network-status {
+    bottom: 72px;
+    max-width: calc(100% - 152px);
+  }
+}
+
 .wb-popover {
   position: absolute;
   top: 64px;

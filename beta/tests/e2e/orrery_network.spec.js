@@ -298,6 +298,10 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   await expect(page.locator("#status")).toContainText("最終記録");
   expect((await read(page)).graphLinks.at(-1).labelCaption).toContain("観測中断");
   await send(reply);
+  await page.setViewportSize({ width: 1024, height: 720 });
+  const notice = await page.locator('.wb-toast').boundingBox();
+  const zoom = await page.locator('.wb-bottom-controls').boundingBox();
+  expect(notice.x + notice.width).toBeLessThan(zoom.x);
   await clickNode(page, multicast.actors[0].id);
   await openInspector(page);
   await expect(page.locator('.wb-right-panel')).toContainText('Test Alpha');
