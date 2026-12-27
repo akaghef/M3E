@@ -255,7 +255,7 @@ async function main() {
         "MATCH (r:Rec) WHERE r.store IS NOT NULL AND NOT r.store CONTAINS $baseSep RETURN DISTINCT r.store AS store ORDER BY store",
         { baseSep: "#base:" },
       );
-      stores = storeRes.records.map(r => String(r.get("store")));
+      stores = storeRes.records.map(r => String(r.get("store"))).sort();
     }
 
     const outboxRes = await session.run(
