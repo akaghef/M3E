@@ -65,7 +65,7 @@ projects/PJ04_MermaidSystemLangGraph/
 
 ### Step 1. Bitwarden Web Vault で API key item を登録 (5 分)
 
-1. ブラウザで `https://vault.bitwarden.com` を開き login (ユーザ: `mech.pooh@gmail.com`)
+1. ブラウザで `https://vault.bitwarden.com` を開き login (ユーザ: あかげふの Bitwarden アカウント)
 2. 「+ New」→ Item type: **Login**
 3. 入力:
    - **Name**: `api/deepseek`

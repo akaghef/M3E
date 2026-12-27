@@ -37,7 +37,7 @@ AI orchestration については、タスクを木のノードのように定義
 
 # 固定費と戦略
 
-**User:** Anonymous (kawami.s.aa@m.titech.ac.jp)  
+**User:** Anonymous  
 **Created:** 4/3/2026 19:29:22  
 **Updated:** 4/5/2026 17:04:21  
 **Exported:** 4/7/2026 21:27:59  
@@ -1329,7 +1329,7 @@ aliasで跨ぐ
 
 # M3Eのコンテンツ販売
 
-**User:** Anonymous (kawami.s.aa@m.titech.ac.jp)  
+**User:** Anonymous  
 **Created:** 4/4/2026 0:23:36  
 **Updated:** 4/4/2026 0:31:09  
 **Exported:** 4/7/2026 21:29:28  

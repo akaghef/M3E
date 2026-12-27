@@ -49,7 +49,7 @@ Windows 側に bw 入ってるはずだが、Hermes は WSL で動くので **WS
 sudo apt install -y nodejs npm
 sudo npm install -g @bitwarden/cli
 bw --version
-bw login nabaemon@gmail.com
+bw login <Bitwarden のアカウントのメールアドレス>
 ```
 
 `bitwarden_biometric_setup.md` の PowerShell ルートと併用するなら、WSL 側は通常 `bw unlock --raw` で OK。
