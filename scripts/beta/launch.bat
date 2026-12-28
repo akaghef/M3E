@@ -36,6 +36,10 @@ echo [launch] M3E_MAP=%M3E_MAP_LABEL% ^(%M3E_MAP_ID%^, %M3E_MAP_SLUG%^)
 
 call :kill_port_4173
 
+if "%M3E_PORT%"=="" set "M3E_PORT=4173"
+REM Open the canonical viewer only when its map API answers; the server must not open Home as well.
+if not "%M3E_OPEN_BROWSER%"=="0" start "" /b powershell -NoProfile -Command "$url='http://localhost:%M3E_PORT%/m3e/beta/viewer/maps/%M3E_MAP_ID%'; for ($i=0; $i -lt 80; $i++) { try { Invoke-WebRequest 'http://localhost:%M3E_PORT%/m3e/beta/api/maps/%M3E_MAP_ID%' -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop | Out-Null; Start-Process $url; exit 0 } catch { Start-Sleep -Milliseconds 250 } }; exit 1"
+set "M3E_OPEN_BROWSER=0"
 call npm --prefix beta start
 if errorlevel 1 goto :error
 

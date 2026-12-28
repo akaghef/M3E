@@ -1,5 +1,6 @@
+import { browserUrlPath, detectBrowserBasePath, parseViewerLocation, buildViewerPath, withCanonicalQuery } from "../shared/m3e_url";
 /**
- * Scope view in the viewer (opt-in: `viewer.html?...&scope=<id>&partial=1`).
+ * Scope view in the viewer (opt-in: `/viewer/maps/{mapId}/scopes/{scopeId}?partial=1`).
  *
  * The viewer then holds only the nodes that belong to one scope (see
  * ../shared/scope_view.ts). This module keeps what the server told about the
@@ -63,11 +64,10 @@ let host: ScopeViewHost | null = null;
 let leaving = false;
 let controlsGuarded = false;
 
-function readRequest(search: string): string {
-  const params = new URLSearchParams(search);
-  const scope = (params.get("scope") || params.get("scopeId") || "").trim();
-  const localFs = (params.get("localFsRoot") || params.get("localFsPath") || "").trim();
-  return params.get("partial") === "1" && scope && !localFs ? scope : "";
+function readRequest(location: string): string {
+  const url = new URL(location || "/", "http://localhost");
+  const parsed = parseViewerLocation(url);
+  return parsed?.query.get("partial") === "1" && !parsed.query.get("localFsRoot") ? parsed.scopeId ?? "" : "";
 }
 
 function blocked(reason: string): Response {
@@ -155,7 +155,7 @@ async function leaveTo(targetId: string): Promise<void> {
 }
 
 export const scopeView = {
-  /** Reads `scope` and `partial` from a URL query. Called once with the page URL; tests call it directly. */
+  /** Reads the scope path and `partial` from a URL. Called once with the page URL; tests call it directly. */
   configure(search: string): void {
     requestedScopeId = readRequest(search);
     info = null;
@@ -189,7 +189,7 @@ export const scopeView = {
   },
 
   mapUrl(mapId: string, scopeId = requestedScopeId): string {
-    return `/api/maps/${encodeURIComponent(mapId)}?scope=${encodeURIComponent(scopeId)}&view=scope`;
+    return browserUrlPath(`/api/maps/${encodeURIComponent(mapId)}?scope=${encodeURIComponent(scopeId)}&view=scope`);
   },
 
   /** Fetches the scope view. Used for the first load and for every reload after an external change. */
@@ -325,12 +325,15 @@ export const scopeView = {
   /** The page URL for another scope: scope view when it is a scope root, the whole map otherwise. */
   hrefFor(targetId: string, currentHref: string): string {
     const url = new URL(currentHref);
-    url.searchParams.delete("scopeId");
-    url.searchParams.set("scope", targetId);
+    const basePath = detectBrowserBasePath(url.pathname);
+    const target = parseViewerLocation(url, basePath);
+    if (!target?.mapId) return currentHref;
+    const isMapRoot = info?.ancestors[0]?.nodeId === targetId;
+    url.pathname = buildViewerPath(basePath, { ...target, scopeId: isMapRoot ? null : targetId });
     const ancestor = info?.ancestors.find((item) => item.nodeId === targetId);
-    if (info?.entries[targetId] || ancestor?.isScope) url.searchParams.set("partial", "1");
+    if (!isMapRoot && (info?.entries[targetId] || ancestor?.isScope)) url.searchParams.set("partial", "1");
     else url.searchParams.delete("partial");
-    return url.toString();
+    return new URL(withCanonicalQuery(url.pathname, url.search), url.origin).toString();
   },
 
   /**
@@ -369,7 +372,7 @@ export const scopeView = {
 };
 
 if (typeof window !== "undefined") {
-  scopeView.configure(window.location.search);
+  scopeView.configure(window.location.href);
   // Back / forward across scopes opened in this page: the URL is the truth, so load it.
   window.addEventListener("popstate", () => { if (scopeView.active()) window.location.reload(); });
 }

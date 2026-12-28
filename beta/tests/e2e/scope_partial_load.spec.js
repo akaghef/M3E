@@ -37,11 +37,13 @@ async function stored(request, mapId) {
 /** Records every request the page makes to the map's own routes. */
 function watchMapRequests(page, mapId) {
   const base = `/api/maps/${encodeURIComponent(mapId)}`;
+  const stripPrefix = (p) => p.replace(/^\/m3e(?:\/beta)?(?=\/api\/)/, "");
   const log = { wholeGets: 0, scopeViewGets: [], wholePosts: 0, saves: [] };
   page.on("response", async (response) => {
     const request = response.request();
     const url = new URL(request.url());
-    if (url.pathname === base && request.method() === "GET") {
+    const pathname = stripPrefix(url.pathname);
+    if (pathname === base && request.method() === "GET") {
       if (url.searchParams.get("view") === "scope") {
         const body = await response.body().catch(() => Buffer.alloc(0));
         let nodes = -1;
@@ -53,8 +55,8 @@ function watchMapRequests(page, mapId) {
         log.wholeBytes = body.length;
       }
     }
-    if (url.pathname === base && request.method() === "POST") log.wholePosts += 1;
-    if (url.pathname === `${base}/commands` && request.method() === "POST") {
+    if (pathname === base && request.method() === "POST") log.wholePosts += 1;
+    if (pathname === `${base}/commands` && request.method() === "POST") {
       log.saves.push({ status: response.status(), bytes: (request.postData() || "").length, scopeViewHeader: request.headers()["x-m3e-scope-view"] ?? null });
     }
   });
@@ -413,7 +415,7 @@ test("entries open in the same page and an external change reloads the scope vie
   await press(page, "ArrowDown", 25);
   await expectSelected(page, "Nested scope 0");
   await page.keyboard.press("]");
-  await page.waitForURL((url) => url.searchParams.get("scope") === "s_e0" && url.searchParams.get("partial") === "1", { timeout: 30_000 });
+  await page.waitForURL((url) => url.pathname.endsWith("/scopes/s_e0") && url.searchParams.get("partial") === "1", { timeout: 30_000 });
   await expect(page.locator("#board")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
   await expectSelected(page, "Nested scope 0");
   await expect(page.locator("#scope-view-badge")).toContainText(`${full.nodes.s_e0.children.length + 4} of ${Object.keys(full.nodes).length} nodes loaded`);
@@ -421,7 +423,7 @@ test("entries open in the same page and an external change reloads the scope vie
   // Leaving goes to the nearest ancestor scope, still as a scope view.
   await page.locator("#board").focus();
   await page.keyboard.press("[");
-  await page.waitForURL((url) => url.searchParams.get("scope") === SCOPE && url.searchParams.get("partial") === "1", { timeout: 30_000 });
+  await page.waitForURL((url) => url.pathname.endsWith(`/scopes/${SCOPE}`) && url.searchParams.get("partial") === "1", { timeout: 30_000 });
   await expect(page.locator("#board")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
   // The entry the user came out of stays selected.
   await expectSelected(page, "Nested scope 0");

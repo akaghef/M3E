@@ -1,3 +1,4 @@
+import { browserUrlPath, buildHomePath, detectBrowserBasePath, parseViewerLocation } from "../shared/m3e_url";
 import { AUTHORED_COLORS } from "../shared/design_tokens";
 import type { NodePresentation } from "../rendering/node_presentation";
 import { NodeDetailsCard, NodeOverlay } from "./node_details";
@@ -450,7 +451,7 @@ function TopBar({
   return (
     <div className="wb-topbar" data-testid="workbench-topbar">
       <div className="wb-brand">
-        <button className="wb-home" type="button" aria-label="Home" onClick={() => (window.location.href = "./home.html")}>
+        <button className="wb-home" type="button" aria-label="Home" onClick={() => (window.location.href = buildHomePath(detectBrowserBasePath(), parseViewerLocation(window.location)?.workspaceId))}>
           <Home size={17} />
         </button>
         <div className="wb-logo">M3E</div>
@@ -638,7 +639,7 @@ function AiSidekickPanel({ snapshot, close }: { snapshot: UiSnapshot; close: () 
           requestId: `wb-ai-${Date.now()}`,
         },
       };
-      const response = await fetch("/api/ai/subagent/topic-suggest", {
+      const response = await fetch(browserUrlPath("/api/ai/subagent/topic-suggest"), {
         method: "POST",
         headers: { "Content-Type": "application/json; charset=utf-8" },
         body: JSON.stringify(payload),

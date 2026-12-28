@@ -2,7 +2,8 @@ import { test, expect, beforeAll } from "vitest";
 const fs = require("node:fs");
 const path = require("node:path");
 
-const homeJsPath = path.resolve(__dirname, "../../dist/browser/home.js");
+const homeTsPath = path.resolve(__dirname, "../../src/browser/home.ts");
+const ts = require("typescript");
 
 let matchesSearch;
 let sortByUpdatedDesc;
@@ -32,7 +33,7 @@ function extractFunction(src, name) {
 }
 
 beforeAll(() => {
-  const src = fs.readFileSync(homeJsPath, "utf8");
+  const src = ts.transpileModule(fs.readFileSync(homeTsPath, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
   const body = [
     extractFunction(src, "matchesSearch"),
     extractFunction(src, "sortByUpdatedDesc"),
@@ -114,4 +115,19 @@ test("relTime: months", () => {
 
 test("relTime: unparseable input is returned as-is", () => {
   expect(relTime("not-a-date")).toBe("not-a-date");
+});
+
+test("Home builds canonical map and local filesystem viewer links", async () => {
+  const { buildViewerPath, withCanonicalQuery } = await import("../../src/shared/m3e_url");
+  const src = ts.transpileModule(fs.readFileSync(homeTsPath, "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
+  const body = [extractFunction(src, "viewerHref"), extractFunction(src, "localFsViewerHref"), "return { viewerHref, localFsViewerHref };"].join("\n");
+  for (const basePath of ["/m3e", "/m3e/beta"]) {
+    const links = new Function("basePath", "workspaceId", "buildViewerPath", "withCanonicalQuery", body)(basePath, "w", buildViewerPath, withCanonicalQuery);
+    expect(links.viewerHref("m")).toBe(`${basePath}/viewer/ws/w/maps/m`);
+    const url = new URL(links.localFsViewerHref("/tmp/example"), "http://localhost");
+    expect(url.pathname).toBe(`${basePath}/viewer/ws/w/maps/local-fs`);
+    expect(url.searchParams.get("access")).toBe("view");
+    expect(url.searchParams.get("localFsRoot")).toBe("/tmp/example");
+    expect([...url.searchParams.keys()]).toEqual(["access", "localFsRoot"]);
+  }
 });

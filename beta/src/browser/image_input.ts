@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 // Image files that a person drops on the board or pastes. They become image nodes, or the new picture of one.
 // The bytes go to /api/blobs first. The map changes once, when every file of the drop or paste has its answer.
 
@@ -71,7 +72,7 @@ async function send(file: File): Promise<ImageMeta | string> {
   const type = imageMimeOf(new Uint8Array(head));
   if (!type) return NOT_AN_IMAGE;
   try {
-    const response = await fetch("/api/blobs", { method: "POST", headers: { "Content-Type": type }, body: file });
+    const response = await fetch(browserUrlPath("/api/blobs"), { method: "POST", headers: { "Content-Type": type }, body: file });
     if (!response.ok) return REFUSED_BY_SERVER[response.status] ?? "server が受け取れませんでした";
     const { blob, width, height, mime, thumb } = await response.json() as ImageMeta;
     return { blob, width, height, mime, ...(thumb ? { thumb } : {}) };

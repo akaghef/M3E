@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 "use strict";
 
 (function () {
@@ -72,7 +73,7 @@ function formatBytes(bytes: number): string {
 }
 
 async function fetchArtifacts(): Promise<ArtifactItem[]> {
-  const res = await fetch("/api/artifacts");
+  const res = await fetch(browserUrlPath("/api/artifacts"));
   const body = await res.json() as ArtifactListResponse | { ok: false; error: string };
   if (!res.ok || !("ok" in body) || body.ok !== true) {
     throw new Error("error" in body ? body.error : `HTTP ${res.status}`);

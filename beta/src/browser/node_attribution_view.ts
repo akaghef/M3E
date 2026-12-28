@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 // Text for the selected-node attribution facts. The viewer route already omits raw ids;
 // this refuses to paint one if a payload still carries it.
 
@@ -12,7 +13,7 @@ export const RAW_ID = /^(?:acct_|n_|s_|c_|a_|v_|map_|cmd-|sess_|session)|\b[0-9a
 export const ATTRIBUTION_UNAVAILABLE = "Unavailable";
 
 export function attributionUrl(mapId: string, nodeId: string): string {
-  return `/api/maps/${encodeURIComponent(mapId)}/nodes/${encodeURIComponent(nodeId)}/attribution`;
+  return browserUrlPath(`/api/maps/${encodeURIComponent(mapId)}/nodes/${encodeURIComponent(nodeId)}/attribution`);
 }
 
 export function attributionLine(fact: AttributionFactView | null, hidden: readonly string[] = []): string {

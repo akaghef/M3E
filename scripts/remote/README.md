@@ -71,6 +71,7 @@ NEO4J_PASSWORD="$(cat "$h/../secrets/neo4j-password")" JAVA_HOME="$h/dist/temuri
   # plutil -replace ProgramArguments.<n> inserts before index n instead of replacing; set the whole array.
   plutil -replace ProgramArguments -json "[\"$node_bin\",\"$checkout/beta/dist/node/start_viewer.js\"]" "$job"
   plutil -replace WorkingDirectory -string "$checkout/beta" "$job"
+  plutil -replace EnvironmentVariables.M3E_CHANNEL -string beta "$job"
   plutil -replace EnvironmentVariables.M3E_DATA_DIR -string "$data_dir" "$job"
   plutil -replace EnvironmentVariables.M3E_TAILSCALE_USERS -string "$users" "$job"
   plutil -replace EnvironmentVariables.M3E_NEO4J_PASSWORD_FILE -string "$HOME/Library/Application Support/M3E/secrets/neo4j-password" "$job"
@@ -85,7 +86,9 @@ NEO4J_PASSWORD="$(cat "$h/../secrets/neo4j-password")" JAVA_HOME="$h/dist/temuri
 
 LaunchAgent は `swingby` のログイン session（Mac mini は常時ログインしている）で `start_viewer.js` を直接起動し、`swingby` は sudo にパスワードが要るため LaunchDaemon にはしない。終了時は launchd が再起動する。サンプル生成とブラウザー起動を無効にし、`neo4j-store.json`（または `M3E_RECORD_STORE`）が名指す store を `M3E_NEO4J_BOLT` の Neo4j で開けなければ、Neo4j が応答しない場合も含めて起動に失敗する。
 
-Serve は loopback の TCP へ転送する。
+正規URLは `final` が `/m3e/`、`beta` が `/m3e/beta/`。viewer はそれぞれ `/m3e/viewer/maps/{mapId}`、`/m3e/beta/viewer/maps/{mapId}`、API は同じ prefix の `/api/...` である。`M3E_CHANNEL=beta` を Beta server に設定する。独自の path prefix は `M3E_BASE_PATH` で指定できる。
+
+Serve は loopback の TCP へ転送する。下記はパスを保持して server へ渡す構成であり、ブラウザーは `https://mini.example-tailnet.ts.net/m3e/beta/` を開く。path-prefix reverse proxy を使う場合も、server の base path と外部パスを一致させる。詳細は [URL 仕様](../../docs/03_Spec/URL_Spec.md) を参照。
 
 ```sh
 tailscale serve --bg http://127.0.0.1:4173
@@ -105,7 +108,7 @@ tailnet の許可済みユーザーで MacBook のブラウザーから `https:/
 この変更を含む build の `start_mcp.js` を MacBook 上で実行する。以下の `M3E_API_URL` と起動コマンドを MCP クライアントのプロセス設定に登録し、`m3e_get` の `kind: maps` で同じ workspace の map 一覧を確認する。既定の標準入出力（stdio）を使う。`--http` を指定した場合も MCP のリスナーは MacBook の `127.0.0.1` に留まる。
 
 ```sh
-M3E_API_URL=https://mini.example-tailnet.ts.net \
+M3E_API_URL=https://mini.example-tailnet.ts.net/m3e/beta \
   /absolute/path/to/node /absolute/path/to/M3E/beta/dist/node/start_mcp.js
 ```
 

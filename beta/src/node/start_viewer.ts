@@ -1,3 +1,4 @@
+import { resolveBasePath, stripBasePath, parseViewerLocation, buildLegacyRedirectLocation, buildHomePath, buildViewerPath } from "../shared/m3e_url";
 "use strict";
 
 import { handleMapRecordsHttp, mapRecordChangeFrame } from "./record_store/map_changes_http";
@@ -700,7 +701,7 @@ function collectArtifactsFrom(root: string, out: ArtifactItem[]): void {
         title,
         project: artifactProjectLabel(relPath),
         kind: ext.replace(/^\./, "") || "file",
-        href: `/artifact-files/${relPath.split("/").map(encodeURIComponent).join("/")}`,
+        href: `${resolveBasePath(process.env)}/artifact-files/${relPath.split("/").map(encodeURIComponent).join("/")}`,
         path: relPath,
         sizeBytes: stat.size,
         modifiedAt: stat.mtime.toISOString(),
@@ -765,7 +766,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () =>
   });
 }
 
-function redirectLoopbackHost(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+function redirectLoopbackHost(req: http.IncomingMessage, res: http.ServerResponse, basePath: string): boolean {
   const method = req.method ?? "GET";
   if (method !== "GET" && method !== "HEAD") {
     return false;
@@ -775,7 +776,7 @@ function redirectLoopbackHost(req: http.IncomingMessage, res: http.ServerRespons
     return false;
   }
   const url = new URL(req.url ?? "/", `http://${host}`);
-  if (url.pathname.startsWith("/api/")) {
+  if ((stripBasePath(url.pathname, basePath) ?? url.pathname).startsWith("/api/")) {
     return false;
   }
   url.hostname = "localhost";
@@ -4201,17 +4202,12 @@ function startServer(): void {
   void listenViewer(server, PORT, () => {
     currentFlashJobs();
     const isFirstRun = !fs.existsSync(currentFirstRunMarker());
-    const params = new URLSearchParams({ ws: WORKSPACE_ID });
-    if (DEFAULT_PAGE !== "home.html") {
-      params.set("map", ACTIVE_MAP_ID);
-      if (isFirstRun) {
-        params.set("scope", TUTORIAL_SCOPE_ID);
-      }
-    }
-    const query = `?${params.toString()}`;
+    const basePath = resolveBasePath(process.env);
+    const page = DEFAULT_PAGE === "home.html" ? buildHomePath(basePath, WORKSPACE_ID)
+      : buildViewerPath(basePath, { workspaceId: WORKSPACE_ID, mapId: ACTIVE_MAP_ID, scopeId: isFirstRun ? TUTORIAL_SCOPE_ID : undefined });
     const address = server.address();
     const port = typeof address === "object" && address ? address.port : PORT;
-    const url = `http://localhost:${port}/${DEFAULT_PAGE}${query}`;
+    const url = `http://localhost:${port}${page}`;
     console.log(`Viewer ready: ${typeof address === "string" ? "unix:" + address : url}`);
     if (typeof address !== "string") openBrowser(url);
     if (isFirstRun) {
@@ -4488,15 +4484,48 @@ export function createAppServer(): http.Server {
     }
     // A request that changes state comes from this machine, or through Tailscale Serve with an
     // allowed login: the same check as the MCP endpoint, for every route.
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") && !mcpRequestAllowed(req, tailscaleGateEnabled)) {
+    if ((!["GET", "HEAD", "OPTIONS"].includes(req.method ?? "GET") || req.headers.origin || req.headers["sec-fetch-site"] === "cross-site") && !mcpRequestAllowed(req, tailscaleGateEnabled)) {
       sendJson(res, 403, { ok: false, code: "LOCAL_ONLY", error: "Changes are accepted from this computer or through Tailscale Serve." });
       return;
     }
     return withVerifiedLogin(connectionFromRequest(req).verifiedLogin, async () => {
     instrumentRequestForPerfLog(req, res);
-    if (!tailscaleGateEnabled && redirectLoopbackHost(req, res)) {
+    let basePath: string;
+    try { basePath = resolveBasePath(process.env); }
+    catch {
+      sendJson(res, 500, { ok: false, error: "Invalid M3E_BASE_PATH configuration." });
       return;
     }
+    if (!tailscaleGateEnabled && redirectLoopbackHost(req, res, basePath)) {
+      return;
+    }
+    const incoming = new URL(req.url ?? "/", "http://localhost");
+    const relative = stripBasePath(incoming.pathname, basePath);
+    if (["GET", "HEAD"].includes(req.method ?? "GET")) {
+      const redirect = buildLegacyRedirectLocation(incoming, basePath);
+      if (redirect) {
+        res.writeHead(302, { Location: redirect });
+        res.end();
+        return;
+      }
+      const page = relative === "/" || /^\/ws\/[^/]+\/?$/.test(relative ?? "") ? "home.html"
+        : parseViewerLocation(incoming, basePath) ? "viewer.html"
+        : relative === "/artifacts" || relative === "/artifacts/" ? "artifacts.html" : null;
+      if (page) {
+        const html = fs.readFileSync(path.join(ROOT, page), "utf8")
+          .replace(/(href|src)=(['"])\.\/([^'"]*)\2/g, (_match, attr: string, quote: string, asset: string) => {
+            const target = asset === "home.html" ? `${basePath}/`
+              : asset === "artifacts.html" ? `${basePath}/artifacts` : `${basePath}/${asset}`;
+            return `${attr}=${quote}${target}${quote}`;
+          })
+          .replace(/<head>/i, `<head><meta name="m3e-base-path" content="${basePath}">`);
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(req.method === "HEAD" ? undefined : html);
+        return;
+      }
+    }
+    // Every existing handler sees its original route, including SSE and blob/sync handlers.
+    if (relative !== null) req.url = (relative || "/") + incoming.search;
     // On Neo4j nothing is served or accepted while the database does not answer: one round trip first.
     const databaseStore = activeRecordStore();
     if (databaseStore && (req.url ?? "").startsWith("/api/")) {
@@ -4742,7 +4771,7 @@ export function createAppServer(): http.Server {
       const builtUrl = `/dist/browser${labPath}`;
       const built = safeResolve(builtUrl);
       if (built && fs.existsSync(built)) {
-        res.writeHead(302, { Location: builtUrl });
+        res.writeHead(302, { Location: `${basePath}${builtUrl}` });
         res.end();
         return;
       }
