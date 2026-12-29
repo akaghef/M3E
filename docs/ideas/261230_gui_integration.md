@@ -4,7 +4,7 @@
 
 **最初に、選択した node につながる相手を図で強調し、その相手を表で読み、同じ範囲を書き出せるようにする。** ここで、対象の絞り込み、元の node への移動、描画結果の再利用を一緒に確かめられる。次に Lean の定理依存とコードの依存を同じ操作で読めるようにする。取り込み先が一つ増えても、閲覧と編集の処理を増やさずに済む。
 
-12 月 21 日の候補 25 件を元の順で扱う。実装の記述は調査時の Beta のソースに基づく。「提案」と「確認」はこれから作る範囲と、その案を判定する条件を示す。製品への導入や Final での動作は未確認。リンクは実装、仕様、公開プロジェクトの一次資料に直接つないだ。
+12 月 21 日の候補 25 件を元の順で扱う。実装の記述は調査時のローカル Beta のソースに基づく。エッジの詳細表示と実体化には、本流への反映中の変更を含む。「提案」と「確認」はこれから作る範囲と、その案を判定する条件を示す。製品への導入や Final での動作は未確認。リンクは実装、仕様、公開プロジェクトの一次資料に直接つないだ。
 
 ## どこを共通にするか
 
@@ -32,6 +32,15 @@
 **取り込みの境界。** ファイルを一度読む場合は既存の importer から始める。継続して外部サービスを読む場合だけ [joint](../../beta/src/node/joint.ts) の fetch に対応させる。現状の joint は雛形なので既存の Vault 監視や ORRERY の接続を移すことから始めない。書き戻す場合はどちらがどの欄を更新できるかを先に決める。
 
 ## 小さな実験で分かったこと
+
+**入力の向きはどこでそろえるか。** 同じ名前の `graph.json` でも解釈が違う。両製品の形式を読み分けるのは取り込み時の一度に限る。表示・検索側で製品別に反転させると、図と表で前提が食い違う。
+
+| 入力と根拠 | 確認した違い | 「前提 → 利用先」として読む場合の変換案 |
+|---|---|---|
+| [Lean Atlas の出力処理](https://github.com/NyxFoundation/lean-atlas/blob/3a81e194db0e6c41a2a8c5286f9e1b4962c3866a/LeanAtlas/GraphData/Core.lean#L370-L373) | `edges` の source は宣言、target はその宣言が依存する相手 | target を前提、source を利用先とする。型の依存か、定義や証明の本体の依存かを残す |
+| [Graphify の公開例](https://github.com/Graphify-Labs/graphify/blob/e235b99993c606bdf8af904784fb4562b80e2d79/worked/httpx/graph.json) と [向きを記録する処理](https://github.com/Graphify-Labs/graphify/blob/e235b99993c606bdf8af904784fb4562b80e2d79/graphify/build.py#L2272) | httpx の例は 144 頂点、330 本の `links` を含む無向グラフ。55 本では source、target が抽出時の `_src`、`_tgt` と逆順だった。抽出と推定も 174 本と 156 本に分かれる | 方向が確かめられる calls や imports_from だけ、呼ばれる側や取り込まれる側を前提にする。contains は包含として分ける。推定は確認対象にし、向きが不明なら段に使わない |
+
+**照合例。** Graphify の公開例で、Client が BaseClient を継承する線は source が BaseClient、抽出時の起点は Client だった。単純に全エッジを反転すると、この線は逆になる。最初の取り込み試験ではこの親クラスを左、利用側を右に置き、表の前提欄からも同じ親クラスが開くことを確かめる。
 
 | 試したこと | 結果と設計への影響 |
 |---|---|
@@ -121,7 +130,7 @@
 
 ### 型付きエッジの凡例と接続表現
 
-**現状**　[接点](../../beta/src/shared/edge_port.ts)、[経路](../../beta/src/shared/edge_route.ts)、[詳細情報と実体化](../../beta/src/shared/edge_details.ts) がある。エッジそのものからも実体化先からも根拠を読める。
+**現状**　[接点](../../beta/src/shared/edge_port.ts)、[経路](../../beta/src/shared/edge_route.ts)、詳細情報と実体化（`beta/src/shared/edge_details.ts`） がある。エッジそのものからも実体化先からも根拠を読める。
 
 **提案**　種類からラベル・矢印・線種を選ぶ関数を一本にし、画面・凡例・表・出力がその結果を読む。色は既存の役割に従う。集約した線は元の線を参照し、根拠が複数あれば選べるようにする。経路計算は既存を使い、混線が残る例だけ [ELK.js](https://github.com/kieler/elkjs) と比較する。
 
@@ -155,7 +164,7 @@
 
 ### ホバー時の強調と詳細パネル
 
-**現状**　[node の詳細](../../beta/src/shared/node_details_preview.ts) と [エッジの詳細](../../beta/src/shared/edge_details.ts) を [Viewer](../../beta/src/browser/viewer.ts) がホバーで表示する。12 月 21 日の一覧から進んだ箇所。
+**現状**　[node の詳細](../../beta/src/shared/node_details_preview.ts) と エッジの詳細（`resolveEdgeDetailsPreview`） を [Viewer](../../beta/src/browser/viewer.ts) がホバーで表示する。12 月 21 日の一覧から進んだ箇所。
 
 **提案**　ホバーは仮の対象、クリックとキー操作は固定した対象として同じ詳細を参照する。関係先の強調は近傍を再利用する。流れの再生には Agent Network の線上の移動を使い、観測された通信と説明用のアニメーションを区別する。
 
