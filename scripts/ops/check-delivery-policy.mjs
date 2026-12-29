@@ -8,7 +8,7 @@ for (const file of files) {
   const text = fs.readFileSync(file,'utf8').split('## 5. Improvement Log')[0];
   for (const re of forbidden) if (re.test(text)) {console.error(`Obsolete delivery rule: ${file}: ${re}`); bad = true;}
 }
-const skills = ['m3e-worker','devM3E','pr-beta','pr-review','beta-converse','daily-sync','nightly-autopilot','setrole','canvas-protocol'];
+const skills = ['m3e-pstack','m3e-worker','devM3E','pr-beta','pr-review','beta-converse','daily-sync','nightly-autopilot','setrole','canvas-protocol'];
 const result = spawnSync(process.execPath, ['tools/sync_agent_instructions.mjs','--check','--mirror=.claude/skills','--mirror=.agents/skills',...skills.map(x=>`--skill=${x}`)],{stdio:'inherit'});
 if (result.status !== 0) bad = true;
 if (bad) process.exit(1);

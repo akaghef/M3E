@@ -1,0 +1,34 @@
+---
+name: m3e-pstack
+description: M3E の開発で pstack の手順を選ぶ。木の並行編集、parent edge の移動、同期の確定処理、本文の競合を変更・検証するときは Alloy と試験用 Neo4j で照合する。pstack・Alloy の導入確認やモデルの更新にも使う。
+---
+
+# M3E で pstack を使う
+
+すべてリポジトリのルートから実行する。初回は `node scripts/ops/pstack-alloy.mjs setup` で上流の pstack と Alloy を導入する。
+`node scripts/ops/pstack-alloy.mjs skill poteto-mode` で原文とそのパスを得る。依頼に合う `playbooks/` のファイルをその隣から読み、各スキルも同じコマンドの末尾に名前を渡して読む。
+
+何を変え、何が観測できれば終わるかを先に決める。添付の対話録を参考に開発手法を導入する依頼では、導入先で実際の作業を一つ終える。対話中の提案は採否を区別する。
+
+| 作業 | pstack から使う手順 | M3E で示す証拠 |
+| --- | --- | --- |
+| 調査・不具合 | investigation / bug-fix、how、why | 利用者の操作から原因までの経路。修正前に失敗し、修正後に成功する検査 |
+| 機能追加 | feature、architect | データと処理の責務、仕様との対応、実際の入口での結果 |
+| 仕様の反証 | create-formal-verification-skill、interrogate | 守る性質、適用範囲、具体例・反例、実装との照合 |
+| モデルの保守 | maintain-formal-verification-skill | 前回からのコード差分と、仮定・性質・検査への影響 |
+
+Kiro、委任、統合、公開はルートの AGENTS.md に従う。上流のモデル指定、別の AI agent の起動、プルリクエスト作成を自動では行わない。
+
+## 木の並行編集
+
+`node scripts/ops/pstack-alloy.mjs check` で、Alloy の探索から Beta の push と試験用 Neo4j の再読込までを実行する。実データを使わない。詳細は `.kiro/specs/rapid-persistence-redesign/tree-edits.md`。
+
+照合基準は `0ee724d7`（開発手法の導入を記録した時点の Beta）。対象は `beta/src/` 以下の次の経路。
+
+| 性質 | 実装 |
+| --- | --- |
+| 共通の編集前状態から作った二つの Command を順に確定 | `node/sync/push.ts` の `pushCommands`、`node/record_store/store.ts` の `commitSyncCommand` |
+| 木を保ち、循環する移動を拒否 | 同じ store の `commitChanges`、`shared/record_model/neighbourhood.ts` の `cycleFrom` |
+| 親の変更は確定順の後勝ち、本文は比較して更新 | `commitChanges` の位置の before 更新、`shared/map_changes.ts` の `diffState`、`applyChanges`、`fieldConflicts` |
+
+実装が変わっていたら、この基準からの差分と DB 仕様書の 3.4、4、5.2、14 節を先に照合する。反例は初期状態・二操作・期待・実際で記録する。仕様と異なる実装は不具合、モデルで捨てた情報に依存する差は抽象化の問題として切り分ける。検査の失敗を消すために期待値を変えない。仕様に沿ってモデルを改訂したら、隔離した作業ツリーで実装の故障を検出できることを確認し、元のコードでも再検査してから照合基準を更新する。

@@ -131,6 +131,12 @@
       "tests": "referencing"
     },
     {
+      "name": "木の並行編集の形式検証",
+      "paths": [".kiro/specs/rapid-persistence-redesign/*.als", "scripts/ops/pstack-alloy.mjs"],
+      "checks": ["test"],
+      "tests": ["tests/unit/tree_edits_alloy.test.ts"]
+    },
+    {
       "name": "単体テスト",
       "paths": ["beta/tests/unit/**"],
       "checks": ["typecheck", "test"],

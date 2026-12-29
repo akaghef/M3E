@@ -43,6 +43,8 @@ M3E の database は Neo4j で確定している。永続する現在状態、�
 
 ## Spec-Driven Harness
 
+For M3E development, use [m3e-pstack](agent_instructions/skills_canonical/m3e-pstack/SKILL.md) to select the upstream pstack playbook and define what would disprove the change. For concurrent tree edits, run its Alloy check against Beta's push path and the disposable test Neo4j. Repository rules for Kiro, delegation and delivery apply throughout.
+
 Non-trivial work follows Kiro-style Spec-Driven Development: discovery, steering, requirements / design / tasks, implementation, review, verification (`kiro-*` skills; specs under `.kiro/specs/`, steering under `.kiro/steering/`). New feature work starts with discovery to frame scope. Trivial or mechanical changes (a typo, a one-line fix, a doc tweak) need no spec. Akaghef-System's upper boundaries (TOB / DP / credential / M3E Map Manager / Large IO / send gate) take priority when they conflict with the harness.
 
 A build against a requirements document is complete only when every requirement in its range is accounted for. The completion report carries a coverage list: each requirement as implemented and verified, or not implemented, with the reason. A part that exists (a class, an endpoint, a CLI) is not the capability: a capability is verified on the path its user takes, with every participant the requirement names (two devices and a remote for sync, for example). A requirement left out is reported as not done, never folded into "built and verified".

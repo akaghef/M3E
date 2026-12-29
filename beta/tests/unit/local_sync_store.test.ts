@@ -681,6 +681,41 @@ test("every viewer field also survives the local working store and outbox path",
   expect((await device.status()).conflicts).toBe(0);
 });
 
+test("concurrent blocks inserted in one gap keep confirmation order on both devices", async () => {
+  const { diffState } = await import("../../src/shared/map_changes");
+  const { command, node } = await import("./record_store_helpers");
+  const initial = appState();
+  for (const id of ["L", "R"]) {
+    initial.nodes[id] = node(id, "root");
+    initial.nodes.root.children.push(id);
+  }
+  expect(remote().saveWholeMap("map", initial, "human").ok).toBe(true);
+  const a = await client("a"), b = await client("b");
+  const baseline = remote().getMapRow("map").state.nodes;
+  for (const [device, ids] of [[a, ["z", "y"]], [b, ["b", "a"]]] as const) {
+    const before = device.store().getMapRow("map").state;
+    const after = structuredClone(before);
+    for (const id of ids) after.nodes[id] = node(id, "root");
+    after.nodes.root.children.splice(1, 0, ...ids);
+    expect(device.store().commitMapCommand("map", command(diffState(before, after)), "human").ok).toBe(true);
+  }
+  expect(await a.push(() => {})).toMatchObject({ conflicts: 0, committed: 1 });
+  const first = remote().getMapRow("map").state.nodes;
+  expect(await b.push(() => {})).toMatchObject({ conflicts: 0, committed: 1 });
+  await a.pull(() => {});
+  for (const store of [remote(), a.store(), b.store()]) {
+    const { nodes } = store.getMapRow("map").state;
+    expect(nodes.root.children).toEqual(["L", "z", "y", "b", "a", "R"]);
+    for (const id of ["L", "R"]) expect(nodes[id].edgeOrder).toBe(baseline[id].edgeOrder);
+    for (const id of ["z", "y"]) expect(nodes[id].edgeOrder).toBe(first[id].edgeOrder);
+    const keys = nodes.root.children.map(id => nodes[id].edgeOrder);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual([...keys].sort());
+  }
+  expect(entries("a")).toEqual([]);
+  expect(entries("b")).toEqual([]);
+});
+
 test("offline moves of the same node use remote confirmation order and converge after rebase", async () => {
   const { diffState } = await import("../../src/shared/map_changes");
   const { command, node } = await import("./record_store_helpers");

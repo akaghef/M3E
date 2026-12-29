@@ -448,7 +448,7 @@ bug[fixed 2026-12-25]: agent-icon の実装担当が Database_Spec §10.2・§10
 - 対象: DB 仕様書 14 節、`beta/src/node/sync/push.ts`
 - 中身: push は `baseSeq` を受け取る。store の適用は field の CAS のままである。古い base の移動を LWW で受け入れる経路は無い。`baseSeq` は結果に使わない。
 - 根拠: `pushCommands` は `baseSeq` を `commitMapCommand` に渡さない。store の Command 適用は `before` の一致を見る。
-- 扱い: 未対応
+- 扱い: 実装で解消（`5c008f85` で通常の移動を確定順の LWW に変更）。2026-12-30 に [Alloy の具体例を使った検査](tree-edits.md)で確認した。`pushCommands` が古い `baseSeq` を転送しなくても、`commitChanges` は通常の parent edge の位置の `before` を現在値に合わせる。同じ node を異なる親へ移す二操作は後の有効な位置が残り、循環する移動は拒否された。本文は CAS のまま。試験用 Neo4j からの再読込でも同じ結果だった。
 
 ### 2026-11-22 commandId の冪等は map 単位で、拒否の記憶は store の backup に入らない
 
