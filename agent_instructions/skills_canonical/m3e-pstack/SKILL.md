@@ -23,11 +23,12 @@ Kiro、委任、統合、公開はルートの AGENTS.md に従う。上流の�
 
 `node scripts/ops/pstack-alloy.mjs check` で、Alloy の探索から Beta の push と試験用 Neo4j の再読込までを実行する。実データを使わない。詳細は `.kiro/specs/rapid-persistence-redesign/tree-edits.md`。
 
-照合基準は `0ee724d7`（開発手法の導入を記録した時点の Beta）。対象は `beta/src/` 以下の次の経路。
+照合基準は `332f11f4`（同じ隙間への並行挿入を修正した Beta）。対象は `beta/src/` 以下の次の経路。
 
 | 性質 | 実装 |
 | --- | --- |
 | 共通の編集前状態から作った二つの Command を順に確定 | `node/sync/push.ts` の `pushCommands`、`node/record_store/store.ts` の `commitSyncCommand` |
+| 同じ親への挿入を両方残す | `node/record_store/store.ts` の `resolveSiblingCollisions`、`shared/record_model/neighbourhood.ts` の `occupiedBlock`。組内の順序は `beta/tests/unit/local_sync_store.test.ts` で確認 |
 | 木を保ち、循環する移動を拒否 | 同じ store の `commitChanges`、`shared/record_model/neighbourhood.ts` の `cycleFrom` |
 | 親の変更は確定順の後勝ち、本文は比較して更新 | `commitChanges` の位置の before 更新、`shared/map_changes.ts` の `diffState`、`applyChanges`、`fieldConflicts` |
 

@@ -361,25 +361,25 @@ scope をまたぐ移動の Command を受けたとき、remote は未対応と�
 ### R3.13
 同じ node への同時の move を確定するとき、remote は `seq` の順で後の有効な move を採り、循環を作る move は拒否する。基準にした兄弟が消えていたら、右隣の直前、左隣の直後、末尾の順で位置を決める。
 - 出典: Database_Spec.md 3.4・5.2 規則 9、operation-algebra-requirements.md 8節、Database_Spec.md 14節
-- 状態: 未実装。move も欄の CAS で拒否されうる（`store.ts:1216-1223`）。消えた兄弟の三段解決は無い。
+- 状態: 一部。通常の move は確定順の LWW で、直接・間接の循環は拒否する（[照合結果](tree-edits.md)）。消えた兄弟の三段解決は未対応。
 - 受入: 「x を a の前」のあと「x を b の後」が確定すると、並びは後者になる。循環する move は拒否される。offline の挿入は、その間に入った兄弟を消さずに隙間へ入る。
 
 ### R3.14
 位置以外の欄を確定するとき、remote は LWW ではなく CAS で判定し、outbox から届いた基準の古い move だけを LWW で受ける。ロックの判定は別に行う。
 - 出典: Database_Spec.md 14節
-- 状態: 一部。CAS はある（`store.ts:1216-1223`）。move の LWW は無い（R3.13）。
+- 状態: 実装済み。`RecordWorkspaceStore.commitChanges` は通常の move の位置だけを LWW とし、本文と射影の書き戻しは CAS で判定する。[照合結果](tree-edits.md) と [local の同期試験](../../../beta/tests/unit/local_sync_store.test.ts) を参照。
 - 受入: 古い基準の label 更新は conflict になり、古い基準の move は後勝ちで入る。
 
 ### R3.15
 兄弟順キーが衝突したとき、remote は後から確定する側のキーだけを作り直し、両 node を残し、衝突だけを理由に conflict・作成拒否・利用者通知をしない。非対象の兄弟は再採番しない。
 - 出典: sync-requirements.md R7.5、sync-principles.md「merge の価値観」、operation-algebra-requirements.md 8節、Database_Spec.md 3.4
-- 状態: 未実装。
+- 状態: 通常の同期 push で実装済み。[同じキーの挿入](tree-edits.md) は両方確定し、他のキーは変わらない。journal と再読込、再送、両 local の outbox を検査した。
 - 受入: 二つの local が同じ親・同じキーで別の子を push すると、両方が存在し、確定後のキーは衝突せず、再生後も同じ順になる。利用者への通知は無い。
 
 ### R3.16
 食い違い。record-schema.md DA27 は、端末がキーを作ってよく、同じ隙間ではキーと `connectionId` の組で順を決め、列が交互に混ざることがある、とする。operation-algebra-requirements.md 8節と Database_Spec.md 3.4 は、ID による tie-break と非対象の再採番を禁じ、交わらないブロックを混ぜない。sync-principles.md は、端末がキーを作る DA27 を保ったうえで、remote が後着のキーを作り直す、とも書く。
 - 出典: 上記
-- 状態: キー生成は実装済み（`order_key.ts:40-45` の `keysBetween`）。衝突時の remote の作り直しは未実装。
+- 状態: `keysBetween` で生成し、通常の同期 push では `resolveSiblingCollisions` が後着の組を再採番する。[二つの local の試験](../../../beta/tests/unit/local_sync_store.test.ts) で、同じ隙間に同数・異なる個数の子を追加しても確定順に組が並ぶことを確認した。
 - 受入: 正とする規則を一つにしたあと、同じ隙間への二つのブロックが交互にならないこと、または DA27 の交互を許すこと、のどちらかの試験が通る。
 
 ### R3.17

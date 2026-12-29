@@ -49,6 +49,16 @@
 
 ## 記録
 
+### 2026-12-30 同じ隙間に挿入した二つの組のうち、後着が拒否される
+
+bug[fixed 2026-12-30]: 二つの local が同じ親へ別の子を追加すると同じ兄弟順キーを提案し、後着が不変条件 9 で拒否された。キーが一致した子だけを再採番すると、個数が異なる組が混ざった。
+
+- 種類: 問題
+- 書いた agent: Codex
+- 対象: DB 仕様書 3.4、format2-requirements R3.15、R3.16、`RecordWorkspaceStore.commitChanges`
+- 根拠: [Alloy の具体例と Beta の同期試験](tree-edits.md)。同じ隙間へ 2 件と 2 件、3 件と 1 件、1 件と 3 件を送った。両方の local と remote で確定順・組内の順序・非対象のキーが一致した。
+- 扱い: 実装で解消（`332f11f4` で衝突時に後着の組のキーだけを再発行）。DB 仕様書 3.4 と format2-requirements に反映した。
+
 ### 2026-12-27 server は待ち受けを始める前に workspace の全 record を Neo4j から読み込み、起動時間が workspace の大きさに比例する
 
 - 種類: 気づき（性能の事実）
