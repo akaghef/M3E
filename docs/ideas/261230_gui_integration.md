@@ -33,6 +33,15 @@
 
 ## 小さな実験で分かったこと
 
+**入力の向きはどこでそろえるか。** 同じ名前の `graph.json` でも解釈が違う。両製品の形式を読み分けるのは取り込み時の一度に限る。表示・検索側で製品別に反転させると、図と表で前提が食い違う。
+
+| 入力と根拠 | 確認した違い | 「前提 → 利用先」として読む場合の変換案 |
+|---|---|---|
+| [Lean Atlas の出力処理](https://github.com/NyxFoundation/lean-atlas/blob/3a81e194db0e6c41a2a8c5286f9e1b4962c3866a/LeanAtlas/GraphData/Core.lean#L370-L373) | `edges` の source は宣言、target はその宣言が依存する相手 | target を前提、source を利用先とする。型の依存か、定義や証明の本体の依存かを残す |
+| [Graphify の公開例](https://github.com/Graphify-Labs/graphify/blob/e235b99993c606bdf8af904784fb4562b80e2d79/worked/httpx/graph.json) と [向きを記録する処理](https://github.com/Graphify-Labs/graphify/blob/e235b99993c606bdf8af904784fb4562b80e2d79/graphify/build.py#L2272) | httpx の例は 144 頂点、330 本の `links` を含む無向グラフ。55 本では source、target が抽出時の `_src`、`_tgt` と逆順だった。抽出と推定も 174 本と 156 本に分かれる | 方向が確かめられる calls や imports_from だけ、呼ばれる側や取り込まれる側を前提にする。contains は包含として分ける。推定は確認対象にし、向きが不明なら段に使わない |
+
+**照合例。** Graphify の公開例で、Client が BaseClient を継承する線は source が BaseClient、抽出時の起点は Client だった。単純に全エッジを反転すると、この線は逆になる。最初の取り込み試験ではこの親クラスを左、利用側を右に置き、表の前提欄からも同じ親クラスが開くことを確かめる。
+
 | 試したこと | 結果と設計への影響 |
 |---|---|
 | Beta の関数をつなぐ | 重要度の高い「定義・補題・定理・系」と低い「メモ」を用意し、補題と定理の間だけ双方向にした。実際の `evaluateViewFilter` の結果を `buildTableViewModel` と `DirectSelection` に渡すと、表は 4 行、補題の隣は定義と定理になった。図と表で同じ絞り込みを使える。製品内の選択連動は別途必要。 |
