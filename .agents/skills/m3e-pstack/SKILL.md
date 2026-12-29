@@ -22,11 +22,13 @@ description: M3E の開発で pstack の手順を選ぶ。木の並行編集、p
 
 Kiro、委任、統合、公開はルートの AGENTS.md に従う。上流のモデル指定、別の AI agent の起動、プルリクエスト作成を自動では行わない。
 
-## 木の並行編集
+## 操作の分子と木の並行編集
+
+モデル化は 12 月 26 日の「M3E 操作の分子：Before / After 一覧」（`git show b15b2b37:output/m3e-operation-molecules.html`）から始める。一覧の操作前後・逆・触る範囲・原子への展開・複数選択を `.kiro/specs/rapid-persistence-redesign/operation-algebra-requirements.md` の決定と照合する。同じディレクトリの `operation_molecules.als` が分子と原子、`molecule_examples.als` が操作前後の具体例、`tree_edits.als` が木の並行編集を扱う。
 
 `node scripts/ops/pstack-alloy.mjs check` で、Alloy の探索から Beta の push と試験用 Neo4j の再読込までを実行する。実データを使わない。詳細は `.kiro/specs/rapid-persistence-redesign/tree-edits.md`。
 
-照合基準は `332f11f4`（同じ隙間への並行挿入を修正した Beta）。対象は `beta/src/` 以下の次の経路。
+照合基準は `83ea1c6f`（操作の分子と並行編集のモデルを接続した Beta）。対象は `beta/src/` 以下の次の経路。
 
 | 性質 | 実装 |
 | --- | --- |
