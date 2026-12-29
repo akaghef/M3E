@@ -1,3 +1,4 @@
+import { browserUrlPath } from "./m3e_url";
 // A reference to a blob (Database_Spec 3.9): the SHA-256 of its bytes.
 // The bytes stay in the blob store; records and Commands carry only the reference.
 
@@ -26,9 +27,9 @@ export function blobRefOfHex(hex: string): BlobRef | null {
 const BLOB_URL = "/api/blobs/";
 
 export function blobUrl(ref: BlobRef): string {
-  return BLOB_URL + blobHex(ref);
+  return browserUrlPath(BLOB_URL + blobHex(ref));
 }
 
 export function isBlobUrl(url: string): boolean {
-  return url.startsWith(BLOB_URL);
+  return url.startsWith(BLOB_URL) || url.startsWith(browserUrlPath(BLOB_URL));
 }

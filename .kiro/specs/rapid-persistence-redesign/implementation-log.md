@@ -49,6 +49,36 @@
 
 ## 記録
 
+### 2026-12-30 複数選択の二重処理と Undo の競合
+
+bug[fixed 2026-12-30]: viewer は選択された親しか調べず、祖先と孫を選ぶと孫も別に移動した。group は個々の移動を履歴に残していた。Codex が祖先をたどって木の順序で対象を確定し、兄弟の group を一つの履歴にまとめた。
+
+bug[fixed 2026-12-30]: 同期の push に、元の値が別の Command により同じ値に戻った場合を識別する根拠がなかった。Codex が確定差分ごとに証拠を保持し、後続の書き込みで失効させた。[検査記録](tree-edits.md) の 14 種で復元と競合を検査する。証拠は store の再読込で失われる。この場合の新規 Undo は拒否する。
+
+bug[fixed 2026-12-30]: 全体検査で、削除した画像と relation edge を従来の差分で復元する処理を拒否していた。Codex が監査用の `intent` と元の Command を指定する `undoOf` を区別し、`record_store_semantics.test.ts` の再読込前後の復元と `tree_edits_alloy.test.ts` の競合を同時に確認した。
+
+todo: viewer のローカル履歴と remote の確定済み Command の対応を保持し、未送信の変更と確定済みの変更を分けてキーボードから扱えるようにする。
+
+### 2026-12-30 未送信の作成と削除を再適用すると Neo4j が削除済みの node を読むことがある
+
+bug[fixed 2026-12-30]: 変更後に削除した node を含む working store で、再起動時または rebase 時に同じトランザクションで消した node を参照するエラーを検出した。
+
+- 種類: 問題
+- 書いた agent: Codex
+- 対象: `beta/src/node/neo4j_store/apply.ts` の `applyOps`
+- 根拠: 全体試験と、`local_sync_store.test.ts` の再起動と retired ID の試験を独立に反復した。詳細を記録すると、削除後の関連を取り除くクエリで、置換するキーには削除した node を含めていないのに失敗した。再現は間欠的で、失敗時に Neo4j が選んだ実行計画は未確認。
+- 扱い: 実装で解消（`982a9f60` で置換する record の一意索引を起点にした）。同じ操作を反復し、再起動後に未送信の変更と削除が保たれることを確認した。
+
+### 2026-12-30 同じ隙間に挿入した二つの組のうち、後着が拒否される
+
+bug[fixed 2026-12-30]: 二つの local が同じ親へ別の子を追加すると同じ兄弟順キーを提案し、後着が不変条件 9 で拒否された。キーが一致した子だけを再採番すると、個数が異なる組が混ざった。
+
+- 種類: 問題
+- 書いた agent: Codex
+- 対象: DB 仕様書 3.4、format2-requirements R3.15、R3.16、`RecordWorkspaceStore.commitChanges`
+- 根拠: [Alloy の具体例と Beta の同期試験](tree-edits.md)。同じ隙間へ 2 件と 2 件、3 件と 1 件、1 件と 3 件を送った。両方の local と remote で確定順・組内の順序・非対象のキーが一致した。
+- 扱い: 実装で解消（`332f11f4` で衝突時に後着の組のキーだけを再発行）。DB 仕様書 3.4 と format2-requirements に反映した。
+
 ### 2026-12-27 server は待ち受けを始める前に workspace の全 record を Neo4j から読み込み、起動時間が workspace の大きさに比例する
 
 - 種類: 気づき（性能の事実）
@@ -448,7 +478,7 @@ bug[fixed 2026-12-25]: agent-icon の実装担当が Database_Spec §10.2・§10
 - 対象: DB 仕様書 14 節、`beta/src/node/sync/push.ts`
 - 中身: push は `baseSeq` を受け取る。store の適用は field の CAS のままである。古い base の移動を LWW で受け入れる経路は無い。`baseSeq` は結果に使わない。
 - 根拠: `pushCommands` は `baseSeq` を `commitMapCommand` に渡さない。store の Command 適用は `before` の一致を見る。
-- 扱い: 未対応
+- 扱い: 実装で解消（`5c008f85` で通常の移動を確定順の LWW に変更）。2026-12-30 に [Alloy の具体例を使った検査](tree-edits.md)で確認した。`pushCommands` が古い `baseSeq` を転送しなくても、`commitChanges` は通常の parent edge の位置の `before` を現在値に合わせる。同じ node を異なる親へ移す二操作は後の有効な位置が残り、循環する移動は拒否された。本文は CAS のまま。試験用 Neo4j からの再読込でも同じ結果だった。
 
 ### 2026-11-22 commandId の冪等は map 単位で、拒否の記憶は store の backup に入らない
 

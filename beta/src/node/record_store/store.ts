@@ -14,7 +14,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import type { BlobRef } from "../../shared/blob_ref";
-import { applyChanges, diffState, nonEmptyChanges, type FieldConflict, type MapCommand, type RecordChange } from "../../shared/map_changes";
+import { applyChanges, diffState, effectiveChanges, nonEmptyChanges, type FieldConflict, type MapCommand, type RecordChange } from "../../shared/map_changes";
 import { blobRefsOfChanges } from "../../shared/record_model/blob_refs";
 import { advanceDecay, readDecay } from "../../shared/record_model/decay";
 import { builtinExtensionDef, BUILTIN_EXTENSION_DEFS } from "../../shared/record_model/builtin_defs";
@@ -22,6 +22,7 @@ import { extensionDefShapeError, fillRequiredDefaults } from "../../shared/recor
 import { fromSnapshot } from "../../shared/record_model/from_snapshot";
 import { checkInvariants, type InvariantProblem } from "../../shared/record_model/invariants";
 import { recordKeyString, serializeSnapshot, sortRecords } from "../../shared/record_model/jsonl";
+import { isOrderKey, keysBetween } from "../../shared/record_model/order_key";
 import { NeighbourhoodIndex, subjectOfProblemKey } from "../../shared/record_model/neighbourhood";
 import { MapProjector, recordRk, sameJson, type ProjectionResult } from "../../shared/record_model/steady";
 import { takeLegacyCertainty } from "../../shared/record_model/certainty";
@@ -61,6 +62,7 @@ import { normalizeProvenance, type Provenance } from "./provenance";
 import { commitValidationErrorCount, validationUnaffected } from "./validate";
 import type { CommitOps, RecordOp } from "./journal_line";
 
+import { UndoEvidence } from "./undo";
 import { MapRecordChanges } from "./map_changes";
 
 import type { SyncCommand, SyncIdentity, SyncMapOperation } from "./sync_types";
@@ -184,6 +186,50 @@ type StoredCommandEntry = Omit<CommandEntry, "mapIds"> & { mapIds: string[] };
 type CommandResultLine = { afterSeq: number } & (
   { commandId: string; entry: StoredCommandEntry } | { forget: string[] }
 );
+
+// Concurrent clients can generate the same fractional keys. Only rekey the arriving
+// block, after the confirmed block. An edge vacated by this same Command is not a collision.
+function resolveSiblingCollisions(entry: MapEntry, changes: RecordChange[]): RecordChange[] {
+  const graph = entry.graph;
+  if (!graph) return changes;
+  const touched = new Set<string>();
+  const groups = new Map<string, { index: number; ord: string }[]>();
+  changes.forEach((change, index) => {
+    if (change.kind !== "edge") return;
+    touched.add(change.key[0]);
+    const { parentId, ord } = change.after ?? {};
+    if (typeof parentId !== "string" || !isOrderKey(ord)) return;
+    let group = groups.get(parentId);
+    if (!group) groups.set(parentId, group = []);
+    group.push({ index, ord });
+  });
+  let resolved = changes;
+  for (const [parent, group] of groups) {
+    group.sort((a, b) => compareStrings(a.ord, b.ord));
+    // Duplicates inside a single Command are malformed, not concurrent edits.
+    if (group.some((item, i) => i > 0 && item.ord === group[i - 1].ord)) continue;
+    let pending = 0;
+    for (let i = 0; i < group.length; i++) {
+      const block = graph.occupiedBlock(parent, group[i].ord, rk => entry.records.get(rk), touched);
+      if (!block) continue;
+      // Unequal-sized blocks can share just one key. Include the non-colliding
+      // keys in the same gap on both sides so that neither block is split.
+      const { left, last, right } = block;
+      let start = i;
+      while (start > pending && (!left || group[start - 1].ord > left)) start--;
+      while (i + 1 < group.length && (!right || group[i + 1].ord < right)) i++;
+      pending = i + 1;
+      const keys = keysBetween(last, right, i - start + 1);
+      if (resolved === changes) resolved = changes.slice();
+      keys.forEach((ord, offset) => {
+        const { index } = group[start + offset];
+        const change = changes[index];
+        resolved[index] = { ...change, after: { ...change.after, ord } };
+      });
+    }
+  }
+  return resolved;
+}
 
 // BLOB_MISSING is not here: the bytes may arrive later, and the same commandId is then committed.
 const REMEMBERED_REJECTIONS = new Set(["CONFLICT", "INVALID_STATE", "INVALID_COMMAND"]);
@@ -390,6 +436,7 @@ export class RecordWorkspaceStore {
   /** Deleted node id -> canonical node record without `rev`. Only an equal put may use the id again. */
   private readonly retired = new Map<string, string>();
   private readonly mapSeq = new Map<string, number>();
+  private readonly undoEvidence = new Map<string, UndoEvidence>();
   private readonly commands = new Map<string, CommandEntry>();
   private commandCollisions = 0;
   private currentSeq = 0;
@@ -454,6 +501,7 @@ export class RecordWorkspaceStore {
 
   /** The state of the store, from what was read from Neo4j. Used on open and after Neo4j was unavailable. */
   private initFrom(loaded: LoadedStore): void {
+    this.undoEvidence.clear();
     for (const table of [this.guardIndexes, this.all, this.extensionDefs, this.decayByMap, this.maps, this.idIndex, this.retired, this.mapSeq, this.commands, this.bases]) {
       (table as Map<unknown, unknown>).clear();
     }
@@ -1015,6 +1063,9 @@ export class RecordWorkspaceStore {
     if (!command || typeof command !== "object" || typeof command.commandId !== "string") {
       return this.failure("INVALID_COMMAND", null, "Command must be an object with a commandId.");
     }
+    if (command.undoOf !== undefined) {
+      return this.failure("INVALID_COMMAND", null, "undoOf needs a fenced sync request.");
+    }
     const hash = hashChanges(command.changes);
     const known = this.commands.get(command.commandId);
     if (known) {
@@ -1228,12 +1279,17 @@ export class RecordWorkspaceStore {
     this.append(line);
   }
 
+  /** An Undo request names a Command, so its affected keys are known only here. */
+  undoIds(mapId: string, target: string, issuer: string): string[] {
+    return this.undoEvidence.get(mapId)?.referencedIds(target, issuer) ?? [];
+  }
+
   syncReceipt(payload: SyncCommand): CommitResult | undefined {
     const { command } = payload;
     const known = this.commands.get(command.commandId);
     if (known === undefined) return undefined;
     const same = known.syncHash !== undefined ? known.syncHash === syncHash(payload)
-      : payload.mapOp === undefined && (known.hash === hashChanges(command.changes) || known.canonicalHash === hashChanges(command.changes));
+      : command.undoOf === undefined && payload.mapOp === undefined && (known.hash === hashChanges(command.changes) || known.canonicalHash === hashChanges(command.changes));
     if (!same) {
       return this.failure("SAME_ID_DIFFERENT_CONTENT", null, "The Command ID was already used with different content.");
     }
@@ -1263,6 +1319,17 @@ export class RecordWorkspaceStore {
     const entry = this.maps.get(mapId);
     if (!entry && mapOp !== "create") return this.failure("CONFLICT", null, "The map does not exist.");
     const hash = syncHash(payload);
+    if (command.undoOf !== undefined) {
+      if (!entry || mapOp !== undefined || command.intent !== "undo" || typeof command.undoOf !== "string"
+        || !command.undoOf.trim() || command.changes.length || command.commandId === command.undoOf) {
+        return this.failure("INVALID_COMMAND", null, "Undo must name one prior Command and carry no changes.");
+      }
+      const inverse = this.undoEvidence.get(mapId)?.inverse(command.undoOf, issuer);
+      if (!inverse) return this.failure("CONFLICT", this.currentOf(entry), "No intact effect for this Undo.");
+      return this.commitChanges(mapId, entry, inverse, issuer, {
+        commandId: command.commandId, intent: "undo", undoOf: command.undoOf, actor: command.actor, syncHash: hash, sent: [],
+      });
+    }
     if (mapOp === undefined || mapOp === "create") {
       return this.commitMapCommand(mapId, command, issuer, undefined, { hash, create: mapOp === "create" });
     }
@@ -1765,7 +1832,7 @@ export class RecordWorkspaceStore {
     entry: MapEntry | undefined,
     changes: RecordChange[],
     issuer: string,
-    meta: { commandId: string; intent: string; actor?: MapCommand["actor"]; provenance?: Provenance; reason?: string; confirm?: boolean; sent?: RecordChange[]; syncHash?: string },
+    meta: { commandId: string; intent: string; undoOf?: string; actor?: MapCommand["actor"]; provenance?: Provenance; reason?: string; confirm?: boolean; sent?: RecordChange[]; syncHash?: string },
     /**
      * `changes` use stored ids. `aliases`: the `idMap` records this commit adds. `sent`: the
      * changes with the ids the client used, kept in the journal in place of `changes`.
@@ -1796,7 +1863,10 @@ export class RecordWorkspaceStore {
     // Ordinary position changes are LWW in confirmation order. Only the position's
     // expected values are refreshed; content remains CAS and projection write-back
     // retains its original position base. Missing edges still fail CAS.
-    if (warm && meta.intent !== "write-back") {
+    // An ordinary client delta can also carry the audit label "undo".
+    const undo = meta.undoOf !== undefined;
+    const allowAfter = meta.syncHash !== undefined && !undo;
+    if (warm && meta.intent !== "write-back" && !undo) {
       changes = changes.map(change => {
         if (change.kind !== "edge" || change.op !== "update") return change;
         const node = warm.state.nodes[change.key[0]];
@@ -1825,6 +1895,9 @@ export class RecordWorkspaceStore {
     // 2. Compare-and-set on the `before` values.
     let applied: ReturnType<typeof applyChanges>;
     try {
+      if (entry && allowAfter && meta.intent !== "write-back") {
+        changes = resolveSiblingCollisions(entry, changes);
+      }
       appendPlan = warm && warm.validationErrors === 0 && warm.problems.size === 0
         && warm.projector.canProjectContent(entry!.records) ? appendedLeaves(warm.state, changes) : undefined;
       if (appendPlan && [...appendPlan.parents.values()].some((ids) => ids.some((id) => entry?.graph?.hasAliasesTo(id)))) appendPlan = undefined;
@@ -1842,8 +1915,8 @@ export class RecordWorkspaceStore {
         input = { ...warm!.state, nodes };
       }
       applied = appendPlan ? { ok: true, state: { ...input, nodes: appendPlan.nodes } }
-        : parentEdgesOnly || structurePlan ? applyChanges(input, changes, meta.syncHash !== undefined)
-        : applyChangesReduced(input, changes, meta.syncHash !== undefined);
+        : parentEdgesOnly || structurePlan ? applyChanges(input, changes, allowAfter)
+        : applyChangesReduced(input, changes, allowAfter);
     } catch (error) {
       return this.failure("INVALID_COMMAND", current(), (error as Error).message);
     }
@@ -1859,6 +1932,11 @@ export class RecordWorkspaceStore {
     if (validationErrors > allowedErrors) {
       return this.failure("INVALID_STATE", current(), "The resulting state does not pass validation.");
     }
+
+    // Capture only committed values, before the incremental projector changes the warm view.
+    const effect = warm && !translated && !changes.some(c => c.kind === "edge" &&
+      (hasOwn(c.before ?? {}, "index") || hasOwn(c.after ?? {}, "index")))
+      ? effectiveChanges(warm.state, changes) : undefined;
 
     // 4. Records of the map before and after; `rev` of every put is this commit.
     const previous = entry ? entry.records : EMPTY_RECORDS;
@@ -1980,6 +2058,10 @@ export class RecordWorkspaceStore {
     // Preserve the original hash separately so retries of either representation are idempotent.
     const sentChanges = translated?.sent ?? changes;
     line.changes = nonEmptyChanges(sentChanges.map((sent, index) => {
+      const ord = changes[index].after?.ord;
+      if (sent.kind === "edge" && sent.after && ord !== undefined && ord !== sent.after.ord) {
+        return { ...sent, after: { ...sent.after, ord } };
+      }
       if (sent.kind !== "edge" || !(hasOwn(sent.before ?? {}, "index") || hasOwn(sent.after ?? {}, "index"))) return sent;
       const id = changes[index].key[0];
       const beforeNode = warm?.state.nodes[id], afterNode = result.state.nodes[id];
@@ -2033,7 +2115,7 @@ export class RecordWorkspaceStore {
         this.capture(payload, issuer, committedAt, this.mapName(entry) || root?.text || "");
         line.changesHash = hashChanges(meta.sent ?? command.changes);
       }
-      this.append(line);
+      this.append(line, false, [], effect);
     } catch (error) {
       undoGraph?.();
       result.revert?.();
@@ -2188,7 +2270,7 @@ export class RecordWorkspaceStore {
   }
 
   /** Appends the journal line (the commit point), then updates memory and hands the commit to the engine. */
-  private append(line: JournalLine, confirmed = false, retiredIds: readonly string[] = []): void {
+  private append(line: JournalLine, confirmed = false, retiredIds: readonly string[] = [], effect?: RecordChange[]): void {
     if (this.closed || this.durability === undefined) throw new Error("The record store is closed.");
     if (!confirmed) {
       const touched = touchedOf(line.ops, (rk) => this.all.get(rk));
@@ -2216,6 +2298,15 @@ export class RecordWorkspaceStore {
     this.applyLine(line);
     this.durability.enqueue(this.durableCommit(line, retiredIds));
     for (const [mapId, keys] of changed) this.mapChanges.append(mapId, line.seq, line.committedAt, keys);
+    // Rebase, external writes and opaque map operations have no field-level proof.
+    for (const mapId of changed.keys()) {
+      if (!effect || !line.commandId || mapId !== line.mapId) this.undoEvidence.delete(mapId);
+      else {
+        let proof = this.undoEvidence.get(mapId);
+        if (!proof) this.undoEvidence.set(mapId, proof = new UndoEvidence());
+        proof.remember(line.commandId, line.issuer, effect);
+      }
+    }
     this.committed?.(line);
   }
 

@@ -1,3 +1,4 @@
+import { browserUrlPath, detectBrowserBasePath, parseViewerLocation, buildViewerPath, buildHomePath, withCanonicalQuery } from "../shared/m3e_url";
 import { NetworkProjection } from "./orrery_projection";
 import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
 import { AliasIndex } from "./viewer_delta_alias";
@@ -5,7 +6,7 @@ const aliasIndex = new AliasIndex();
 import { cameraViewport } from "../rendering/svg_viewport";
 import { TreeReorder, rotateRange, type ReorderPlan } from "./viewer_delta_reorder";
 import { NodePresence } from "./viewer_delta_presence";
-import { focusBoard } from "./viewer_delta_selection";
+import { focusBoard, structuralRoots, groupParent, canMoveSelection } from "./viewer_delta_selection";
 import { DeltaBroadcast } from "./viewer_delta_broadcast";
 import { assignInsertionOrder, captureNodeInsertion, captureNodeFields, cloneState, captureStatePatch, applyStatePatch, inverseStatePatch, ChildOrderHistory, type StatePatch } from "./viewer_delta_state";
 import { createMapNormalizer } from "./viewer_delta_model";
@@ -587,30 +588,26 @@ function normalizeDocId(raw: string | null, fallback: string): string {
   return trimmed.replace(/[\\/]/g, "_");
 }
 
-function firstQueryParam(params: URLSearchParams, keys: string[]): string | null {
-  for (const key of keys) {
-    const value = params.get(key);
-    if (value && value.trim()) return value;
-  }
-  return null;
-}
-
 function basenameFromPath(rawPath: string): string {
   const trimmed = rawPath.replace(/[\\/]+$/g, "");
   const parts = trimmed.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] || trimmed || "root";
 }
 
-const queryParams = new URLSearchParams(window.location.search);
+const BASE_PATH = detectBrowserBasePath();
+const viewerLocation = parseViewerLocation(window.location, BASE_PATH);
+const STANDALONE_FIXTURE_VIEWER = !BASE_PATH && !viewerLocation && window.location.pathname === "/viewer.html";
+const fixtureSearchParams = STANDALONE_FIXTURE_VIEWER ? new URLSearchParams(window.location.search) : null;
+const queryParams = viewerLocation?.query ?? (fixtureSearchParams ?? new URLSearchParams());
 const REQUESTED_RENDERER = (queryParams.get("renderer") || "webgl").trim().toLowerCase();
 const WEBGL_RENDERER_REQUESTED = REQUESTED_RENDERER === "webgl";
 const WEBGL_DEBUG_REQUESTED = queryParams.get("webglDebug") === "1";
 const REQUESTED_SURFACE = (queryParams.get("surface") || "").trim().toLowerCase();
-const LOCAL_FS_VIEW_ROOT = firstQueryParam(queryParams, ["localFsRoot", "localFsPath"]) || "";
+const LOCAL_FS_VIEW_ROOT = queryParams.get("localFsRoot") || "";
 const LOCAL_FS_VIEW_MODE = Boolean(LOCAL_FS_VIEW_ROOT.trim());
-const LINK_ACCESS_MODE = (firstQueryParam(queryParams, ["access", "mode", "linkMode"]) || "edit").toLowerCase();
+const LINK_ACCESS_MODE = (queryParams.get("access") || "edit").toLowerCase();
 const liveNetwork = REQUESTED_SURFACE === "agent-network" ? new NetworkProjection() : null;
-const READ_ONLY_LINK = !!liveNetwork || LOCAL_FS_VIEW_MODE || ["view", "readonly", "read-only", "viewer"].includes(LINK_ACCESS_MODE);
+const READ_ONLY_LINK = !!liveNetwork || LOCAL_FS_VIEW_MODE || LINK_ACCESS_MODE === "view";
 const DEFAULT_WORKSPACE_ID = "ws_REMH1Z5TFA7S93R3HA0XK58JNR";
 const DEFAULT_WORKSPACE_LABEL = "Akaghef-personal";
 const DEFAULT_MAP_ID = "map_BG9BZP6NRDTEH1JYNDFGS6S3T5";
@@ -621,12 +618,13 @@ const MAP_META: Record<string, { label: string; slug: string }> = {
   [DEFAULT_MAP_ID]: { label: DEFAULT_MAP_LABEL, slug: DEFAULT_MAP_SLUG },
   [SECONDARY_MAP_ID]: { label: "研究", slug: "beta-research" },
 };
-const WORKSPACE_ID = normalizeDocId(firstQueryParam(queryParams, ["ws", "workspaceId"]), DEFAULT_WORKSPACE_ID);
+const WORKSPACE_ID = normalizeDocId(viewerLocation?.workspaceId ?? fixtureSearchParams?.get("ws") ?? null, DEFAULT_WORKSPACE_ID);
 const WORKSPACE_LABEL = DEFAULT_WORKSPACE_LABEL;
-const REQUESTED_MAP_ID = firstQueryParam(queryParams, ["map", "localMapId"]);
+const REQUESTED_MAP_ID = viewerLocation?.mapId ?? fixtureSearchParams?.get("map") ?? null;
+const REQUESTED_SCOPE_ID = viewerLocation?.scopeId ?? fixtureSearchParams?.get("scope") ?? null;
 const HAS_EXPLICIT_MAP_ID = REQUESTED_MAP_ID !== null;
 const LOCAL_MAP_ID = liveNetwork ? "agent-network" : normalizeDocId(REQUESTED_MAP_ID, DEFAULT_MAP_ID);
-const CLOUD_MAP_ID = normalizeDocId(firstQueryParam(queryParams, ["cloud", "cloudMapId"]), LOCAL_MAP_ID);
+const CLOUD_MAP_ID = normalizeDocId(queryParams.get("cloud"), LOCAL_MAP_ID);
 const MAP_LABEL = LOCAL_FS_VIEW_MODE ? `Local: ${basenameFromPath(LOCAL_FS_VIEW_ROOT)}` : (MAP_META[LOCAL_MAP_ID]?.label ?? LOCAL_MAP_ID);
 const MAP_SLUG = LOCAL_FS_VIEW_MODE ? "local-fs" : (MAP_META[LOCAL_MAP_ID]?.slug ?? LOCAL_MAP_ID);
 const COLLAB_PREFS_KEY = `m3e:collab:${WORKSPACE_ID}`;
@@ -1009,8 +1007,7 @@ let activePenStrokeColor: string = AUTHORED_COLORS.pen;
 let activePenStrokeWidth = PEN_STROKE_WIDTH;
 
 function buildHomeHref(): string {
-  const params = new URLSearchParams({ ws: WORKSPACE_ID });
-  return `./home.html?${params.toString()}`;
+  return buildHomePath(BASE_PATH, viewerLocation?.workspaceId);
 }
 
 if (viewerHomeLinkEl) {
@@ -1861,7 +1858,7 @@ function resetLocalFsTree(): void {
 }
 
 async function fetchLocalFsJson<T>(action: "list" | "read", params: Record<string, string>, init?: RequestInit): Promise<T> {
-  const url = new URL(`/api/local-fs/${action}`, window.location.origin);
+  const url = new URL(browserUrlPath(`/api/local-fs/${action}`), window.location.origin);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
@@ -2465,7 +2462,7 @@ interface FlashDraftListItem {
 }
 
 async function fetchV4FlashDrafts(): Promise<FlashDraftListItem[]> {
-  const response = await fetch(`/api/flash/drafts?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`, { cache: "no-store" });
+  const response = await fetch(browserUrlPath(`/api/flash/drafts?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`), { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -2484,7 +2481,7 @@ async function createV4MapifyDraft(): Promise<void> {
   }
   const targetNodeId = selectedNodeForV4()?.id || null;
   const sourceType = /^#{1,6}\s+/m.test(content) || /^\s*[-*]\s+/m.test(content) ? "markdown" : "text";
-  const response = await fetch("/api/flash/ingest", {
+  const response = await fetch(browserUrlPath("/api/flash/ingest"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -2516,7 +2513,7 @@ async function applyLatestV4MapifyDraft(): Promise<void> {
     return;
   }
   const targetParentId = selectedNodeForV4()?.id || undefined;
-  const response = await fetch(`/api/flash/draft/${encodeURIComponent(draft.id)}/approve`, {
+  const response = await fetch(browserUrlPath(`/api/flash/draft/${encodeURIComponent(draft.id)}/approve`), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -2732,7 +2729,7 @@ function applyVaultWatchStatus(status: VaultWatchStatusResponse | null): void {
 
 async function fetchVaultWatchStatus(): Promise<void> {
   try {
-    const response = await fetch(`/api/vault/status?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`, { cache: "no-store" });
+    const response = await fetch(browserUrlPath(`/api/vault/status?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`), { cache: "no-store" });
     if (response.status === 404) {
       applyVaultWatchStatus(null);
       return;
@@ -2755,7 +2752,7 @@ function initVaultWatchStream(): void {
   if (document.visibilityState === "hidden") {
     return;
   }
-  vaultWatchEs = new EventSource(`/api/vault/watch?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`);
+  vaultWatchEs = new EventSource(browserUrlPath(`/api/vault/watch?mapId=${encodeURIComponent(LOCAL_MAP_ID)}`));
   vaultWatchEs.addEventListener("vault-watch", (event: MessageEvent) => {
     try {
       const payload = JSON.parse(event.data) as VaultWatchSseEvent;
@@ -2793,7 +2790,7 @@ function stopVaultWatchStream(): void {
 }
 
 async function runVaultImport(vaultPath: string): Promise<boolean> {
-  const response = await fetch("/api/vault/import", {
+  const response = await fetch(browserUrlPath("/api/vault/import"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -2821,7 +2818,7 @@ async function runVaultImport(vaultPath: string): Promise<boolean> {
 }
 
 async function runVaultExport(vaultPath: string, nodeId?: string): Promise<boolean> {
-  const response = await fetch("/api/vault/export", {
+  const response = await fetch(browserUrlPath("/api/vault/export"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -2850,7 +2847,7 @@ async function runVaultExport(vaultPath: string, nodeId?: string): Promise<boole
 async function startVaultLiveIntegration(vaultPath: string): Promise<void> {
   if (scopeView.blocks("Obsidian Live Mode")) return;
   await runVaultImport(vaultPath);
-  const response = await fetch("/api/vault/watch/start", {
+  const response = await fetch(browserUrlPath("/api/vault/watch/start"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -2873,7 +2870,7 @@ async function startVaultLiveIntegration(vaultPath: string): Promise<void> {
 }
 
 async function stopVaultLiveIntegration(showStatus = true): Promise<void> {
-  const response = await fetch("/api/vault/watch", {
+  const response = await fetch(browserUrlPath("/api/vault/watch"), {
     method: "DELETE",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify({
@@ -4910,7 +4907,7 @@ function showFatalLoadError(title: string, detail: string): void {
   const meta = document.createElement("code");
   meta.textContent = `workspace=${WORKSPACE_ID} map=${LOCAL_MAP_ID}`;
   const home = document.createElement("a");
-  home.href = `./home.html?ws=${encodeURIComponent(WORKSPACE_ID)}`;
+  home.href = buildHomePath(BASE_PATH, viewerLocation?.workspaceId);
   home.textContent = "Open Home";
   panel.append(eyebrow, heading, body, meta, home);
   document.body.append(panel);
@@ -7270,7 +7267,7 @@ function buildTreeScopeTransformSource(): string {
 
 async function fetchLinearTransformStatus(): Promise<LinearTransformStatus | null> {
   try {
-    const response = await fetch("/api/ai/status", { cache: "no-store" });
+    const response = await fetch(browserUrlPath("/api/ai/status"), { cache: "no-store" });
     if (!response.ok) {
       return null;
     }
@@ -7310,7 +7307,7 @@ async function requestLinearSubagentTransform(
     },
   };
 
-  const response = await fetch("/api/ai/subagent/linear-transform", {
+  const response = await fetch(browserUrlPath("/api/ai/subagent/linear-transform"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify(payload),
@@ -7366,7 +7363,7 @@ async function requestRapidMapifyOracleForSelectedNode(action: RapidGenerateActi
   if (!map || !viewState.selectedNodeId) {
     throw new Error("No node is selected.");
   }
-  const response = await fetch(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/cas/pn-generate`, {
+  const response = await fetch(browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/cas/pn-generate`), {
     method: "POST",
     headers: {
       "Content-Type": "application/json; charset=utf-8",
@@ -7405,7 +7402,7 @@ async function requestTopicSuggestionsForSelectedNode(maxTopics = 5, instruction
     },
   };
 
-  const response = await fetch("/api/ai/subagent/topic-suggest", {
+  const response = await fetch(browserUrlPath("/api/ai/subagent/topic-suggest"), {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=utf-8" },
     body: JSON.stringify(payload),
@@ -11429,15 +11426,22 @@ function selectByPointerModifiers(nodeId: string, options: { toggle: boolean; ra
 
 function updateScopeInUrl(scopeId: string): void {
   if (scopeView.active()) return;
-  const params = new URLSearchParams(window.location.search);
-  if (!map || scopeId === map.state.rootId) {
-    params.delete("scope");
-    params.delete("scopeId");
-  } else {
-    params.set("scope", scopeId);
-    params.delete("scopeId");
+  if (STANDALONE_FIXTURE_VIEWER) {
+    const params = new URLSearchParams(window.location.search);
+    if (!map || scopeId === map.state.rootId) {
+      params.delete("scope");
+    } else {
+      params.set("scope", scopeId);
+    }
+    const qs = params.toString();
+    history.replaceState(history.state, "", qs ? `?${qs}` : window.location.pathname);
+    return;
   }
-  history.replaceState(null, "", `?${params.toString()}`);
+  const path = buildViewerPath(BASE_PATH, {
+    workspaceId: viewerLocation?.workspaceId, mapId: REQUESTED_MAP_ID || LOCAL_MAP_ID,
+    scopeId: !map || scopeId === map.state.rootId ? null : scopeId,
+  });
+  history.replaceState(history.state, "", withCanonicalQuery(path, window.location.search));
 }
 
 function EnterScopeCommand(scopeId = viewState.selectedNodeId): void {
@@ -12159,7 +12163,7 @@ function startPresenceWatch(): void {
   if (presenceEs) {
     return;
   }
-  const url = `/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/presence`;
+  const url = browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/presence`);
   presenceEs = new EventSource(url);
   presenceEs.addEventListener("message", (event) => {
     try {
@@ -12243,7 +12247,7 @@ function applyPresenceBadges(): void {
 // ---- Away Changes (audit infrastructure) ----
 
 function fetchChangedNodes(): void {
-  const url = `/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/audit?since=last-session`;
+  const url = browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/audit?since=last-session`);
   fetch(url, { cache: "no-store" })
     .then((r) => {
       if (!r.ok) {
@@ -12402,7 +12406,7 @@ async function pushCurrentScopeToCollab(showStatus = false): Promise<boolean> {
     return false;
   }
   const pushNodesWithBaseVersion = async (baseVersion: number): Promise<CollabPushResponse> => {
-    const res = await fetch(`/api/collab/push/${encodeURIComponent(LOCAL_MAP_ID)}`, {
+    const res = await fetch(browserUrlPath(`/api/collab/push/${encodeURIComponent(LOCAL_MAP_ID)}`), {
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -12430,7 +12434,7 @@ async function pushCurrentScopeToCollab(showStatus = false): Promise<boolean> {
     const payload = await pushNodesWithBaseVersion(mapWithVersion.mapVersion ?? 0);
     if (!payload.ok) {
       if (payload.error === "Version conflict.") {
-        const remoteResponse = await fetch(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`, { cache: "no-store" });
+        const remoteResponse = await fetch(browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`), { cache: "no-store" });
         if (remoteResponse.ok) {
           const remotePayload = ensureDocShape(await remoteResponse.json()) as SavedMap & { mapVersion?: number };
           showConflictPanel(remotePayload.state, {
@@ -12482,7 +12486,7 @@ async function pushCurrentScopeToCollab(showStatus = false): Promise<boolean> {
 
 async function fetchCollabConfig(): Promise<void> {
   try {
-    const res = await fetch("/api/collab/config", { cache: "no-store" });
+    const res = await fetch(browserUrlPath("/api/collab/config"), { cache: "no-store" });
     if (res.ok) {
       const data = await res.json() as CollabConfigResponse;
       if (data.ok) {
@@ -12515,7 +12519,7 @@ function startCollabHeartbeat(): void {
       .filter((lock) => lock.entityId === collabEntityId)
       .map((lock) => lock.lockId)
       .filter((lockId): lockId is string => Boolean(lockId));
-    void fetch("/api/collab/heartbeat", {
+    void fetch(browserUrlPath("/api/collab/heartbeat"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -12531,7 +12535,7 @@ async function unregisterCollabEntity(showStatus = false): Promise<void> {
   stopCollabEventSource();
   if (collabToken) {
     try {
-      await fetch("/api/collab/unregister", {
+      await fetch(browserUrlPath("/api/collab/unregister"), {
         method: "DELETE",
         headers: { Authorization: `Bearer ${collabToken}` },
       });
@@ -12566,7 +12570,7 @@ async function registerCollabEntity(displayName: string, joinToken: string): Pro
   }
   await unregisterCollabEntity(false);
   try {
-    const res = await fetch("/api/collab/register", {
+    const res = await fetch(browserUrlPath("/api/collab/register"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -12604,7 +12608,7 @@ function startCollabEventSource(): void {
     return;
   }
   const params = new URLSearchParams({ token: collabToken });
-  const url = `/api/collab/events/${encodeURIComponent(collabEntityId)}?${params.toString()}`;
+  const url = browserUrlPath(`/api/collab/events/${encodeURIComponent(collabEntityId)}?${params.toString()}`);
   collabEventSource = new EventSource(url);
 
   collabEventSource.addEventListener("lock_acquired", (event: Event) => {
@@ -12696,7 +12700,7 @@ async function acquireScopeLockFromUi(scopeId: string): Promise<void> {
     return;
   }
   try {
-    const res = await fetch(`/api/collab/scope/${encodeURIComponent(scopeId)}/lock`, {
+    const res = await fetch(browserUrlPath(`/api/collab/scope/${encodeURIComponent(scopeId)}/lock`), {
       method: "POST",
       headers: { Authorization: `Bearer ${collabToken}` },
     });
@@ -12728,7 +12732,7 @@ async function releaseScopeLockFromUi(scopeId: string): Promise<void> {
     return;
   }
   try {
-    const res = await fetch(`/api/collab/scope/${encodeURIComponent(scopeId)}/lock`, {
+    const res = await fetch(browserUrlPath(`/api/collab/scope/${encodeURIComponent(scopeId)}/lock`), {
       method: "DELETE",
       headers: { Authorization: `Bearer ${collabToken}` },
     });
@@ -13778,7 +13782,7 @@ function openSelectedHyperlinkNode(): boolean {
 async function openLocalPathViaServer(localPath: string, label: string): Promise<void> {
   setStatus(`Opening: ${label}…`);
   try {
-    const response = await fetch("/api/open-local-path", {
+    const response = await fetch(browserUrlPath("/api/open-local-path"), {
       method: "POST",
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify({ path: localPath }),
@@ -14588,11 +14592,7 @@ function getSelectionRoots(selectedIds = viewState.selectedNodeIds): string[] {
   if (!map) {
     return [];
   }
-  const selectedSet = new Set<string>(Array.from(selectedIds).filter((nodeId) => Boolean(map!.state.nodes[nodeId])));
-  return Array.from(selectedSet).filter((nodeId) => {
-    const parentId = map!.state.nodes[nodeId]?.parentId ?? null;
-    return !parentId || !selectedSet.has(parentId);
-  });
+  return structuralRoots(map.state.nodes, selectedIds, id => retainedTree?.index(id));
 }
 
 function getMovableSelectionRoots(selectedIds = viewState.selectedNodeIds): string[] {
@@ -14838,7 +14838,7 @@ async function saveDocToLocalDbOnce(showStatus = false, force = false): Promise<
       force,
     });
     failureReason = "network error";
-    const saveUrl = `/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`;
+    const saveUrl = browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`);
     const base = force ? null : requestBase;
     const response = scopeView.active() ? await scopeView.save(saveUrl, TAB_ID, base, submittedState, requestSavedAt, captured?.changes)
       : base && typeof base.rootId === "string" && base.nodes && submittedState
@@ -14928,7 +14928,7 @@ async function saveDocToLocalDbOnce(showStatus = false, force = false): Promise<
 
 async function fetchCloudSyncStatus(): Promise<void> {
   try {
-    const response = await fetch(`/api/sync/status/${encodeURIComponent(CLOUD_MAP_ID)}`, { cache: "no-store" });
+    const response = await fetch(browserUrlPath(`/api/sync/status/${encodeURIComponent(CLOUD_MAP_ID)}`), { cache: "no-store" });
     if (!response.ok) {
       cloudSyncEnabled = false;
       cloudSyncExists = false;
@@ -14971,7 +14971,7 @@ async function pushDocToCloud(showStatus = false, force = false): Promise<boolea
   try {
     const baseSavedAt = cloudSavedAt;
     const baseMapVersion = cloudMapVersion;
-    const response = await fetch(`/api/sync/push/${encodeURIComponent(CLOUD_MAP_ID)}`, {
+    const response = await fetch(browserUrlPath(`/api/sync/push/${encodeURIComponent(CLOUD_MAP_ID)}`), {
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -14995,7 +14995,7 @@ async function pushDocToCloud(showStatus = false, force = false): Promise<boolea
       }
       // Attempt to fetch remote state to populate conflict panel
       try {
-        const pullResp = await fetch(`/api/sync/pull/${encodeURIComponent(CLOUD_MAP_ID)}`, {
+        const pullResp = await fetch(browserUrlPath(`/api/sync/pull/${encodeURIComponent(CLOUD_MAP_ID)}`), {
           method: "POST",
           headers: { "Content-Type": "application/json; charset=utf-8" },
           body: JSON.stringify({}),
@@ -15042,7 +15042,7 @@ async function pullDocFromCloud(showStatus = false): Promise<boolean> {
     return false;
   }
   try {
-    const response = await fetch(`/api/sync/pull/${encodeURIComponent(CLOUD_MAP_ID)}`, {
+    const response = await fetch(browserUrlPath(`/api/sync/pull/${encodeURIComponent(CLOUD_MAP_ID)}`), {
       method: "POST",
       headers: {
         "Content-Type": "application/json; charset=utf-8",
@@ -15090,7 +15090,7 @@ type LocalMapLoadResult =
 async function fetchLocalMapPayload(): Promise<LocalMapLoadResult> {
   if (scopeView.active()) return scopeView.fetchPayload(LOCAL_MAP_ID);
   try {
-    const response = await fetch(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`, { cache: "no-store" });
+    const response = await fetch(browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`), { cache: "no-store" });
     if (response.status === 404) {
       return { ok: false, reason: "not-found", message: `Map not found: ${LOCAL_MAP_ID}` };
     }
@@ -15131,7 +15131,7 @@ async function loadLinearNotesFromLocalDbFallback(): Promise<void> {
     return;
   }
   try {
-    const response = await fetch(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`, { cache: "no-store" });
+    const response = await fetch(browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}`), { cache: "no-store" });
     if (response.status === 404 || !response.ok) {
       return;
     }
@@ -15239,7 +15239,7 @@ let lastAppliedSavedAt: string | null = null;
 function initDocWatch(): void {
   if (mapWatchEs) return;
   if (document.visibilityState === "hidden") return;
-  const url = `/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/watch`;
+  const url = browserUrlPath(`/api/maps/${encodeURIComponent(LOCAL_MAP_ID)}/watch`);
   mapWatchEs = new EventSource(url);
 
   mapWatchEs.addEventListener("map_updated", (ev: MessageEvent) => {
@@ -15514,7 +15514,7 @@ function settleDocument(incremental: boolean, touches?: SaveTouches, alreadyDraw
 }
 
 async function loadDefaultSample(): Promise<void> {
-  const response = await fetch("./data/rapid-sample.json", { cache: "no-store" });
+  const response = await fetch(browserUrlPath("/data/rapid-sample.json"), { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -15534,7 +15534,7 @@ function toggleNetwork(): void {
     return;
   }
   if (!map) return;
-  const url = new URL(location.pathname, location.origin);
+  const url = new URL(location.href);
   url.searchParams.set("surface", "agent-network");
   sessionStorage.setItem(networkReturn, JSON.stringify({ url: location.href,
     selected: viewState.selectedNodeId, zoom: viewState.zoom, cameraX: viewState.cameraX, cameraY: viewState.cameraY }));
@@ -15878,7 +15878,7 @@ function loadPayload(payload: unknown, preferredSelectionId = ""): void {
 let startupSequenceDone = false;
 function startupScopeDrawPending(doc: SavedMap): boolean {
   if (startupSequenceDone) return false;
-  const id = firstQueryParam(queryParams, ["scope", "scopeId"]);
+  const id = REQUESTED_SCOPE_ID;
   return !!id && !!doc.state.nodes[id] && id !== doc.state.rootId;
 }
 
@@ -16101,7 +16101,7 @@ function findNodeIdByText(text: string): string {
 }
 
 async function loadAircraftMmDemo(): Promise<void> {
-  const response = await fetch("./data/aircraft.mm", { cache: "no-store" });
+  const response = await fetch(browserUrlPath("/data/aircraft.mm"), { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -16177,37 +16177,6 @@ function isDescendant(candidateParentId: string, nodeId: string): boolean {
   return false;
 }
 
-function ancestorPathToRoot(nodeId: string): string[] {
-  if (!map) {
-    return [];
-  }
-  const path: string[] = [];
-  let cursor: string | null = nodeId;
-  while (cursor) {
-    path.push(cursor);
-    cursor = map.state.nodes[cursor]?.parentId ?? null;
-  }
-  return path;
-}
-
-function findLowestCommonAncestor(nodeIds: string[]): string | null {
-  if (!map || nodeIds.length === 0) {
-    return null;
-  }
-  const paths = nodeIds.map((nodeId) => ancestorPathToRoot(nodeId).reverse());
-  const shortestLen = Math.min(...paths.map((path) => path.length));
-  let lca: string | null = null;
-  for (let index = 0; index < shortestLen; index += 1) {
-    const candidate = paths[0]![index]!;
-    if (paths.every((path) => path[index] === candidate)) {
-      lca = candidate;
-      continue;
-    }
-    break;
-  }
-  return lca;
-}
-
 function markReparentSource(): void {
   if (!map || viewState.selectedNodeIds.size === 0) {
     return;
@@ -16276,7 +16245,7 @@ function applyReparent(): void {
     setStatus("Cannot move a node under itself.", true);
     return;
   }
-  if (sourceRoots.some((sourceId) => isDescendant(targetParentId, sourceId))) {
+  if (!map || !canMoveSelection(map.state.nodes, sourceRoots, targetParentId)) {
     setStatus("Cannot move a node under its descendant.", true);
     return;
   }
@@ -16713,30 +16682,30 @@ function groupSelected(): void {
   if (!map) {
     return;
   }
-  const roots = getSelectionRoots().filter((nodeId) => getNode(nodeId).parentId !== null);
-  if (roots.length <= 1) {
-    setStatus("Select multiple nodes to group.", true);
+  const roots = getSelectionRoots();
+  const parentId = groupParent(map.state.nodes, roots);
+  if (!parentId) {
+    setStatus("Select multiple siblings to group.", true);
     return;
   }
 
-  const lcaId = findLowestCommonAncestor(roots) || map.state.rootId;
-  const lca = getNode(lcaId);
-  const childIndexes = roots
-    .map((rootId) => lca.children.indexOf(rootId))
-    .filter((index) => index >= 0)
-    .sort((a, b) => a - b);
-  const insertIndex = childIndexes.length > 0 ? childIndexes[0]! : lca.children.length;
-
+  const parent = getNode(parentId);
+  const insertIndex = parent.children.indexOf(roots[0]);
+  if (insertIndex < 0) return;
   pushUndoSnapshot();
   const newGroupId = newId();
-  map.state.nodes[newGroupId] = createNodeRecord(newGroupId, lca.id, "");
-  lca.children.splice(insertIndex, 0, newGroupId);
-  roots.forEach((rootId) => {
-    applyMoveByParentAndIndex(rootId, newGroupId, getNode(newGroupId).children.length, true, {
-      withTouch: false,
-      withStatus: false,
-    });
-  });
+  const group = createNodeRecord(newGroupId, parent.id, "");
+  map.state.nodes[newGroupId] = group;
+  const selected = new Set(roots);
+  parent.children = parent.children.filter(id => !selected.has(id));
+  parent.children.splice(insertIndex, 0, newGroupId);
+  group.children = roots;
+  for (const id of roots) {
+    const child = getNode(id);
+    child.parentId = newGroupId;
+    placeEdgeOnOpenScope(child);
+    viewState.reparentSourceIds.delete(id);
+  }
 
   setSingleSelection(newGroupId, false);
   touchDocument();
@@ -17063,7 +17032,7 @@ async function copyTextViaLocalClipboardApi(text: string): Promise<boolean> {
     return false;
   }
   try {
-    const res = await fetch("/api/system-clipboard/write", {
+    const res = await fetch(browserUrlPath("/api/system-clipboard/write"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
@@ -17099,7 +17068,7 @@ async function readTextViaLocalClipboardApi(): Promise<string | null> {
     return null;
   }
   try {
-    const res = await fetch("/api/system-clipboard/read", { method: "GET" });
+    const res = await fetch(browserUrlPath("/api/system-clipboard/read"), { method: "GET" });
     if (!res.ok) {
       return null;
     }
@@ -19978,7 +19947,7 @@ void initializeDocument().then(async () => {
       if (!scopeView.active()) tryCollabRegister();
     });
   }
-  const initialScopeId = firstQueryParam(queryParams, ["scope", "scopeId"]);
+  const initialScopeId = REQUESTED_SCOPE_ID;
   if (initialScopeId && map && map.state.nodes[initialScopeId] && initialScopeId !== map.state.rootId) {
     // Build ancestor chain so ExitScopeCommand can step back through each level
     const ancestors: string[] = [];
@@ -20002,6 +19971,12 @@ void initializeDocument().then(async () => {
   } else if (initialScopeId && map) {
     setStatus(`Scope not found: ${initialScopeId}. Loaded map root.`, true);
     updateScopeInUrl(map.state.rootId);
+  }
+  const requestedNodeId = queryParams.get("node");
+  if (requestedNodeId && map.state.nodes[requestedNodeId]) {
+    setSingleSelection(requestedNodeId, false);
+    normalizeSelectionState();
+    render();
   }
   const requestedSurface = requestedSurfaceViewMode();
   if (requestedSurface) {

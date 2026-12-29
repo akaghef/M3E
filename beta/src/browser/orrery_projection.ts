@@ -84,14 +84,20 @@ export class NetworkProjection {
         const original = m.replyToId && messages.find(candidate => candidate.id === m.replyToId &&
           candidate.sourceActorId === to.id && candidate.targetActorId === from.id);
         const caption = m.caption?.trim();
-        const offline = snapshot.sources.some(s => s.id === m.provenance.sourceId && s.state !== "connected");
+        const sources = snapshot.sources.filter(s => s.id === m.provenance.sourceId);
+        const missing = new Set(sources.filter(s => s.state !== "connected").map(s => s.hostId));
+        const partial = missing.size > 0 && missing.size < sources.length;
+        const affected = partial ? actors.filter(a => a.provenance.sourceId === m.provenance.sourceId &&
+          missing.has(a.provenance.hostId)).map(a => nodes[a.id]!.text) : [];
+        const warning = partial ? "一部観測中断 · " : missing.size ? "観測中断 · " : "";
         const route = from.text + " → " + to.text;
         const context = caption || (original ? "返信元 " + text(original) : route);
-        this.caption = short((offline ? "観測中断 · " : "") + context, 34);
+        this.caption = short(warning + context, 34);
         // An explicit reply can carry the context of the original while the
         // status line and history still show the exact latest transmission.
         label = short(caption && original ? text(original) : text(m), 28);
-        this.latest = (offline ? "最終記録　" : "") + line;
+        this.latest = (affected.length ? affected.join("、") + " の観測中断　" : "") +
+          (missing.has(m.provenance.hostId) ? "最終記録　" : "") + line;
       }
       if (!links[id]) {
         links[id] = { id, sourceNodeId: from.id, targetNodeId: to.id, direction: "forward", label };

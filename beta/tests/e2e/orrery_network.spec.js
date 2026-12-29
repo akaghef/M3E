@@ -259,7 +259,9 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   await send({ ...blank, sources: observation().sources });
   await expect(page.locator("#status")).toHaveText("通信待ち");
   const multicast = observation('2');
-  const other = { ...multicast.actors[1], externalId: 'other', id: 'orrery:synthetic:test-host:other', name: 'codex-bj5nil788' };
+  multicast.sources.push({ ...multicast.sources[0], hostId: "peer" });
+  const other = { ...multicast.actors[1], externalId: 'other', id: 'orrery:synthetic:peer:other', name: 'codex-bj5nil788',
+    provenance: { ...multicast.actors[1].provenance, hostId: "peer", sourceRecordId: "other" } };
   multicast.actors.push(other);
   multicast.evidence.push({ ...multicast.evidence[0], id: 'also', targetActorId: other.id });
   multicast.relations.push({ ...multicast.relations[0], id: 'copy', evidenceIds: ['also'], targetActorId: other.id });
@@ -297,7 +299,12 @@ test('Agent Network deep link shows multicast on native Disperse edges', async (
   await send({ ...reply, sources: reply.sources.map(s => ({ ...s, state: "stale" })) });
   await expect(page.locator("#status")).toContainText("最終記録");
   expect((await read(page)).graphLinks.at(-1).labelCaption).toContain("観測中断");
+  await send({ ...reply, sources: reply.sources.map(s => s.hostId === "peer" ? { ...s, state: "unobservable" } : s) });
+  await expect(page.locator("#status")).toContainText("担当 3 の観測中断");
+  await expect(page.locator("#status")).not.toContainText("最終記録");
+  expect((await read(page)).graphLinks.at(-1).labelCaption).toContain("一部観測中断");
   await send(reply);
+  await expect(page.locator("#status")).not.toContainText("観測中断");
   await page.setViewportSize({ width: 1024, height: 720 });
   const notice = await page.locator('.wb-toast').boundingBox();
   const zoom = await page.locator('.wb-bottom-controls').boundingBox();

@@ -69,3 +69,59 @@ export function modalInputOwner(document: Document): () => boolean {
   const owns = () => { apply(observer.takeRecords()); return active.size > 0; };
   modalOwners.set(document, owns); return owns;
 }
+
+type SelectionTree = Record<string, { parentId: string | null; children: string[] }>;
+
+/** Structural operations use maximal selected subtrees, in the tree's preorder.
+ * Only follow selected paths. A collapsed or unselected ancestor is still an ancestor. */
+export function structuralRoots(nodes: SelectionTree, selection: Iterable<string>,
+    index?: (id: string) => number | undefined): string[] {
+  const picked = new Set(Array.from(selection).filter(id => Object.prototype.hasOwnProperty.call(nodes, id)));
+  if (picked.size < 2) return [...picked];
+  const positions = new Map<string, number>();
+  const paths: string[][] = [];
+  for (const id of picked) {
+    const path = [id];
+    const seen = new Set(path);
+    let parent = nodes[id].parentId;
+    while (parent && !picked.has(parent)) {
+      if (seen.has(parent) || !Object.prototype.hasOwnProperty.call(nodes, parent)) return [];
+      path.push(parent);
+      seen.add(parent);
+      parent = nodes[parent].parentId;
+    }
+    if (!parent) paths.push(path.reverse());
+  }
+  const position = (id: string) => {
+    let pos = positions.get(id);
+    if (pos === undefined) {
+      const siblings = nodes[nodes[id].parentId!].children;
+      const hint = index?.(id);
+      pos = hint !== undefined && siblings[hint] === id ? hint : siblings.indexOf(id);
+      positions.set(id, pos);
+    }
+    return pos;
+  };
+  paths.sort((a,b) => {
+    let i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    if (i === 0 || i === a.length || i === b.length) return 0;
+    return position(a[i]) - position(b[i]);
+  });
+  return paths.map(path => path[path.length - 1]);
+}
+
+export function groupParent(nodes: SelectionTree, roots: readonly string[]): string | null {
+  const parent = roots.length >= 2 && nodes[roots[0]]?.parentId;
+  return parent && roots.every(id => nodes[id]?.parentId === parent) ? parent : null;
+}
+
+export function canMoveSelection(nodes: SelectionTree, roots: readonly string[], dest: string): boolean {
+  if (!roots.length || roots.some(id => !nodes[id]?.parentId)) return false;
+  const blocked = new Set(roots);
+  for (let id: string | null = dest; id; id = nodes[id].parentId) {
+    if (!Object.prototype.hasOwnProperty.call(nodes, id) || blocked.has(id)) return false;
+    blocked.add(id);
+  }
+  return true;
+}

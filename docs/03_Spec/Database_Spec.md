@@ -193,7 +193,7 @@ workspace > map > scope > node
   - 以前の base36 の key は有効な key ではない。読み込んだ時点で振り直す（一度だけの移行）。
   - 同じ node への同時の move は、`seq` の順で後に確定した有効なものを採る（LWW。5.2 規則 9）。cycle を作る move は拒否する。基準にした兄弟が消えていたら、右隣の直前 → 左隣の直後 → 末尾の順で位置を決める。
 - 【実装済み】Command の parent edge は、子の ID を `key` に持ち、`before` / `after` に `{parentId, ord}` を持つ。作成は `after`、削除は `before` だけを持つ。移動・挿入・並べ替えの対象の parent edge だけを送る。兄弟の配列位置の変化は、兄弟自身の変更ではない。
-  - viewer / MCP の `diffState` は、読み出した `edgeOrder`（入ってくる parent edge の `ord`）と前後の兄弟の key から `fractional-indexing` で候補を作る。確定側は key の妥当性と不変条件を検査して保存する。viewer は保存の応答を受けたとき、確定した Command の key を次の保存の基点にも反映する。
+  - viewer / MCP の `diffState` は、読み出した `edgeOrder`（入ってくる parent edge の `ord`）と前後の兄弟の key から `fractional-indexing` で候補を作る。通常の同期 push で候補が確定済みの兄弟と衝突した場合、同じ隙間に届いた後着の組だけに、先に確定した組の直後の key を発行する。先の組は同じ `rev` の連続した parent edge から求める。確定側は key の妥当性と不変条件を検査し、確定した key を journal に保存する。viewer は保存の応答を受けたとき、確定した Command の key を次の保存の基点にも反映する。
   - viewer が書込み位置を渡す場合は、移動した node とその隣接 node のキーだけから差分を作り、全 node と全兄弟を列挙しない。scopen／unscopen と scope をまたぐ部分木移動の確定は、所属が変わる parent edge と関連 record だけを射影する。子孫の所属も変わる場合の手間は、その部分木に比例する。
   - 通常の parent edge の移動・兄弟順は `seq` 順の LWW とし、古い `before` であっても後に確定した有効な位置を採用する。循環を作る変更は拒否する。他の field は CAS、12.4 節の射影の書き戻しは位置も CAS とする。明示された map revision の前提条件は維持する。
   - `index` を持つ既存の journal / outbox / Command も読み取れる。同じ Command 内の index は同時に適用する。新しく書く journal / outbox は `ord` を持ち、受信した形の hash と書き込む形の hash を保持して、再起動・確定記録の削減後も同じ Command の再送を判定する。
@@ -312,7 +312,9 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 - 一度きりの移行入力の journal に異なる map の同じ commandId があれば、全件のデータを適用したうえで、再送の結果だけは最初のものを保持する。衝突件数を移行時の警告に出す。
 - 【決定】基準が journal の保持範囲より古い Command は、状態を取り直させてから受ける。
 
-Undo は、逆向きの Command を出すことで行う。
+Undo は、元の Command の確定差分を復元する新しい Command を出すことで行う。例えば group の前の兄弟順は、単に dissolve しただけでは復元できないことがある。実際に変わった欄だけを戻し、新しい `seq` で確定する。後続変更と一欄でも衝突した場合、または元の確定効果が残っている証拠がなければ、全体を拒否する。
+
+世代を照合する push では `intent: "undo"`、`undoOf` に元の commandId、`changes: []` を渡す。remote が接続の発行者と対象 map を照合し、逆差分を作る。証拠は store の再読込を越えて保持しない。確定済みの Undo の再送には通常の Command と同じ規則を適用する。`undoOf` のない差分は、監査用の `intent` が `undo` でも通常の Command として検査する。[検査範囲と実行手順](../../.kiro/specs/rapid-persistence-redesign/tree-edits.md) を参照。
 
 ### 5.4 一部だけ読んだ状態からの書き込み【決定】
 

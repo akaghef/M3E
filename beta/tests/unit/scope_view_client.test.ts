@@ -35,7 +35,7 @@ let payload: { version: 1; savedAt: string; state: AppState; scopeView: unknown 
 beforeEach(() => {
   status.mockClear();
   flush.mockClear();
-  scopeView.configure("?map=m&scope=S&partial=1");
+  scopeView.configure("/m3e/beta/viewer/maps/m/scopes/S?partial=1");
   scopeView.init({ setStatus: status, currentScopeId: () => "S", resetScope: vi.fn(), flush });
   const extracted = extractScopeView(fullState(), "S");
   payload = { version: 1, savedAt: "t0", state: extracted.state, scopeView: extracted.view };
@@ -48,12 +48,12 @@ afterEach(() => {
 
 test("scope view is on only with both scope and partial=1", () => {
   for (const [search, active] of [
-    ["?map=m&scope=S&partial=1", true],
-    ["?map=m&scopeId=S&partial=1", true],
-    ["?map=m&scope=S", false],
-    ["?map=m&partial=1", false],
-    ["?map=m&scope=S&partial=0", false],
-    ["?localFsRoot=/tmp/x&scope=S&partial=1", false],
+    ["/m3e/beta/viewer/maps/m/scopes/S?partial=1", true],
+    ["/m3e/beta/viewer/maps/m?scopeId=S&partial=1", false],
+    ["/m3e/beta/viewer/maps/m/scopes/S", false],
+    ["/m3e/beta/viewer/maps/m?partial=1", false],
+    ["/m3e/beta/viewer/maps/m/scopes/S?partial=0", false],
+    ["/m3e/beta/viewer/maps/m/scopes/S?localFsRoot=/tmp/x&partial=1", false],
   ] as const) {
     scopeView.configure(search);
     expect(scopeView.active()).toBe(active);
@@ -61,7 +61,7 @@ test("scope view is on only with both scope and partial=1", () => {
 });
 
 test("off: nothing is blocked and every payload is accepted", () => {
-  scopeView.configure("?map=m&scope=S");
+  scopeView.configure("/m3e/beta/viewer/maps/m/scopes/S");
   expect(scopeView.adopt({ state: fullState() })).toBe(true);
   expect(scopeView.blocks("Export")).toBe(false);
   expect(scopeView.unloadedBelow("E")).toBe(0);
@@ -157,10 +157,10 @@ test("counts, alias targets and deletes know about the nodes that are not loaded
 
 test("another scope opens as its own page: scope view for a scope root, the whole map otherwise", () => {
   scopeView.adopt(payload);
-  const here = "http://127.0.0.1:1/viewer.html?map=m&scope=S&partial=1";
-  expect(scopeView.hrefFor("E", here)).toBe("http://127.0.0.1:1/viewer.html?map=m&scope=E&partial=1");
-  expect(scopeView.hrefFor("root", here)).toBe("http://127.0.0.1:1/viewer.html?map=m&scope=root&partial=1");
-  expect(scopeView.hrefFor("mid", here)).toBe("http://127.0.0.1:1/viewer.html?map=m&scope=mid");
+  const here = "http://127.0.0.1:1/m3e/beta/viewer/maps/m/scopes/S?partial=1";
+  expect(scopeView.hrefFor("E", here)).toBe("http://127.0.0.1:1/m3e/beta/viewer/maps/m/scopes/E?partial=1");
+  expect(scopeView.hrefFor("root", here)).toBe("http://127.0.0.1:1/m3e/beta/viewer/maps/m");
+  expect(scopeView.hrefFor("mid", here)).toBe("http://127.0.0.1:1/m3e/beta/viewer/maps/m/scopes/mid");
 });
 
 

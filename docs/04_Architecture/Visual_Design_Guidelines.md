@@ -406,7 +406,7 @@ Current implementation direction:
 - 新しい部品は、まず既にある役割から選ぶ。合う役割がないときだけ、`light` と `dark` の両方に値を持つ役割を足す。
 - 会議カード・金額カード・画像のカードは、どの theme でも light の紙として描く（`.paper`、`PAPER_THEME`）。
 - 地図に保存された色（node や relation edge に付けた色、ペンの色）は利用者のデータであり、theme で変えない。
-- dark の色味は未決である（Decision Pool 2026-12-27-014）。
+- dark は紺を地と面に、明るいベージュを文字と支えに使う。マゼンタとシアンの意味は light と同じにする（Decision Pool 2026-12-30-007）。
 
 ### Decision Rule for Future Design Changes
 

@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 /** Product entry to the existing server-owned generation route. No connection settings here. */
 export function connectFlashGeneration(options: {
   destination: () => { uri: string; name: string; map: string } | null;
@@ -57,8 +58,8 @@ export function connectFlashGeneration(options: {
     busy = true;
     try {
       const result = pending.job
-        ? await call(`/api/flash/jobs/${encodeURIComponent(pending.job)}`)
-        : await call("/api/flash/jobs", pending.request);
+        ? await call(browserUrlPath(`/api/flash/jobs/${encodeURIComponent(pending.job)}`))
+        : await call(browserUrlPath("/api/flash/jobs"), pending.request);
       pending.job = result.job_id; pending.request = {}; remember();
       if (result.state === "succeeded") {
         const map = pending.map;

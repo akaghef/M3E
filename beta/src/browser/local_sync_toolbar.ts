@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 interface LocalSyncStatus {
   mode: "local";
   remote: { state: "ok" | "unreachable" | "refused" };
@@ -9,7 +10,7 @@ const connectionText = { ok: "Online", unreachable: "Remote unreachable", refuse
 // One line on the header: connection state, then the unsent and conflict counts (sync-requirements R1.1).
 
 export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => Promise<boolean>): Promise<void> {
-  const statusUrl = "/api/sync/local/status";
+  const statusUrl = browserUrlPath("/api/sync/local/status");
   async function readStatus(): Promise<LocalSyncStatus | null> {
     const response = await fetch(statusUrl, { cache: "no-store" });
     if (!response.ok) throw new Error("Sync status unavailable");
@@ -69,7 +70,7 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
         message = " · Save pending edits first";
         return;
       }
-      const res = await fetch(`/api/sync/local/${action}`, { method: "POST" });
+      const res = await fetch(browserUrlPath(`/api/sync/local/${action}`), { method: "POST" });
       if (!res.ok) {
         const refusal = await res.json().catch(() => null) as { error?: string } | null;
         failure = ` · ${refusal?.error || "Sync failed"}`;

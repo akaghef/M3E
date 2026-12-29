@@ -681,6 +681,45 @@ test("every viewer field also survives the local working store and outbox path",
   expect((await device.status()).conflicts).toBe(0);
 });
 
+test.each([
+  { firstIds: ["z", "y"], laterIds: ["b", "a"] },
+  { firstIds: ["z", "y", "x"], laterIds: ["a"] },
+  { firstIds: ["z"], laterIds: ["c", "b", "a"] },
+])("concurrent blocks $firstIds and $laterIds in one gap keep confirmation order on both devices", async ({ firstIds, laterIds }) => {
+  const { diffState } = await import("../../src/shared/map_changes");
+  const { command, node } = await import("./record_store_helpers");
+  const initial = appState();
+  for (const id of ["L", "R"]) {
+    initial.nodes[id] = node(id, "root");
+    initial.nodes.root.children.push(id);
+  }
+  expect(remote().saveWholeMap("map", initial, "human").ok).toBe(true);
+  const a = await client("a"), b = await client("b");
+  const baseline = remote().getMapRow("map").state.nodes;
+  for (const [device, ids] of [[a, firstIds], [b, laterIds]] as const) {
+    const before = device.store().getMapRow("map").state;
+    const after = structuredClone(before);
+    for (const id of ids) after.nodes[id] = node(id, "root");
+    after.nodes.root.children.splice(1, 0, ...ids);
+    expect(device.store().commitMapCommand("map", command(diffState(before, after)), "human").ok).toBe(true);
+  }
+  expect(await a.push(() => {})).toMatchObject({ conflicts: 0, committed: 1 });
+  const first = remote().getMapRow("map").state.nodes;
+  expect(await b.push(() => {})).toMatchObject({ conflicts: 0, committed: 1 });
+  await a.pull(() => {});
+  for (const store of [remote(), a.store(), b.store()]) {
+    const { nodes } = store.getMapRow("map").state;
+    expect(nodes.root.children).toEqual(["L", ...firstIds, ...laterIds, "R"]);
+    for (const id of ["L", "R"]) expect(nodes[id].edgeOrder).toBe(baseline[id].edgeOrder);
+    for (const id of firstIds) expect(nodes[id].edgeOrder).toBe(first[id].edgeOrder);
+    const keys = nodes.root.children.map(id => nodes[id].edgeOrder);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual([...keys].sort());
+  }
+  expect(entries("a")).toEqual([]);
+  expect(entries("b")).toEqual([]);
+});
+
 test("offline moves of the same node use remote confirmation order and converge after rebase", async () => {
   const { diffState } = await import("../../src/shared/map_changes");
   const { command, node } = await import("./record_store_helpers");
@@ -924,4 +963,28 @@ test("a rebase clears a retired id that only unsent Commands made, and a restart
   devices.splice(devices.indexOf(a), 1);
   const again = await client();
   expect(again.store().retiredBodyOf("temporary")).toBeUndefined();
+});
+
+test("fenced Undo rechecks its remote keys against Neo4j even though the request carries no changes", async () => {
+  const { command } = await import("./record_store_helpers");
+  const store = remote(), identity = store.syncIdentity();
+  const push = async (cmd: ReturnType<typeof command>) => {
+    const body = { ...identity, commands: [{ mapId: "map", commandId: cmd.commandId, command: cmd, baseSeq: store.seq() }] };
+    const response = await serve(new URL("/api/sync/push", ORIGIN), {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return (await response.json()).results[0];
+  };
+  const cmd = command([{kind:"node", key:["root"], op:"update", before:{text:"Root"}, after:{text:"New"}}]);
+  expect(await push(cmd)).toMatchObject({status:"committed"});
+  const neo4j = (await import("neo4j-driver")).default;
+  const driver = neo4j.driver(TEST_NEO4J.uri);
+  try {
+    await driver.executeQuery("MATCH (r:Rec {store: $store, id: 'root'}) WHERE r.kind = 'node' SET r.f_text = 'External'", { store: remoteName });
+  } finally {
+    await driver.close();
+  }
+  const undo = { ...command([], "undo"), undoOf: cmd.commandId };
+  expect(await push(undo)).toMatchObject({status:"conflict"});
+  expect(mapText(store)).toBe("External");
 });

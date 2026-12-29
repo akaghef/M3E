@@ -1,10 +1,8 @@
 {
   "mcpServers": {
     "m3e": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["./scripts/start-mcp.mjs"],
-      "cwd": "."
+      "type": "http",
+      "url": "http://127.0.0.1:4174/mcp"
     }
   }
 }

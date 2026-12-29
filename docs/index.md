@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 651
+- Indexed files: 652
 
 ## Reading Routes
 
@@ -92,6 +92,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [03_Spec/Team_Collaboration.md](<./03_Spec/Team_Collaboration.md>) | Markdown | Team Collaboration | 最終更新: 2026-04-08 |
 | [03_Spec/UI_Seam_Integration_Contract_Evidence.md](<./03_Spec/UI_Seam_Integration_Contract_Evidence.md>) | Markdown | UI Seam Integration Contract — Evidence Appendix (Codex read-only investigati... | Line numbers are approximate as of dev-beta 43e8571. This file is the evidence base for |
 | [03_Spec/UI_Seam_Integration_Contract.md](<./03_Spec/UI_Seam_Integration_Contract.md>) | Markdown | UI Seam Integration Contract | 最終更新: 2026-07-02 |
+| [03_Spec/URL_Spec.md](<./03_Spec/URL_Spec.md>) | Markdown | M3E URL 仕様 | [Decision Pool 2026-12-27-009](../06_Operations/Decision_Pool.md#2026-12-27-009) の正規URL。対象の workspace・map・scope は pat... |
 | [03_Spec/V4_Product_Experience_Blueprint.md](<./03_Spec/V4_Product_Experience_Blueprint.md>) | Markdown | V4 Product Experience Blueprint | 更新日: 2026-05-02 |
 | [03_Spec/V4_Service_Equivalent_Design.md](<./03_Spec/V4_Service_Equivalent_Design.md>) | Markdown | V4 Service-Equivalent Design | 更新日: 2026-05-02 |
 | [03_Spec/x_tech_radar.md](<./03_Spec/x_tech_radar.md>) | Markdown | X Tech Radar — Design Doc | *2026-04-14 — design only, no implementation* |

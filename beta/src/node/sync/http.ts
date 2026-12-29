@@ -23,11 +23,16 @@ import { issuerForConnection, pushCommands } from "./push";
 import { allowedLogin } from "../remote_access";
 
 /** Ids named by the keys of the pushed Commands' changes: the records their checks read. */
-function idsOfPushedCommands(commands: unknown): string[] {
+function idsOfPushedCommands(commands: unknown, store: RecordWorkspaceStore, issuer: string): string[] {
   const ids = new Set<string>();
   if (!Array.isArray(commands)) return [];
   for (const item of commands) {
-    const changes = (item as { command?: { changes?: unknown } })?.command?.changes;
+    const envelope = item as { mapId?: unknown; command?: { changes?: unknown; undoOf?: unknown } };
+    const changes = envelope?.command?.changes;
+    const target = envelope?.command?.undoOf;
+    if (typeof target === "string" && typeof envelope.mapId === "string") {
+      for (const id of store.undoIds(envelope.mapId, target, issuer)) ids.add(id);
+    }
     if (!Array.isArray(changes)) continue;
     for (const change of changes) {
       const key = (change as { key?: unknown })?.key;
@@ -155,7 +160,7 @@ export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.
       if (fenced === undefined) return true;
       const issuer = issuerForConnection(connectionFromRequest(req), store);
       // The checks compare with what Neo4j holds now for the records these Commands touch.
-      await store.reconcileIds(idsOfPushedCommands(body?.commands));
+      await store.reconcileIds(idsOfPushedCommands(body?.commands, store, issuer));
       const pushed = pushCommands(store, storeDir, body?.commands, issuer, fenced);
       const held = await awaitDurableCommit(store);
       if (!held.ok) {

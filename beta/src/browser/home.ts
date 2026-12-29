@@ -1,3 +1,4 @@
+import { browserUrlPath, detectBrowserBasePath, buildViewerPath, stripBasePath, withCanonicalQuery } from "../shared/m3e_url";
 "use strict";
 
 (function () {
@@ -22,11 +23,12 @@ interface MapListResponse {
   maps: MapSummary[];
 }
 
-const queryParams = new URLSearchParams(window.location.search);
-const DEFAULT_WORKSPACE_ID = "ws_REMH1Z5TFA7S93R3HA0XK58JNR";
+const basePath = detectBrowserBasePath();
+const homePath = stripBasePath(window.location.pathname, basePath);
+const workspaceSegment = /^\/ws\/([^/]+)\/?$/.exec(homePath ?? "")?.[1];
 const DEFAULT_LOCAL_FS_ROOT = "C:\\Users\\Akaghef\\dev\\M3E\\docs";
 const LOCAL_FS_HOME_PREFS_KEY = "m3e:home:local-fs-root";
-const workspaceId = normalizeId(queryParams.get("ws"), DEFAULT_WORKSPACE_ID);
+const workspaceId = workspaceSegment ? decodeURIComponent(workspaceSegment) : null;
 
 let allMaps: MapSummary[] = [];
 let searchQuery = "";
@@ -44,12 +46,6 @@ const searchEl = document.getElementById("home-search") as HTMLInputElement;
 const statusEl = document.getElementById("home-status") as HTMLElement;
 const menuEl = document.getElementById("home-menu") as HTMLElement;
 const importInputEl = document.getElementById("home-import-input") as HTMLInputElement;
-
-function normalizeId(raw: string | null, fallback: string): string {
-  const trimmed = (raw || "").trim();
-  if (!trimmed) return fallback;
-  return trimmed.replace(/[\\/]/g, "_");
-}
 
 function setStatus(text: string): void {
   statusEl.textContent = text;
@@ -76,21 +72,12 @@ function relTime(iso: string): string {
 }
 
 function viewerHref(mapId: string): string {
-  const params = new URLSearchParams({
-    ws: workspaceId,
-    map: mapId,
-  });
-  return `./viewer.html?${params.toString()}`;
+  return buildViewerPath(basePath, { workspaceId, mapId });
 }
 
 function localFsViewerHref(rootPath: string): string {
-  const params = new URLSearchParams({
-    ws: workspaceId,
-    map: "local-fs",
-    localFsRoot: rootPath,
-    mode: "view",
-  });
-  return `./viewer.html?${params.toString()}`;
+  return withCanonicalQuery(buildViewerPath(basePath, { workspaceId, mapId: "local-fs" }),
+    new URLSearchParams({ localFsRoot: rootPath, access: "view" }));
 }
 
 function navigateToMap(mapId: string): void {
@@ -111,7 +98,7 @@ function escapeHtml(s: string): string {
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(browserUrlPath(url), {
     ...init,
     headers: {
       "Content-Type": "application/json",

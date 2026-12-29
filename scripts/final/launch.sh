@@ -150,6 +150,7 @@ set_default M3E_MAIN_DATA_DIR "$M3E_DATA_DIR"
 set_default M3E_MAIN_DB_FILE "$M3E_DB_FILE"
 set_default M3E_MAIN_DOC_ID "$M3E_MAP_ID"
 set_default M3E_MAIN_WORKSPACE_ID "$M3E_WORKSPACE_ID"
+set_default M3E_CHANNEL "final"
 set_default M3E_REMOTE_BASE_URL "http://127.0.0.1:4173"
 set_default M3E_REMOTE_WORKSPACE_ID "$M3E_WORKSPACE_ID"
 set_default M3E_REMOTE_MAP_ID ""
@@ -164,9 +165,9 @@ LOG_FILE="$M3E_HOME/launch.log"
 
 if [[ "$M3E_LAUNCH_MODE" == "remote" ]]; then
   base="${M3E_REMOTE_BASE_URL%/}"
-  remote_url="$base/home.html?ws=$M3E_REMOTE_WORKSPACE_ID"
+  remote_url="$base/m3e/ws/$M3E_REMOTE_WORKSPACE_ID"
   if [[ -n "$M3E_REMOTE_MAP_ID" ]]; then
-    remote_url="$remote_url&map=$M3E_REMOTE_MAP_ID"
+    remote_url="$base/m3e/viewer/ws/$M3E_REMOTE_WORKSPACE_ID/maps/$M3E_REMOTE_MAP_ID"
   fi
   echo "[launch] mode=remote"
   echo "[launch] opening $remote_url"

@@ -177,13 +177,14 @@ export async function applyOps(tx: Runner, ops: RecordOp[], store: string): Prom
 
   // Relationships derived from the put records themselves: drop the old ones, create the current ones.
   // A record owns its outgoing relationships, except SOURCE, which points at the connection that owns it.
-  const replaced = putRks.filter((rk) => existing.has(rk));
-  if (replaced.length > 0) {
+  // Start from the surviving replacement records. A relationship scan after DETACH
+  // DELETE can read a node deleted earlier in this transaction during a local rebase.
+  if (replacedNow.length > 0) {
     await tx.run(
-      `UNWIND $rks AS rk MATCH (r:${COMMON_LABEL} {store: $store, rk: rk})-[x]->() WHERE type(x) <> 'SOURCE' DELETE x`,
-      { rks: replaced, store },
+      `UNWIND $rks AS rk MATCH (r:${COMMON_LABEL} {store: $store, rk: rk})-[x]->() USING INDEX SEEK r:${COMMON_LABEL}(store, rk) WHERE type(x) <> 'SOURCE' DELETE x`,
+      { rks: replacedNow, store },
     );
-    await tx.run(`UNWIND $rks AS rk MATCH ()-[x:SOURCE]->(r:${COMMON_LABEL} {store: $store, rk: rk}) DELETE x`, { rks: replaced, store });
+    await tx.run(`UNWIND $rks AS rk MATCH ()-[x:SOURCE]->(r:${COMMON_LABEL} {store: $store, rk: rk}) USING INDEX SEEK r:${COMMON_LABEL}(store, rk) DELETE x`, { rks: replacedNow, store });
   }
   for (const type of RELATIONSHIP_TYPES) {
     const rows = pairsByType.get(type);

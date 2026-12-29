@@ -1,4 +1,5 @@
 @echo off
+if "%M3E_CHANNEL%"=="" set "M3E_CHANNEL=final"
 setlocal EnableDelayedExpansion
 chcp 65001 >nul 2>&1
 
@@ -177,7 +178,8 @@ exit /b 0
 :launch_remote
 set "BASE=!M3E_REMOTE_BASE_URL!"
 if "!BASE:~-1!"=="/" set "BASE=!BASE:~0,-1!"
-set "REMOTE_URL=!BASE!/home.html?ws=!M3E_REMOTE_WORKSPACE_ID!"
+set "REMOTE_URL=!BASE!/m3e/ws/!M3E_REMOTE_WORKSPACE_ID!"
+if not "!M3E_REMOTE_MAP_ID!"=="" set "REMOTE_URL=!BASE!/m3e/viewer/ws/!M3E_REMOTE_WORKSPACE_ID!/maps/!M3E_REMOTE_MAP_ID!"
 echo [launch] mode=remote
 echo [launch] opening !REMOTE_URL!
 start "" "!REMOTE_URL!"

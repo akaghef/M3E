@@ -1,3 +1,4 @@
+import { browserUrlPath } from "../shared/m3e_url";
 import type { Theme } from "../shared/design_tokens";
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
@@ -215,14 +216,14 @@ export class OrreryNetwork {
       // and Agent Pane need the separate bootstrap request.
       if (!this.liveView) {
         this.abort = new AbortController();
-        void fetch("/api/orrery/runtime", { signal: this.abort.signal }).then(response => {
+        void fetch(browserUrlPath("/api/orrery/runtime"), { signal: this.abort.signal }).then(response => {
           if (!response.ok) throw new Error("runtime_unavailable");
           return response.json();
         }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
           if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
         });
       }
-      this.stream = new EventSource("/api/orrery/events");
+      this.stream = new EventSource(browserUrlPath("/api/orrery/events"));
       this.stream.addEventListener("snapshot", event => {
         if (generation !== this.generation) return;
         try { this.accept(JSON.parse((event as MessageEvent).data)); }

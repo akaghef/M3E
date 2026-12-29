@@ -59,7 +59,7 @@ export M3E_DATA_DIR="${M3E_DATA_DIR:-$M3E_HOME/workspaces/$M3E_WORKSPACE_ID}"
 export M3E_DB_FILE="${M3E_DB_FILE:-data.sqlite}"
 export M3E_PORT="$PORT"
 LOG_FILE="$M3E_HOME/beta-launch.log"
-URL="http://localhost:${PORT}/viewer.html?ws=${M3E_WORKSPACE_ID}&map=${M3E_MAP_ID}"
+URL="http://localhost:${PORT}/m3e/beta/viewer/maps/${M3E_MAP_ID}"
 
 find_runtime() {
   NODE_CMD="$(command -v node || true)"
@@ -112,7 +112,7 @@ wait_for_server() {
     return 1
   fi
   for ((attempt=0; attempt<attempts; attempt++)); do
-    if [[ -z "${LAUNCHD_TARGET:-}" ]] && curl -fsS --max-time 2 "http://localhost:${PORT}/api/maps/${M3E_MAP_ID}" >/dev/null 2>&1; then
+    if [[ -z "${LAUNCHD_TARGET:-}" ]] && curl -fsS --max-time 2 "http://localhost:${PORT}/m3e/beta/api/maps/${M3E_MAP_ID}" >/dev/null 2>&1; then
       return 0
     fi
     if [[ -n "${LAUNCHD_TARGET:-}" ]]; then
@@ -120,7 +120,7 @@ wait_for_server() {
       job_pid="$(launchctl print "$LAUNCHD_TARGET" 2>/dev/null | awk '$1 == "pid" && $2 == "=" {print $3; exit}' || true)"
       listener_pids="$(lsof -ti tcp:"$PORT" -sTCP:LISTEN 2>/dev/null | sort -u || true)"
       if [[ "$job_pid" =~ ^[0-9]+$ && "$listener_pids" == "$job_pid" ]] &&
-        curl -fsS --max-time 2 "http://localhost:${PORT}/api/maps/${M3E_MAP_ID}" >/dev/null 2>&1; then
+        curl -fsS --max-time 2 "http://localhost:${PORT}/m3e/beta/api/maps/${M3E_MAP_ID}" >/dev/null 2>&1; then
         return 0
       fi
     elif ! kill -0 "$APP_PID" 2>/dev/null; then

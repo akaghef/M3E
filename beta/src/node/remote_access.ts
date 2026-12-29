@@ -1,3 +1,4 @@
+import { normalizeBasePath } from "../shared/m3e_url";
 import fs from "node:fs";
 import type { ListenOptions } from "node:net";
 import net from "node:net";
@@ -99,10 +100,13 @@ export function isTailscaleHttpsOrigin(url: URL): boolean {
 
 /** API origins are configuration only. Resource and tool arguments never become fetch URLs. */
 export function validateM3eApiUrl(value: string): string {
-  const error = "M3E_API_URL must be a loopback HTTP(S) or HTTPS *.ts.net origin without credentials, path, query or fragment.";
+  const error = "M3E_API_URL must be a loopback HTTP(S) or HTTPS *.ts.net URL with an optional safe path prefix, without credentials, query or fragment.";
   const input = value.trim();
   // Check the raw form before URL normalization can erase paths or empty delimiters.
-  if (!/^https?:\/\/[^/?#\\\s@]+\/?$/i.test(input)) throw new Error(error);
+  if (!/^https?:\/\/[^/?#\\\s@]+(?:\/[^?#\\\s]*)?$/i.test(input)) throw new Error(error);
+  const rawPath = input.replace(/^https?:\/\/[^/]+/i, "");
+  let prefix: string;
+  try { prefix = normalizeBasePath(rawPath); } catch { throw new Error(error); }
   let url: URL;
   try {
     url = new URL(input);
@@ -112,7 +116,7 @@ export function validateM3eApiUrl(value: string): string {
   if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && !isTailscaleHttpsOrigin(url)) {
     throw new Error(error);
   }
-  return url.origin;
+  return url.origin + prefix;
 }
 
 /**

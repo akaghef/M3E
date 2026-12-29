@@ -40,5 +40,5 @@ cd "$ROOT_DIR"
 
 ENTRY_JS="$ROOT_DIR/beta/dist/node/start_viewer.js"
 
-echo "[codex-app-server] M3E Beta serving on http://127.0.0.1:${PORT}/viewer.html?ws=${M3E_WORKSPACE_ID}&map=${M3E_MAP_ID}"
+echo "[codex-app-server] M3E Beta serving on http://localhost:${PORT}/m3e/beta/viewer/maps/${M3E_MAP_ID}"
 exec npm --prefix beta start

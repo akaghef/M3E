@@ -204,3 +204,25 @@ describe("plugin runtimeConfig API URL", () => {
     await expect(runtimeConfig(env("https://example.com"))).rejects.toThrow();
   });
 });
+
+describe("canonical API URL prefixes", () => {
+  it("keeps safe prefixes and rejects ambiguous raw URLs before normalization", async () => {
+    const { validateM3eApiUrl } = await import("../../src/node/remote_access");
+    for (const origin of ["http://127.0.0.1:4173", "http://127.0.0.1:38482", "https://mini.tail1.ts.net"]) {
+      for (const prefix of ["", "/m3e", "/m3e/beta", "/custom/prefix"]) {
+        expect(validateM3eApiUrl(origin + prefix + "/")).toBe(origin + prefix);
+      }
+    }
+    expect(validateM3eApiUrl("http://localhost:4173//m3e///beta/")).toBe("http://localhost:4173/m3e/beta");
+    for (const url of ["http://user@localhost/m3e", "http://localhost/m3e?", "http://localhost/m3e#", "http://localhost/m3e/../beta", "http://localhost/m3e/%2e%2e/beta", "http://localhost/m3e/%252e%252e", "http://localhost/m3e\\beta", "https://example.com/m3e", "http://mini.tail1.ts.net/m3e"]) {
+      expect(() => validateM3eApiUrl(url)).toThrow(/M3E_API_URL/);
+    }
+  });
+  it("keeps configured plugin prefixes when joining API paths", async () => {
+    const { runtimeConfig } = await import("../../../plugins/m3e/scripts/runtime.mjs");
+    for (const prefix of ["/m3e", "/m3e/beta"]) {
+      const result = await runtimeConfig({ M3E_HOME: os.tmpdir() + "/m3e-no-config", M3E_API_URL: "https://mini.tail1.ts.net" + prefix + "/" });
+      expect(result.apiUrl + "/api/mcp/call").toBe("https://mini.tail1.ts.net" + prefix + "/api/mcp/call");
+    }
+  });
+});

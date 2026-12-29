@@ -96,12 +96,12 @@
         "beta/src/node/template_*.ts", "beta/src/node/pjv34_*.ts", "beta/src/node/mindmap_output.ts", "beta/src/node/local_fs.ts",
         "beta/src/node/semantic_source*.ts", "beta/src/node/remote_access.ts", "beta/src/node/indented_text_parser.ts",
         "beta/src/node/system_*.ts", "beta/src/node/graph_spec_compile.ts", "beta/src/node/joint.ts", "beta/src/node/perf_log.ts",
-        "beta/src/shared/home_types.ts", "beta/src/shared/markdown_*.ts", "beta/src/shared/mm_exporter.ts",
+        "beta/src/shared/home_types.ts", "beta/src/shared/m3e_url.ts", "beta/src/shared/markdown_*.ts", "beta/src/shared/mm_exporter.ts",
         "beta/src/shared/template_system_spec.ts", "beta/src/shared/system_*.ts", "beta/src/shared/graph_spec_*.ts"
       ],
       "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
       "tests": [
-        "tests/unit/home_*", "tests/unit/vault_*", "tests/unit/markdown_*", "tests/unit/flash_*", "tests/unit/blueprint_*",
+        "tests/unit/home_*", "tests/unit/m3e_url*", "tests/unit/url_routing*", "tests/unit/vault_*", "tests/unit/markdown_*", "tests/unit/flash_*", "tests/unit/blueprint_*",
         "tests/unit/linear_*", "tests/unit/template_*", "tests/unit/mindmap_*", "tests/unit/mm_*", "tests/unit/local_fs*",
         "tests/unit/semantic_*", "tests/unit/cas_pn_*", "tests/unit/remote_access*", "tests/unit/perf_log*"
       ]
@@ -129,6 +129,12 @@
       ],
       "checks": ["typecheck", "lint-deps", "lint-copy", "build", "test"],
       "tests": "referencing"
+    },
+    {
+      "name": "木の並行編集の形式検証",
+      "paths": [".kiro/specs/rapid-persistence-redesign/*.als", "scripts/ops/pstack-alloy.mjs"],
+      "checks": ["test"],
+      "tests": ["tests/unit/tree_edits_alloy.test.ts"]
     },
     {
       "name": "単体テスト",

@@ -45,7 +45,7 @@ test('matching launchd job restarts without kill or standalone node',()=>{
  assert.match(r.calls,/launchctl kickstart -k gui\/\d+\/com.m3e.beta-nosync/);
  assert.doesNotMatch(r.calls,/^kill |node .*start_viewer/m);
  assert.equal(r.homeCreated,false);
- assert.match(r.calls,/curl .*\/api\/maps\//);assert.match(r.calls,/open http/);
+ assert.match(r.calls,/curl .*\/m3e\/beta\/api\/maps\//);assert.match(r.calls,/open http:\/\/localhost:4173\/m3e\/beta\/viewer\/maps\//);
  assert.ok(r.calls.indexOf('node ')<r.calls.indexOf('launchctl kickstart'));
 });
 test('another checkout on the same port refuses without kill or launch',()=>{
@@ -103,4 +103,12 @@ test('Beta Neo4j defaults to 7687, honors M3E_BETA_NEO4J_BOLT, and auto-detects 
  }});
  assert.equal(provisioned.status,0,provisioned.stderr);
  assert.match(provisioned.calls,/start_viewer\.js \| bolt=bolt:\/\/127\.0\.0\.1:7689 \| pw=.*secrets\/neo4j-beta-password/);
+});
+
+test('Windows Beta opens the canonical viewer after its prefixed map API responds and preserves CRLF',()=>{
+ const bat=fs.readFileSync(new URL('../beta/launch.bat',import.meta.url),'utf8');
+ assert.ok(!/(?<!\r)\n/.test(bat));
+ assert.match(bat,/http:\/\/localhost:%M3E_PORT%\/m3e\/beta\/viewer\/maps\/%M3E_MAP_ID%/);
+ assert.match(bat,/Invoke-WebRequest 'http:\/\/localhost:%M3E_PORT%\/m3e\/beta\/api\/maps\/%M3E_MAP_ID%'/);
+ assert.ok(bat.indexOf('Invoke-WebRequest')<bat.indexOf('Start-Process $url'));
 });
