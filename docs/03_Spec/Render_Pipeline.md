@@ -62,13 +62,13 @@ map の状態（Model）
 
 ## 8. details のホバープレビュー
 
-[決定記録](../06_Operations/Decision_Pool.md#2026-12-27-016) に基づき、node の `details` を既存の `#markdown-preview-panel` と Markdown renderer で表示する。保存形式と編集操作は変えない。エッジの詳細情報は [2026-12-28-003](../06_Operations/Decision_Pool.md#2026-12-28-003) で扱う。
+[決定記録](../06_Operations/Decision_Pool.md#2026-12-27-016) に基づき、node の `details` を既存の `#markdown-preview-panel` と Markdown renderer で表示する。保存形式と編集操作は変えない。relation edge も [2026-12-28-003](../06_Operations/Decision_Pool.md#2026-12-28-003) に基づき同じ枠を使う。
 
 | 要求 | 振る舞い |
 |---|---|
 | PH1 | 空白以外の `details` がある node は、その本文を Markdown として表示する。見出しは `text` だけで、接頭辞・ID は付けない。段落内の改行を保持し、長文は枠内でスクロールする。 |
 | PH2 | 400 ms のホバーで開き、離れて 300 ms で閉じる。枠内に移れば閉じず、クリックで固定し、Escape で閉じる。ドラッグ・パン・ラベル編集中は新たに開かない。固定していない枠は別の node のホバーで内容が替わる。`markdown:true` は不要。 |
-| PH3 | details のある node の左上の余白に直径 16 の小さな印を置く。画面上の直径が 5 px 未満になる倍率では隠す。node の measure・配置・hit area を変えず、右側の折りたたみ数・scope・alias の印、上側の lock、下端内側の確度、左端中央の edge port、隣の行から離す。色は文字の役割（`inkSoft`）と縁取り（`halo`）を使う。accent は、いま操作しているものだけに使う（[2026-12-27-014](../06_Operations/Decision_Pool.md#2026-12-27-014)）。 |
+| PH3 | details のある node の左上の余白に直径 16 の小さな印を置く。画面上の直径が 5 px 未満になる倍率では隠す。node 本体の measure・配置・hit area を変えず、印だけを追加の当たりに含め、右側の折りたたみ数・scope・alias の印、上側の lock、下端内側の確度、左端中央の edge port、隣の行から離す。色は文字の役割（`inkSoft`）と縁取り（`halo`）を使う。accent は、いま操作しているものだけに使う（[2026-12-27-014](../06_Operations/Decision_Pool.md#2026-12-27-014)）。 |
 | PH4 | details と許可されたローカル Markdown ファイルが両方ある場合は details を先に出す。「文書を開く」「details に戻る」で同じ枠を切り替える。ファイルのみの node は既存動作を保つ。 |
 | PH5 | Tree・Disperse・Lane・System・Axial・Radial で共通の動作とする。印は共通描画側の [`details_indicator.ts`](../../beta/src/rendering/details_indicator.ts) が生成し、直接描画と SVG が共有する。node type ごとの設定・viewer の描画分岐を追加しない。 |
 
@@ -79,3 +79,21 @@ alias は参照先の実体を表示する窓（[Glossary](../00_Home/Glossary.m
 検証の入口は [`details_hover_preview.spec.js`](../../beta/tests/e2e/details_hover_preview.spec.js) と既存の [`markdown_hover_preview.spec.js`](../../beta/tests/e2e/markdown_hover_preview.spec.js)。内容の選択・alias 解決、印と既存描画の独立性、改行保持は unit test で検査する。ブラウザーでの確認状況は作業報告に記録する。
 
 プレビュー枠は表示中の上部メニュー・フィルタの下端より下、Inspector の左に置き、残りの高さを本文のスクロール領域に使う。狭い画面で Inspector が隠れる場合は右余白へ寄せる。印の表示は画面上の直径 5 px 以上を全 Surface View で共通とし、初回・fit・描画先起動前も描画データの倍率と一致させる。
+
+### エッジの詳細情報
+
+[共通解決関数](../../beta/src/shared/edge_details.ts) が本文と見出しを決める。未実体化の見出しは両端の名前と向きの矢印、40 字以内の label。実体化済みなら参照先 node の名前と details を使う。ID は表示しない。複数のエッジをまとめて描く場合は、詳細を持つ全エッジの見出しと本文を順に出す。詳細が2本以上なら枠の見出しは「エッジ 2 本」のように本数にする。改行と連続空白は一つの空白にし、空なら「無題」とする。
+
+Tree・Disperse の直接描画、Lane・System・Axial・Radial の SVG のいずれも線とラベルをホバー対象にする。node と重なる場所は node が優先する。400 ms で開き、300 ms で閉じる、クリックで固定、Escape で閉じる規則は node と共通。エッジには文書の切り替えボタンを出さない。
+
+詳細の印は [details_indicator.ts](../../beta/src/rendering/details_indicator.ts) の node と同じ描画命令を使い、最初はラベルの左（無ければ線の中ほどの上）を試す。塞がっていれば線上の 0.5、0.45、0.55、…、0.1、0.9 の順に中心を置く。16×16 の枠が node の実際の hit（余白込み）、node の印、Lane の見出し・区分名とその印、全エッジのラベル、先に置いたエッジの印と重ならない最初の場所を採用する。空きが無ければ描画・hit とも作らず、線とラベルのホバーを残す。障害物は格子で検索し、全 View が同じ純粋関数を使う。描画と hit は同じ配置値を使う。画面上の直径 5 px 未満では隠す。直接描画は倍率の帯の変化でエッジを塗り直す。Disperse の位置フレームでは再配置せず、ラベル横または選んだ線上の割合を保持して動かす。停止後の通常描画で再配置する。
+
+右クリックから「エッジを実体化」、実体化済みなら「実体化したノードへ」。作成時は面を移らず状態表示で知らせ、一回の undo で戻せる。実体化 node の「元のエッジへ」は、参照するエッジごとに項目を出し、その面へ移動・選択・中央表示する。常設操作部品は追加しない。読み取り専用では実体化・色変更・削除だけを除く。
+
+部分読み込みでは view 情報 `externalReifiedTargets` が外の実体化 node の名前と details を返す。外の node を map の読み込み済み状態に混ぜない。実体化と範囲外への移動は alias と同じ部分読み込みの拒否経路を使う。外にある元のエッジは `externalReifyingEdges` に項目を持ち、移動の拒否理由を表示する。
+
+検証: [edge_details_reification.spec.js](../../beta/tests/e2e/edge_details_reification.spec.js)、[edge_details.test.ts](../../beta/tests/unit/edge_details.test.ts)、既存の詳細・Markdown プレビュー試験。
+
+印は持ち主の node またはエッジの当たりに含め、ホバー・クリック・右クリックに共通で使う。5 px 未満で隠した印は当たりにも含めない。直接描画・SVG とも、折り畳みの印・行・node 本体、node の詳細の印、エッジのラベルと詳細の印、線の順に優先する。SVG のラベルと印の当たりは全ての線より上、node 本体より下に置き、ポインタのカーソルを使う。Lane の見出しの印も同じ規則に従う。
+
+Lane のレーンは `childrenOnScope(state.nodes, state.rootId, root, rootId)` でこの面に載る子だけから導く。「表示しない GraphLink」の対象となる子孫も、そのレーンの部分木に限る。folder のレーンの内部は表示しない。Disperse の配置対象の収集にも `childrenOnScope` を使う。下の面のエッジの実体化で作る `edgeOutsideScope: true` の scope は、6 つの View のいずれでも元の面の node 集合を変えない。

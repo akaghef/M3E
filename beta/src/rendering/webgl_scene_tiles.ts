@@ -26,6 +26,9 @@ export interface PaintCommand {
   ownerId?: string;
   groupId?: string;
   scatterLinkId?: string;
+  /** The shared details mark; preserved when a position frame translates its paint. */
+  detailsIndicator?: true;
+  indicatorFraction?: number;
   marker?: { end: "start" | "end"; localBounds: PaintBounds; pad: number; refX: number; refY: number; scale: number; orient: string };
   /** False for associated edge labels; those stay visible during node editing. */
   editorBody?: boolean;
@@ -70,16 +73,18 @@ export function sceneWorldBounds(box: PaintBounds, width: number, height: number
 export function replaceNodePaint(scene: PaintScene, updates: PaintScene, ids: Set<string>): PaintScene {
   const byId = new Map<string, PaintCommand[]>();
   updates.commands.forEach((command) => {
-    if (!command.nodeId) return;
-    const bucket = byId.get(command.nodeId) || [];
-    bucket.push(command); byId.set(command.nodeId,bucket);
+    const owner = command.ownerId || command.nodeId;
+    if (!owner) return;
+    const bucket = byId.get(owner) || [];
+    bucket.push(command); byId.set(owner,bucket);
   });
   const inserted = new Set<string>();
   const commands = scene.commands.flatMap((command) => {
-    if (!command.nodeId || !ids.has(command.nodeId)) return [command];
-    if (inserted.has(command.nodeId)) return [];
-    inserted.add(command.nodeId);
-    return byId.get(command.nodeId) || [];
+    const owner = command.ownerId || command.nodeId;
+    if (!owner || !ids.has(owner)) return [command];
+    if (inserted.has(owner)) return [];
+    inserted.add(owner);
+    return byId.get(owner) || [];
   });
   byId.forEach((paint,id) => { if (!inserted.has(id)) commands.push(...paint); });
   return {commands};

@@ -300,3 +300,11 @@ it('retains reordered owner ranks through later node and edge paint replacement'
   scene=tiles.updateNodePaint({commands:[b]},new Set(['n1']));
   expect(scene.commands).toEqual([nextEdge,a,b,c]);
 });
+
+it("replaces edge-owned marks before tiles exist, retaining unrelated node paint", () => {
+  const node = label(0);
+  const shaft = { ...label(1), nodeId: undefined, ownerId: "edge:e", text: "shaft" };
+  const mark = { ...shaft, text: "mark", detailsIndicator: true };
+  expect(replaceNodePaint({ commands: [shaft, mark, node] }, { commands: [shaft] }, new Set(["edge:e"])).commands).toEqual([shaft, node]);
+  expect(replaceNodePaint({ commands: [shaft, node] }, { commands: [shaft, mark] }, new Set(["edge:e"])).commands).toEqual([shaft, mark, node]);
+});

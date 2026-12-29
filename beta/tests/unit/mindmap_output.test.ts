@@ -61,3 +61,14 @@ describe("Mindmap Format", () => {
     expect(formatMindmap("MF-MS", page)).toContain('subgraph s0["Parent"]');
   });
 });
+
+it("MF-T returns edge details/attributes only when requested, and reified references unconditionally", () => {
+  const relation = { ...page.relations[0]!, details: "Line one\nLine two", attributes: { "misc:key": "value" }, reified_uri: `${root.uri}/nodes/n_reified` };
+  const selected = { ...page, properties: ["details", "attributes"] as const, relations: [relation, { ...relation, uri: `${root.uri}/links/empty`, details: "", attributes: {}, reified_uri: undefined }] };
+  expect(decode(formatMindmap("MF-T", selected))).toMatchObject({ details: { r1: relation.details }, attributes: { r1: relation.attributes }, reified: { r1: "n_reified" } });
+  const encoded = decode(formatMindmap("MF-T", selected)) as Record<string, any>;
+  expect(encoded.details).not.toHaveProperty("r2"); expect(encoded.attributes).not.toHaveProperty("r2");
+  const bare = decode(formatMindmap("MF-T", { ...selected, properties: [] })) as Record<string, unknown>;
+  expect(bare.reified).toEqual({ r1: "n_reified" }); expect(bare).not.toHaveProperty("details"); expect(bare).not.toHaveProperty("attributes");
+  expect(decode(formatMindmap("MF-T", page))).not.toHaveProperty("reified");
+});

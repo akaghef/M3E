@@ -1,5 +1,7 @@
 "use strict";
 
+import { remapReifiedAttributes } from "../shared/edge_details";
+
 import { edgeScopeProblems } from "../shared/scope_plane";
 import fs from "fs";
 import os from "os";
@@ -479,7 +481,8 @@ class RapidMvpModel {
       const id = newId();
       linkRemap.set(key, id);
       linkRemap.set(link.id, id);
-      links[id] = { ...clone(link), id, sourceNodeId: remap.get(link.sourceNodeId)!, targetNodeId: remap.get(link.targetNodeId)! };
+      const copied = clone(link);
+      links[id] = { ...copied, attributes: remapReifiedAttributes(copied.attributes, remap), id, sourceNodeId: remap.get(link.sourceNodeId)!, targetNodeId: remap.get(link.targetNodeId)! };
     }
     const scopes: NonNullable<AppState["scopes"]> = {};
     const ownedScopes: [string, NonNullable<AppState["scopes"]>[string]][] = [];

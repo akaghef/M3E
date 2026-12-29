@@ -1,3 +1,4 @@
+import { reifiedNodeId, edgeDetailsTitle } from "./edge_details";
 /**
  * Scope view: the part of a map that belongs to one scope.
  *
@@ -53,6 +54,8 @@ export interface ScopeViewInfo {
   omittedLinks: number;
   /** Targets of included alias nodes that are not in the view. */
   externalAliasTargets: Record<string, { text: string }>;
+  externalReifyingEdges?: Record<string, Array<{ id: string; title: string }>>;
+  externalReifiedTargets?: Record<string, { text: string; details: string }>;
   /**
    * Included nodes that something outside the view points at: alias nodes that are not
    * loaded, or GraphLinks that were left out. Deleting such a node would leave those behind.
@@ -209,6 +212,16 @@ export function extractScopeView(state: AppState, scopeRootId: string): { state:
     }
   }
 
+  const externalReifyingEdges: Record<string, Array<{ id: string; title: string }>> = {};
+  const externalReifiedTargets: Record<string, { text: string; details: string }> = {};
+  for (const link of Object.values(state.links ?? {})) {
+    const id = reifiedNodeId(link, nodes);
+    if (!included(link.sourceNodeId) || !included(link.targetNodeId)) {
+      if (id && included(id)) (externalReifyingEdges[id] ??= []).push({ id: link.id, title: edgeDetailsTitle({ ...link, extensions: [] }, nodes) });
+      continue;
+    }
+    if (id && !included(id)) externalReifiedTargets[id] = { text: nodes[id]!.text, details: nodes[id]!.details ?? "" };
+  }
   const out: Bag = {};
   let omittedLinks = 0;
   const source = state as unknown as Bag;
@@ -272,6 +285,8 @@ export function extractScopeView(state: AppState, scopeRootId: string): { state:
       ...(Object.keys(partialChildren).length > 0 ? { partialChildren } : {}),
       omittedLinks,
       externalAliasTargets,
+      externalReifiedTargets,
+      externalReifyingEdges,
       outsideReferences,
     },
   };

@@ -51,6 +51,9 @@ export interface DirectNode {
 }
 
 export interface DirectEdge {
+  indicator?: import("./details_indicator").EdgeIndicatorPlacement | null;
+  hasDetails?: boolean;
+  zoom?: number;
   progress?: number;
   labelBackground?: boolean;
   labelCaption?: string;

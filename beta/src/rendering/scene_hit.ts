@@ -1,3 +1,4 @@
+import { edgeLabelBox, detailsIndicatorVisible } from "./details_indicator";
 import type { DirectEdge, DirectNode, DirectPart } from "./direct_types";
 import type { CollapseHit } from "./common_scene_paint";
 import { samplePath } from "./paint_factory";
@@ -94,6 +95,18 @@ export function hitTestDirect(
   }
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     if (inNode(point.x, point.y, nodes[index]!)) return { kind: "node", nodeId: nodes[index]!.id };
+  }
+  for (let index = nodes.length - 1; index >= 0; index--) {
+    const node = nodes[index]!;
+    if (node.hasDetails && detailsIndicatorVisible(node.zoom ?? 1) && inRect(point.x, point.y, { x: node.visual.x - 34, y: node.visual.y - 4, w: 16, h: 16 })) return { kind: "node", nodeId: node.id };
+  }
+  // Labels are part of the edge hit area. Nodes above have priority over both label and shaft.
+  for (let index = edges.length - 1; index >= 0; index--) {
+    const edge = edges[index]!;
+    const label = edge.kind === "graph-link" ? edgeLabelBox(edge) : null;
+    const mark = edge.hasDetails && detailsIndicatorVisible(edge.zoom ?? 1) ? edge.indicator : null;
+    if (mark && inRect(point.x, point.y, { x: mark.x - 34, y: mark.y - 4, w: 16, h: 16 })) return { kind: edge.kind, edgeId: edge.id };
+    if (label && inRect(point.x, point.y, label)) return { kind: edge.kind, edgeId: edge.id };
   }
   // The nearest edge wins. At equal distance the later one, which is painted on top.
   let best: DirectEdge | null = null;

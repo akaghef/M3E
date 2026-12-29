@@ -24,6 +24,9 @@ export interface MindmapRelation {
   label?: string;
   relation_type?: string;
   direction?: string;
+  details?: string;
+  attributes?: Record<string, unknown>;
+  reified_uri?: string;
 }
 
 export const MINDMAP_PROPERTIES = [
@@ -86,9 +89,14 @@ function asToon(page: MindmapPage): string {
           const value = property === "text" ? node.text ?? ref.name : node[property];
           return [get(ref.uri), property === "scope" && typeof value === "string" ? get(value) : value];
         });
+    if (property === "details" || property === "attributes") values.push(...page.relations.flatMap((edge, index) => {
+      const value = edge[property];
+      return value && (typeof value !== "object" || Object.keys(value).length) ? [[`r${index + 1}`, value]] : [];
+    }));
     const selected = values.filter(([, value]) => value !== undefined);
     if (selected.length) fields[property] = Object.fromEntries(selected);
   }
+  const reified = Object.fromEntries(page.relations.flatMap((edge, index) => typeof edge.reified_uri === "string" ? [[`r${index + 1}`, persistentId(edge.reified_uri)]] : []));
   return encodeToon({
     format: "M3E.TOON.v1",
     map: persistentId(mapUri),
@@ -105,6 +113,7 @@ function asToon(page: MindmapPage): string {
       relations: page.relations.map((edge, index) => `r${index + 1}:${get(edge.source_uri)}->${get(edge.target_uri)}`),
     } : {}),
     ...fields,
+    ...(Object.keys(reified).length ? { reified } : {}),
   });
 }
 

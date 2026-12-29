@@ -12,7 +12,7 @@ M3E MCPは既存BetaサーバーとCoreへのアダプターである。Nodeの�
 
 `m3e_get` でMap一覧、検索、必要な状態を取得できる。対象が既知なら `m3e_context` の `enter` で参加し、初期状態・revision・Focus・通知開始位置を取得する。Focusは一つ、購読は複数。Resourceの読み取りやメンション選択だけでは参加しない。
 
-`m3e_create` はNode生成・部分木コピー・MF-H一括作成・画像ファイルからの画像node作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
+`m3e_create` はNode生成・部分木コピー・MF-H一括作成・画像ファイルからの画像node作成・relation edge作成、`m3e_update` は内容変更・移動・scopen / unscopen、`m3e_delete` は指定対象の削除（relation edgeのURIを指定した場合はそのrelation edgeだけ）を担う。relation edgeは同じMap内の2 Nodeを結ぶ非木の関係で、親子の所有を変えない。既存relation edgeのラベル・種別・方向・詳細情報・attribute は `m3e_update(kind="link")` で変更できる。`m3e_feedback` は5W1Hの改善記録を保存する。具体的な引数・制約はToolのSchemaを正本とする。
 
 通常の連続操作では、取得済みのContextを利用する。Coreの確定応答を保存の根拠とし、続けて必要な操作に進む。表示上の受入や元症状の確認が必要なタスクでは、別途実画面を検証する。
 
@@ -114,3 +114,13 @@ CodexではSkillとM3E専用AGENTS.mdがない新規SessionでTool発見、操�
 メンション検索はアプリ専用Toolであり、モデルから直接使うToolと区別する。[OpenAI MCP拡張](https://developers.openai.com/plugins/build/extensions)および[Composer Mentions仕様](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#composer-at-mentions)を利用する。MCPのプロトコル世代によって購読方式が異なるため、導入済みクライアントと互換性のあるSDK・Capabilityを選ぶ。
 
 完了条件と実際の確認結果は[α1タスク](../tasks/mcp-alpha1.md)に記録する。
+
+## エッジの詳細情報と実体化
+
+`m3e_create(kind="link")` と `m3e_update(kind="link")` は `details` と `attributes`（merge patch）を受ける。`details: null` または空文字で本文を消す。`import_structure` の `links[]` も `details` と `attributes` を受ける。`m3e_get(kind="state")` はエッジ URI を JSON で直接読め（この場合の既定形式も JSON）、map/scope の読み出しでは `properties: ["details", "attributes"]` で本文と属性を返す。
+
+`m3e_create(kind="reify", target=<エッジの URI>, parent?)` は一つの Command で実体化する。返す `reified_uri` が代表する node の URI で、既に存在する場合はその node を返す。省略時の置き場は [Database_Spec 3.4](../03_Spec/Database_Spec.md#34-edge)。MCP と viewer は同じ純粋操作を使い、保存時の帯域・権限検査を共用する。
+
+実体化済みエッジの `m3e_get` は `reified_uri` と参照先の `details` を返す。`m3e_update(kind="link", details=...)` も参照先を書き換える。`attributes` で実体化済みのエッジへ `m3e:details` を書く要求、または `m3e:relationEdge:reified/` の欄を直接書く要求は、二重の正本や参照の付け替えを防ぐため拒否する。
+
+node の `details` は `m3e_create(kind="node")`、`m3e_update(kind="content")` と `batch_content` で設定できる。null または空で消す。alias の詳細は参照先のものなので、alias 自身への details patch は拒否する。

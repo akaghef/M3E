@@ -176,6 +176,12 @@ workspace > map > scope > node
 | `attributes` | 【実装済み】持つ（format 2） | 持つ |
 | `extensions` | 【実装済み】持つ（10.4） | 【実装済み】持つ（10.4） |
 
+【実装済み】relation edge の詳細情報は、実体化前は組み込み attribute `m3e:details` に置く。実体化後は、拡張 `m3e:relationEdge:reified@1` の必須欄 `node`（`nodeRef`、key は `m3e:relationEdge:reified/node`）が指す node の `details` だけを正本とする。実体化は本文を移してエッジの `m3e:details` を消し、node の作成・参照・拡張の付与を一つの Command にする。label・relationType・向き・線種・色・port・ほかの attribute は線に残す。親子の線は対象外。
+
+【実装済み】実体化 node の初期名は「始点の名前 → 終点の名前」で、向きにより `→ / ← / ↔ / —` を使う。40 字以内の label は括弧付きで末尾に付ける。端点の名前と空白の処理は [Render_Pipeline §8](Render_Pipeline.md#8-details-のホバープレビュー) の見出しと同じ関数を使う。作成後の名前は独立し、両端や label の変更には追従しない。存在する参照先があれば再実体化は同じ node を返す。エッジを消しても node は残り、node を消してもエッジは残る。参照先が無い場合は未実体化として扱い、再実体化できる。
+
+【実装済み】置き場は指定された `parent` の子。省略時はエッジの面の scope root を N とし、N の子にある `m3e:reified-edges = "1"` の scope F を使う。無ければ「〈N の名前〉のエッジ」という folder を作る。F は N が map root でなければ `edgeOutsideScope: true`、map root なら通常の子である。実体化 node は F の子。両端の面が違えば始点の面を使う。面の帯域や書き込み権限は通常の node 作成と同じ Command 検査を通す。
+
 - `connectionId`（edge の `id`）は、parent edge と relation edge をまたいで一意である。
 - ある node の子は、`source` がその node である parent edge を集め、`ord` で並べたものである。子の配列は保存しない。
 - 【決定】（akaghef、2026-11-19、操作の代数の要件 8 節）兄弟順キー `ord` の規則:
@@ -570,7 +576,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 |---|---|---|
 | `nodeType` | node | `m3e:nodeType:task`、`m3e:nodeType:agent`、`m3e:nodeType:image` |
 | `parentEdge` | parent edge | `m3e:parentEdge:polarity` |
-| `relationEdge` | relation edge | （まだ例が無い） |
+| `relationEdge` | relation edge | `m3e:relationEdge:reified` |
 
 - 定義はレコード `extensionDef` である:
 
@@ -585,7 +591,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 
 - key は `name` と `version` の組である。同じ名前の複数の版が並んで存在できる。
 - 【実装済み】同じ `name`・`version` で中身が違う定義は CONFLICT にする。`misc:` も例外にしない。
-- 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、`m3e:nodeType:image@1` と `m3e:nodeType:agent-icon@1`）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
+- 【実装済み】検査が読む定義は、workspace のレコード `extensionDef` と、code に組み込んだ定義（`beta/src/shared/record_model/builtin_defs.ts`、`m3e:nodeType:image@1`・`m3e:nodeType:agent-icon@1`・`m3e:relationEdge:reified@1`）の両方である。組み込みの定義はレコードにせず、どの workspace でも効く。同じ `name`・`version` で中身が違うレコードは CONFLICT にする。
 - 【実装済み】`m3e:nodeType:money`・`m3e:nodeType:task`・`m3e:nodeType:taskList` の定義も code にあるが、この検査には入れない。viewer が欄の値を文字列で書くからである。`task` と `taskList` の欄は、MCP の書き込みが形を検査する（[Task_Node.md](./Task_Node.md) 6 節）。
 - 【決定】`fields[].default`: 拡張を付ける Command の中で、required の欄の値が無ければ、server が `default` の値で埋めてから検査する。埋めた値は、その Command の ops に入る。
 - 【決定】`fields[].ref`（型が `nodeRef` の欄）: 参照先の node が、`ref` に書いた拡張を `extensions` に持つことを求める。参照先が無いときは broken として扱い、保存は許す。
@@ -617,6 +623,8 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 
 - `m3e:nodeType:task`: 欄は `status`（enum: `open`・`in_progress`・`blocked`・`done`・`dropped`、required、default `open`）、`assignee`（`list<nodeRef>`。人か agent の node を指す。アカウントは、その node から引く）、`due`（time）、`priority`（int。小さいほど高い）、`doneCondition`（string）。待ち合わせは relationType `m3e:blocks` の relation edge で表す。画面の語、順の規則、一覧、MCP の操作は [Task_Node.md](./Task_Node.md)。
 - `m3e:parentEdge:polarity`: 欄 `value` に `preserve`（既定）か `invert`（key は `m3e:parentEdge:polarity/value`）。node の有効な極性はキャッシュ（9 節）。alias の有効な極性は、alias が置かれた位置の経路で決める案を推す。
+
+- 【実装済み】`m3e:relationEdge:reified`: relation edge に付く組み込み拡張。必須欄 `node` は `nodeRef`。詳細の正本と削除時の意味は [3.4](#34-edge) に従う。付与は実体化の Command に限り、MCP の attributes patch から参照を直接書き換えない。
 
 ### 10.6 描画の宣言
 
@@ -1035,6 +1043,8 @@ Rapid と Deep は workload が違う。
 - データを物理的に共有するかどうか（copy-on-write）は、database の実装の選択である。意味は変わらない。
 
 「写した後も、元の変更に追従する」という選択肢は置かない。追従させたいなら、それは同じ実体であり、出現を増やす（JA1）を使う。
+
+【実装済み】実体化 node への参照にも JA4 を適用する。写す範囲に実体化 node があれば新しい node へ付け替え、外にあれば同じ node を共有する。`m3e:reified-edges` の値は ID ではなく `"1"` なので、面のコピーでも置き場の印をそのまま使える。
 
 #### 同一性と範囲の組み合わせ
 

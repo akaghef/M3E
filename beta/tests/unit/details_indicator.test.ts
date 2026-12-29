@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { detailsIndicatorPaint, detailsIndicatorVisible, syncDetailsIndicatorNodes } from "../../src/rendering/details_indicator";
+import { placeEdgeDetailsIndicators, edgeDetailsIndicatorBox, indicatorRect, detailsIndicatorPaint, detailsIndicatorVisible, syncDetailsIndicatorNodes } from "../../src/rendering/details_indicator";
 import { commonNodePaint } from "../../src/rendering/common_scene_paint";
-import { nodePaintCommands } from "../../src/rendering/direct_scene";
+import { edgeCommands, nodePaintCommands } from "../../src/rendering/direct_scene";
 import { DEFAULT_THEME, DIRECT_THEMES } from "../../src/rendering/paint_factory";
 import type { DirectNode } from "../../src/rendering/direct_types";
 import { renderNode } from "../../src/shared/node_draw_svg";
@@ -74,6 +74,35 @@ describe("common details indicator", () => {
     const extra = marked.svg.slice(plain.svg.length);
     expect(extra).toContain('class="node-details-indicator"');
     expect(extra).toContain('pointer-events="none"');
-    expect(extra).not.toContain("data-node-id");
+    expect(extra).toContain('data-node-id="n"');
+    expect(extra).toContain('class="details-indicator-hit"');
+    expect(extra).toContain('pointer-events="all"');
   });
+});
+
+test("edge placement keeps clear preferred positions, searches the line, and suppresses blocked marks", () => {
+  const edge = { id: "e", d: "M 0 0 L 400 0", hasDetails: true, label: "Label", labelX: 200, labelY: -30 };
+  const preferred = edgeDetailsIndicatorBox(edge)!;
+  expect(placeEdgeDetailsIndicators([edge], []).get("e")).toEqual(preferred);
+  const moved = placeEdgeDetailsIndicators([edge], [indicatorRect(preferred)]).get("e")!;
+  expect(moved.fraction).toBe(.5);
+  expect(placeEdgeDetailsIndicators([edge], [{ x: -100, y: -100, w: 600, h: 200 }]).get("e")).toBeNull();
+  const other = { ...edge, id: "other" };
+  const placements = placeEdgeDetailsIndicators([edge, other], []);
+  expect(placements.get("e")).toEqual(preferred);
+  expect(placements.get("other")!.fraction).toBe(.5);
+  const a = indicatorRect(placements.get("e")!), b = indicatorRect(placements.get("other")!);
+  expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+  const blockedLabel = { ...other, id: "label", hasDetails: false, label: "Blocking label", labelX: preferred.x - 26, labelY: preferred.y + 10 };
+  expect(placeEdgeDetailsIndicators([edge, blockedLabel], []).get("e")).not.toEqual(preferred);
+});
+
+
+test("edge marks clear the entire painted label including its caption", () => {
+  const edge = { id:"caption", kind:"graph-link" as const, sourceNodeId:"a", targetNodeId:"b", d:"M 0 100 L 600 100", width:2, color:DEFAULT_THEME.line,
+    hasDetails:true, label:"Name", labelCaption:"A longer caption above the label", labelX:300, labelY:70 };
+  const placement = placeEdgeDetailsIndicators([edge], []).get(edge.id)!;
+  const label = edgeCommands(edge, "tree", DEFAULT_THEME).find(c => c.kind === "path" && c.bounds.height === 34)!.bounds;
+  const mark = indicatorRect(placement);
+  expect(mark.x + mark.w).toBeLessThanOrEqual(label.x);
 });

@@ -3307,7 +3307,8 @@
         cursor: pointer;
       }
 
-      #canvas[data-details-indicators="hidden"] .node-details-indicator { display: none; }
+      #canvas[data-details-indicators="hidden"] .node-details-indicator,
+      #canvas[data-details-indicators="hidden"] .details-indicator-hit { display: none; }
 
       .markdown-preview-body h1,
       .markdown-preview-body h2,
@@ -4343,3 +4344,5 @@
 .m3e-field-choices label:focus-within { background: var(--accent-soft); }
 .m3e-field-choices input { width: 1em; height: 1em; margin: 0; accent-color: var(--accent); }
 .m3e-field-choices p { margin: 0; padding: 0.3em; color: var(--muted); }
+
+.graph-link-label-hit, .details-indicator-hit { cursor: pointer; }

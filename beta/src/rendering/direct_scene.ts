@@ -1,3 +1,4 @@
+import { edgeLabelBox, detailsIndicatorPaint, detailsIndicatorVisible } from "./details_indicator";
 import { AUTHORED_COLORS } from "../shared/design_tokens";
 import { prepareNodePresentation, type NodePresentation } from "./node_presentation";
 import type { RenderEdge, RenderGroupBoundary, RenderNode, RenderSnapshot } from "./webgl_projection";
@@ -183,9 +184,7 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
       const caption = edge.labelCaption;
       const captionWidth = caption ? labelWidth(caption, 10, 600) : 0;
       const extra = caption ? 15 : 0;
-      const pillW = Math.max(48, Math.ceil(Math.max(textWidth, captionWidth)) + 18);
-      const pillX = edge.labelX - pillW / 2;
-      const pillY = edge.labelY - 14 - extra;
+      const { x: pillX, y: pillY, w: pillW } = edgeLabelBox(edge)!;
       commands.push(pathCommand(roundRectPath(pillX, pillY, pillW, 19 + extra, 9.5), paintStyle({
         fill: theme.panel, stroke: theme.rule, width: 1.2,
       }), { x: pillX, y: pillY, width: pillW, height: 19 + extra }, {
@@ -203,7 +202,16 @@ export function edgeCommands(edge: DirectEdge, surface: DirectSurface, theme: Di
       scatterLinkId: scatterLink,
     }));
   }
-  if (scatterLink) for (const command of commands) command.ownerId = edgePaintOwner(edge);
+  if (edge.hasDetails && detailsIndicatorVisible(edge.zoom ?? 1)) {
+    const box = edge.indicator;
+    if (box) for (const command of detailsIndicatorPaint(box, theme)) {
+      // Keep the chosen label offset or path fraction during Disperse position frames.
+      if (scatterLink) command.scatterLinkId = scatterLink;
+      command.indicatorFraction = edge.indicator?.fraction;
+      commands.push(command);
+    }
+  }
+  if (scatterLink || edge.hasDetails) for (const command of commands) command.ownerId = edgePaintOwner(edge);
   return commands;
 }
 

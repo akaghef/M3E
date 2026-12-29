@@ -57,8 +57,13 @@ test('Disperse updates a labelled GraphLink in stable slots, including its end m
     { ...common, kind: 'path', path: 'M0 1L10 6L0 11Z', nodeId: 'b', marker: { end: 'end', refX: 10, refY: 6,
       localBounds: common.bounds, scale: 1, pad: 3, orient: 'auto' } }
   );
+  const mark = { ...common, kind: 'path' as const, path: 'M60 0L61 0', detailsIndicator: true as const, indicatorFraction: .2 };
+  scene.paintScene!.commands.unshift(mark);
   const frame = dispersePositionFrame(scene, layout, force)!;
   const [start, end] = frame.scene.graphLinks[0].points;
+  const movedMark = frame.scene.paintScene!.commands[0]!;
+  expect(movedMark.matrix[4]).toBeCloseTo((start.x - 36) * .8 + (end.x - 150) * .2);
+  expect(movedMark.matrix[5]).toBeCloseTo(start.y * .8 + end.y * .2);
   const [shaft, label, marker] = frame.scene.paintScene.commands.slice(-3);
   expect(shaft.path).toBe(`M${start.x} ${start.y}L${end.x} ${end.y}`);
   expect(label.x! + label.matrix[4]).toBeCloseTo((start.x + end.x) / 2);

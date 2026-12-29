@@ -74,6 +74,8 @@ MCP の引数は、成果物を依頼する MF 指定とは別の契約を持つ
 
 整形本文は MCP のテキスト応答で受け取る。MF-T は `map` と `ids` に元の識別子を一度ずつ載せ、`tree` で `親->子` を兄弟順に示す。ページ内の短い参照は `n1` から始まる。map の root node を指す参照は `m`。 `scopes` に含まれる参照は scope、`r1` などは relation edge、その他の `n*` は node として、識別子を URI に戻せる。`anchors` はページ外で参照される親や端点を示す。`relations` は `r1:n1->n2` の形で端点を示す。relation edge の描画方向は `direction` を要求した場合に取得する。
 
+MF-T で `properties` に `details` または `attributes` を指定すると、node と同じ欄に relation edge の空でない値を `r1` などの参照で返す。実体化済みのエッジがページにあれば、`properties` にかかわらず `reified: { r1: <実体化 node の永続 ID> }` を返す。該当するエッジが無ければ `reified` 欄は出さない。
+
 `properties` の既定は `["text"]`。明示した配列の項目を返し、`[]` で構造だけを返す。本文を選んでいない図やテキストの木では短い参照を表示する。MF-L と MF-MM は本文を表示できる。MF-ME と MF-MS では edge のラベルと relation edge の描画方向も表示できる。詳細や属性を選ぶ場合は MF-T か JSON を指定する。選べる項目は `text`、`node_type`、`details`、`note`、`attributes`、`link`、`certainty`、`collapsed`、`scope`、`target_uri`、`alias_access`、`is_broken`、`edge_label`、`relation_label`、`relation_type`、`direction`。JSON で scope 付属データや従来の詳細応答が必要なら `format: "json", properties: "all"` を指定する。
 
 revision、返却範囲の件数、継続位置は構造化応答で得る。後続ページでも同じ探索指定を使い、revision が変わったときはページを取り直す。選択したプロパティが応答上限を超える場合は、件数を黙って変えず、`limit` やプロパティを絞れるようエラーを返す。

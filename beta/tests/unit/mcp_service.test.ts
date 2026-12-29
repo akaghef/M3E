@@ -48,6 +48,61 @@ describe("M3E MCP semantic service", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  test("edge details, reification, forwarded writes, node details and guarded patches", () => {
+    const a = model.addNode(model.state.rootId, "A"), b = model.addNode(model.state.rootId, "B");
+    const alias = model.addAlias(model.state.rootId, a);
+    model.saveToSqlite(dbPath, mapId);
+    const context = enter();
+    const call = (tool: string, args: Record<string, unknown>) => service.call(tool, { ...args, context_id: context.context_id });
+    const made = call("m3e_create", { kind: "link", source: nodeUri(a), target: nodeUri(b), details: "**body**", attributes: { "misc:keep": "yes" } });
+    expect(made.ok).toBe(true);
+    const edgeUri = made.created[0].uri;
+    expect(call("m3e_update", { kind: "link", target: edgeUri })).toMatchObject({ ok: false, error: { message: "Supply a relation edge label, relation type, direction, details or attributes." } });
+    const read = () => call("m3e_get", { kind: "state", target: edgeUri, properties: ["details", "attributes"] });
+    expect(read().links[0]).toMatchObject({ details: "**body**", attributes: { "misc:keep": "yes" } });
+    expect(call("m3e_update", { kind: "link", target: edgeUri, attributes: { "misc:drop": "gone" } }).ok).toBe(true);
+    expect(call("m3e_update", { kind: "link", target: edgeUri, attributes: { "misc:drop": null } }).ok).toBe(true);
+    const reified = call("m3e_create", { kind: "reify", target: edgeUri });
+    expect(reified.ok).toBe(true);
+    expect(read().links[0]).toMatchObject({ reified_uri: reified.reified_uri, details: "**body**" });
+    const toon = call("m3e_get", { kind: "state", target: mapUri(), depth: 20, format: "MF-T", properties: ["details", "attributes"] });
+    expect(toon.mindmap.relations[0]).toMatchObject({ reified_uri: reified.reified_uri, details: "**body**", attributes: { "misc:keep": "yes" } });
+
+    expect(read().links[0].attributes).not.toHaveProperty("m3e:details");
+    expect(call("m3e_create", { kind: "reify", target: edgeUri })).toMatchObject({ ok: true, committed: false, reified_uri: reified.reified_uri });
+    expect(call("m3e_update", { kind: "link", target: edgeUri, details: "moved" }).ok).toBe(true);
+    expect(read().links[0].details).toBe("moved");
+    for (const attributes of [{ "m3e:details": "bad" }, { "m3e:relationEdge:reified/node": a }, { "m3e:relationEdge:reified/node": null }]) {
+      const refusal = call("m3e_update", { kind: "link", target: edgeUri, attributes });
+      expect(refusal).toMatchObject({ ok: false, error: { code: "INVALID_OPERATION" } });
+      expect(refusal.error.message).not.toMatch(/[ぁ-んァ-ヶ一-龯]/u);
+    }
+    expect(call("m3e_update", { kind: "link", target: edgeUri, details: null }).ok).toBe(true);
+    expect(read().links[0].details).toBe("");
+    expect(call("m3e_update", { kind: "content", target: nodeUri(alias), details: "no" })).toMatchObject({ ok: false, error: { code: "INVALID_OPERATION" } });
+    expect(call("m3e_update", { kind: "batch_content", command_id: "refused-details-batch", updates: [{ target: nodeUri(a), details: "must not persist" }, { target: nodeUri(alias), details: null }] })).toMatchObject({ ok: false, error: { code: "INVALID_OPERATION" } });
+    expect(loaded().state.nodes[a]!.details).toBe("");
+    expect(call("m3e_update", { kind: "batch_content", command_id: "details-batch", updates: [{ target: nodeUri(a), details: "A details" }, { target: nodeUri(b), details: "B details" }] }).ok).toBe(true);
+    expect(loaded().state.nodes[a]!.details).toBe("A details");
+    expect(call("m3e_update", { kind: "content", target: nodeUri(a), details: "" }).ok).toBe(true);
+    const node = call("m3e_create", { kind: "node", text: "New", details: "New details" });
+    expect(node.ok).toBe(true);
+    expect(call("m3e_get", { kind: "state", target: node.created[0].uri }).nodes[0].details).toBe("New details");
+    expect(call("m3e_delete", { target: reified.reified_uri }).ok).toBe(true);
+    expect(read().links[0]).not.toHaveProperty("reified_uri");
+    expect(call("m3e_create", { kind: "reify", target: edgeUri, parent: nodeUri(a) }).ok).toBe(true);
+  });
+
+  test("import_structure links keep details and attributes", () => {
+    const context = enter();
+    const result = service.call("m3e_create", { kind: "import_structure", context_id: context.context_id, import_key: "edge-details-import", structure: {
+      roots: ["r"], nodes: [{ id: "r", title: "Imported", parent: null, children: ["a", "b"] }, { id: "a", title: "A", parent: "r", children: [] }, { id: "b", title: "B", parent: "r", children: [] }],
+      links: [{ source: "a", target: "b", details: "Imported body", attributes: { "misc:keep": "yes" } }],
+    } });
+    expect(result.ok).toBe(true);
+    expect(Object.values(loaded().state.links!)[0]!.attributes).toEqual({ "m3e:details": "Imported body", "misc:keep": "yes" });
+  });
+
   test("state uses independent scope and parent-edge depths, including siblings on the outer scope", () => {
     const root = model.state.rootId;
     const scope = model.addNode(root, "Scope A");

@@ -113,8 +113,9 @@ import {
   worldToScreen,
 } from "./webgl_projection";
 import { collectDirectScene } from "./direct_surface";
+import { edgeDetailsTitle, resolveEdgeDetailsPreview, reifiedNodeId, reifyEdge, relationEdgeScope, ReifyEdgeError } from "../shared/edge_details";
 import { resolveNodeDetailsPreview } from "../shared/node_details_preview";
-import { detailsIndicatorVisible, syncDetailsIndicatorNodes, detailsIndicatorPaint } from "../rendering/details_indicator";
+import { detailsIndicatorVisible, syncDetailsIndicatorNodes, placeEdgeDetailsIndicators, indicatorRect, edgeDetailsIndicatorSvg, edgeLabelBox } from "../rendering/details_indicator";
 import { connectionOf, emptyPaintInput, extensionAttributeKeys, fieldPainter, ownDrawing, ownLabelBox, ownNodeMeasure, resolvePainter, type LabelBox, type NodePaintInput } from "../rendering/node_draw_registry";
 import { paintSvg } from "../rendering/paint_svg";
 import { SvgPictures } from "../rendering/svg_pictures";
@@ -432,7 +433,13 @@ const MARKDOWN_HOVER_OPEN_DELAY_MS = 400;
 const MARKDOWN_HOVER_CLOSE_DELAY_MS = 300;
 const MARKDOWN_PREVIEW_CACHE_TTL_MS = 10_000;
 let markdownPreviewMode: MarkdownPreviewMode | null = null;
-let markdownPreviewNodeId: string | null = null;
+type DetailsPreviewTarget = { kind: "node"; nodeId: string } | { kind: "edges"; linkIds: readonly string[] };
+let markdownPreviewTarget: DetailsPreviewTarget | null = null;
+function previewsNode(id: string): boolean { return markdownPreviewTarget?.kind === "node" && markdownPreviewTarget.nodeId === id; }
+function samePreviewTarget(a: DetailsPreviewTarget | null, b: DetailsPreviewTarget | null): boolean {
+  return a?.kind === "node" ? b?.kind === "node" && a.nodeId === b.nodeId
+    : a?.kind === "edges" ? b?.kind === "edges" && a.linkIds.join("\0") === b.linkIds.join("\0") : !b;
+}
 let markdownHoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let markdownHoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
 let markdownPreviewRequestId = 0;
@@ -453,9 +460,10 @@ function cancelMarkdownHoverClose(): void {
   }
 }
 
-function syncMarkdownPreviewMode(mode: MarkdownPreviewMode | null, nodeId: string | null): void {
+function syncMarkdownPreviewMode(mode: MarkdownPreviewMode | null, target: string | DetailsPreviewTarget | null): void {
   markdownPreviewMode = mode;
-  markdownPreviewNodeId = nodeId;
+  markdownPreviewTarget = typeof target === "string" ? { kind: "node", nodeId: target } : target;
+  const nodeId = markdownPreviewTarget?.kind === "node" ? markdownPreviewTarget.nodeId : null;
   if (!markdownPreviewPanelEl) return;
   if (mode) markdownPreviewPanelEl.dataset["previewMode"] = mode;
   else delete markdownPreviewPanelEl.dataset["previewMode"];
@@ -473,19 +481,21 @@ function hideMarkdownPreview(): void {
   if (markdownPreviewPanelEl) markdownPreviewPanelEl.hidden = true;
 }
 
-function showMarkdownPreview(src: string, title: string, mode: MarkdownPreviewMode, nodeId: string, source: "details" | "file" | "manual" = "manual"): void {
+function showMarkdownPreview(src: string, title: string, mode: MarkdownPreviewMode, target: string | DetailsPreviewTarget, source: "details" | "file" | "manual" = "manual", renderBody = true): void {
   if (!markdownPreviewPanelEl || !markdownPreviewBodyEl) return;
-  syncMarkdownPreviewMode(mode, nodeId);
+  syncMarkdownPreviewMode(mode, target);
+  const nodeId = typeof target === "string" ? target : target.kind === "node" ? target.nodeId : "";
   markdownPreviewPanelEl.hidden = false;
   placeMarkdownPreview();
   markdownPreviewPanelEl.dataset.previewSource = source;
   if (markdownPreviewSwitchBtn) {
-    markdownPreviewSwitchBtn.hidden = source === "manual" || !detailsPreviewForNode(nodeId) || !markdownPreviewTargetForNode(nodeId);
+    markdownPreviewSwitchBtn.hidden = source === "manual" || !nodeId || !detailsPreviewForNode(nodeId) || !markdownPreviewTargetForNode(nodeId);
     markdownPreviewSwitchBtn.textContent = source === "file" ? "details に戻る" : "文書を開く";
   }
   markdownPreviewBodyEl.scrollTop = 0;
   const titleEl = markdownPreviewPanelEl.querySelector(".markdown-preview-title") as HTMLElement | null;
   if (titleEl) titleEl.textContent = title;
+  if (!renderBody) return;
   const mdRender = (globalThis as any).renderMarkdownInto as
     | ((target: HTMLElement, src: string, options?: { preserveBreaks?: boolean }) => Promise<void>)
     | undefined;
@@ -545,13 +555,13 @@ markdownPreviewPanelEl?.addEventListener("pointerenter", () => {
 });
 
 markdownPreviewPanelEl?.addEventListener("click", (event) => {
-  if (event.target === markdownPreviewCloseBtn || !markdownPreviewNodeId) return;
-  pinMarkdownHoverPreviewForNode(markdownPreviewNodeId);
+  if (event.target === markdownPreviewCloseBtn) return;
+  pinDetailsHoverPreview();
 });
 
 markdownPreviewSwitchBtn?.addEventListener("click", () => {
-  if (!markdownPreviewNodeId || (markdownPreviewMode !== "hover" && markdownPreviewMode !== "pinned")) return;
-  const nodeId = markdownPreviewNodeId;
+  if (markdownPreviewTarget?.kind !== "node" || (markdownPreviewMode !== "hover" && markdownPreviewMode !== "pinned")) return;
+  const nodeId = markdownPreviewTarget.nodeId;
   if (markdownPreviewPanelEl?.dataset.previewSource === "file") showNodeDetailsPreview(nodeId, markdownPreviewMode);
   else void showMarkdownFilePreviewForNode(nodeId, markdownPreviewMode);
 });
@@ -1985,7 +1995,7 @@ async function showMarkdownFilePreviewForNode(nodeId: string, mode: "hover" | "p
       relativePath: target.relativePath,
       maxBytes: String(256 * 1024),
     }, { signal: controller.signal });
-    if (requestId !== markdownPreviewRequestId || markdownPreviewNodeId !== nodeId) return;
+    if (requestId !== markdownPreviewRequestId || !previewsNode(nodeId)) return;
     markdownPreviewCache.set(key, { cachedAt: Date.now(), payload });
     const renderedTitle = `${title}${payload.truncated ? " (truncated)" : ""}`;
     showMarkdownPreview(payload.content, renderedTitle, markdownPreviewMode ?? mode, nodeId, "file");
@@ -2008,7 +2018,7 @@ function scheduleMarkdownHoverOpen(nodeId: string): void {
     return;
   }
   cancelMarkdownHoverClose();
-  if (markdownPreviewMode === "hover" && markdownPreviewNodeId === nodeId) return;
+  if (markdownPreviewMode === "hover" && previewsNode(nodeId)) return;
   markdownHoverOpenTimer = setTimeout(() => {
     markdownHoverOpenTimer = null;
     if (markdownHoverBlocked()) return;
@@ -2027,8 +2037,13 @@ function scheduleMarkdownHoverClose(): void {
   }, MARKDOWN_HOVER_CLOSE_DELAY_MS);
 }
 
+function pinDetailsHoverPreview(): void {
+  if (markdownPreviewMode !== "hover" || !markdownPreviewTarget) return;
+  cancelMarkdownHoverClose();
+  syncMarkdownPreviewMode("pinned", markdownPreviewTarget);
+}
 function pinMarkdownHoverPreviewForNode(nodeId: string): void {
-  if (markdownPreviewMode !== "hover" || markdownPreviewNodeId !== nodeId) return;
+  if (markdownPreviewMode !== "hover" || !previewsNode(nodeId)) return;
   cancelMarkdownHoverClose();
   syncMarkdownPreviewMode("pinned", nodeId);
 }
@@ -2039,36 +2054,82 @@ function eventNodeId(target: EventTarget | null): string | null {
     : null;
 }
 
-let directHoverNodeId: string | null = null;
+let directHoverTarget: DetailsPreviewTarget | null = null;
 
 /** DOM id when the SVG scene still has one; otherwise the paint hit. A row stands for its own node. */
 function paintNodeId(event: { clientX: number; clientY: number; target: EventTarget | null }): string | null {
   const target = event.target instanceof Element ? event.target : null;
-  return eventNodeId(target) ?? paintedHitNodeId(paintedHitAt(event)) ?? directPointerHit(event, target)?.nodeId ?? null;
+  const node = eventNodeId(target) ?? paintedHitNodeId(paintedHitAt(event)) ?? directPointerHit(event, target)?.nodeId;
+  if (node) return node;
+  const hit = canvas.dataset.directPaint !== "1" && isWebGLRendererActive() ? webglProjection?.hitTest(event.clientX, event.clientY) : null;
+  return hit?.kind === "node" ? hit.nodeId : null;
 }
 
+function edgePreviewNodes(link: GraphLink) {
+  const nodes = map!.state.nodes;
+  const external = scopeView.reifiedTargets();
+  const reference = link.attributes?.["m3e:relationEdge:reified/node"];
+  return reference && external[reference] ? { [link.sourceNodeId]: nodes[link.sourceNodeId]!, [link.targetNodeId]: nodes[link.targetNodeId]!, [reference]: external[reference]! } : nodes;
+}
+function detailsForEdge(id: string) {
+  const link = map?.state.links?.[id];
+  return link ? resolveEdgeDetailsPreview(link, edgePreviewNodes(link)) : null;
+}
+function previewTargetAt(event: { clientX: number; clientY: number; target: EventTarget | null }): DetailsPreviewTarget | null {
+  const element = event.target instanceof Element ? event.target : null;
+  const direct = directPointerHit(event, element);
+  const projected = !direct && canvas.dataset.directPaint !== "1" && isWebGLRendererActive() ? webglProjection?.hitTest(event.clientX, event.clientY) : null;
+  const nodeId = eventNodeId(element) ?? paintedHitNodeId(paintedHitAt(event)) ?? direct?.nodeId ?? (projected?.kind === "node" ? projected.nodeId : null);
+  if (nodeId) return { kind: "node", nodeId };
+  const id = element?.closest("[data-link-id]")?.getAttribute("data-link-id") ?? direct?.linkId ?? (projected?.kind === "graph-link" ? projected.edgeId : null);
+  if (!id || !map?.state.links?.[id]) return null;
+  const ids = lineSelection.graphLinkIds(id);
+  return { kind: "edges", linkIds: ids.length ? ids : [id] };
+}
+function scheduleEdgeDetailsOpen(target: Extract<DetailsPreviewTarget, { kind: "edges" }>): void {
+  cancelMarkdownHoverOpen();
+  if (markdownHoverBlocked() || markdownPreviewMode === "manual" || markdownPreviewMode === "pinned") return;
+  if (!target.linkIds.some(id => detailsForEdge(id))) { scheduleMarkdownHoverClose(); return; }
+  cancelMarkdownHoverClose();
+  if (markdownPreviewMode === "hover" && samePreviewTarget(markdownPreviewTarget, target)) return;
+  markdownHoverOpenTimer = setTimeout(() => {
+    markdownHoverOpenTimer = null;
+    if (markdownHoverBlocked()) return;
+    const sections = target.linkIds.flatMap(id => { const details = detailsForEdge(id); return details ? [details] : []; });
+    if (!sections.length) return;
+    markdownPreviewRequestId++;
+    markdownPreviewAbortController?.abort();
+    markdownPreviewAbortController = null;
+    showMarkdownPreview(sections[0]!.body, sections.length > 1 ? `エッジ ${sections.length} 本` : sections[0]!.title, "hover", target, "details", sections.length === 1);
+    // Each merged edge has its own literal heading and Markdown body. Names are never interpreted as markup.
+    if (sections.length > 1 && markdownPreviewBodyEl) {
+      markdownPreviewBodyEl.replaceChildren();
+      for (const section of sections) {
+        const heading = document.createElement("h3"); heading.textContent = section.title;
+        const body = document.createElement("div");
+        markdownPreviewBodyEl.append(heading, body);
+        const renderer = (globalThis as any).renderMarkdownInto;
+        if (renderer) void renderer(body, section.body, { preserveBreaks: true }); else body.textContent = section.body;
+      }
+    }
+  }, MARKDOWN_HOVER_OPEN_DELAY_MS);
+}
 function syncPaintHover(event: PointerEvent): void {
-  if (canvas.dataset.directPaint !== "1" || (event.pointerType && event.pointerType !== "mouse")) return;
-  if (markdownHoverBlocked()) {
-    directHoverNodeId = null;
-    cancelMarkdownHoverOpen();
-    return;
-  }
-  const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel")) return;
+  if (event.pointerType && event.pointerType !== "mouse") return;
+  if (markdownHoverBlocked()) { directHoverTarget = null; cancelMarkdownHoverOpen(); return; }
+  const element = event.target instanceof Element ? event.target : null;
+  if (element?.closest("button, input, textarea, select, a, [contenteditable=true], .linear-panel, #markdown-preview-panel")) return;
   board.classList.toggle("over-painted-press", Boolean(paintedHitAt(event)));
-  const nodeId = paintNodeId(event);
-  if (nodeId === directHoverNodeId) return;
-  directHoverNodeId = nodeId;
+  const target = previewTargetAt(event);
+  if (samePreviewTarget(target, directHoverTarget)) return;
+  directHoverTarget = target;
   board.dispatchEvent(new CustomEvent("m3e:node-hover", {
-    detail: nodeId ? { nodeId, x: event.clientX, y: event.clientY } : null,
+    detail: target?.kind === "node" ? { nodeId: target.nodeId, x: event.clientX, y: event.clientY } : null,
   }));
   cancelMarkdownHoverOpen();
-  if (!nodeId) {
-    if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
-    return;
-  }
-  scheduleMarkdownHoverOpen(nodeId);
+  if (!target) { scheduleMarkdownHoverClose(); return; }
+  if (target.kind === "node") scheduleMarkdownHoverOpen(target.nodeId);
+  else scheduleEdgeDetailsOpen(target);
 }
 
 function renderLocalFsRow(entry: LocalFsEntry, depth: number, container: HTMLElement): void {
@@ -8108,6 +8169,18 @@ function presentDispersePositionFrame(snapshot: ForceSnapshot): boolean {
       if (!before || !after) continue;
       hit.x += after.x - before.x; hit.y += after.y - before.y;
     }
+    for (const edge of directRequest.edges) {
+      const a = next.layout.pos[edge.sourceNodeId], b = next.layout.pos[edge.targetNodeId];
+      if (!a || !b) continue;
+      const line = scatterLineEndpoints(a, b);
+      if (edge.indicator) {
+        const old = scatterLineEndpoints(lastLayout.pos[edge.sourceNodeId], lastLayout.pos[edge.targetNodeId]);
+        const t = edge.indicator.fraction ?? .5;
+        edge.indicator = { ...edge.indicator, x: edge.indicator.x + (line.x1-old.x1)*(1-t)+(line.x2-old.x2)*t, y: edge.indicator.y + (line.y1-old.y1)*(1-t)+(line.y2-old.y2)*t };
+      }
+      edge.d = `M ${line.x1} ${line.y1} L ${line.x2} ${line.y2}`;
+      edge.labelX = line.mx; edge.labelY = line.my - 10;
+    }
     directSnapshot = next.scene;
   }
   lastLayout = next.layout; webglLastSnapshot = next.scene;
@@ -8389,7 +8462,7 @@ function buildLayout(state: AppState): LayoutResult {
       const node = state.nodes[id]; if (!node || collected.has(id)) return;
       collected.add(id); all.push(id); depthOf[id] = depth;
       if (id !== displayRootId && isScopePortalNode(node)) return;
-      for (const child of node.children || []) visit(child, depth + 1);
+      for (const child of childrenOnScope(state.nodes, state.rootId, node, displayRootId)) visit(child, depth + 1);
     };
     visit(displayRootId, 0);
     const ids = all.filter(id => id !== displayRootId), idSet = new Set(ids);
@@ -8818,6 +8891,17 @@ function syncDetailsIndicatorZoom(): void {
   canvas.dataset.detailsIndicators = band;
   if (canvas.dataset.directPaint !== "1" || !directRequest) return;
   repaintDirectIds(syncDetailsIndicatorNodes(directRequest.nodes, viewState.zoom));
+  const changed = new Set<string>();
+  const commands: PaintCommand[] = [];
+  for (const edge of directRequest.edges) {
+    if (!edge.hasDetails) continue;
+    const previous = detailsIndicatorVisible(edge.zoom ?? 1);
+    edge.zoom = viewState.zoom;
+    if (previous === visible) continue;
+    changed.add(edgePaintOwner(edge));
+    commands.push(...edgeCommands(edge, directRequest.surface, directRequest.theme));
+  }
+  if (changed.size) updateDirectPaint({ commands }, changed);
 }
 
 function startAgentFrames(): void {
@@ -9250,6 +9334,10 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       return extra.length ? [...visible, ...extra] : visible;
     },
   });
+  for (const edge of request.edges) {
+    edge.hasDetails = edge.kind === "graph-link" && Boolean(detailsForEdge(edge.id));
+    edge.zoom = viewState.zoom;
+  }
   decorateDirectFields(layout, request);
   lineSelection.finish();
   const relation = lineSelection.relationPaint();
@@ -9292,6 +9380,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     const index = request.edges.findIndex(edge => edge.labelBackground);
     if (index >= 0) request.edges.push(request.edges.splice(index, 1)[0]!);
   }
+  const placements = placeEdgeDetailsIndicators(request.edges, request.nodes.flatMap(node => [node.hit, ...(node.hasDetails ? [indicatorRect(node.visual)] : [])]));
+  for (const edge of request.edges) edge.indicator = placements.get(edge.id) ?? null;
   request.extraCommands = orreryNetwork.paintChrome(request.theme);
   const built = buildDirectScene(request);
   const presentation = built.presentation;
@@ -9499,6 +9589,7 @@ function renderScene(incremental: boolean): void {
   let graphLinkHits = "";
   let overlays = "";
   const linePortOverlays: Array<{ id: string; svg: string }> = [];
+  const detailMarks: Array<{ id: string; d: string; label: string; labelX: number; labelY: number }> = [];
   let annotations = "";
   const nodeParts: Array<[string, string]> = [];
   const edgeParts: Array<[string, string]> = [];
@@ -9757,11 +9848,16 @@ function renderScene(incremental: boolean): void {
     const hit = `<path class="graph-link-hit" data-link-id="${link.id}" data-edge-id="${link.id}" data-source-node-id="${sourceRenderId}" data-target-node-id="${targetRenderId}" d="${graphLinkPathD}" />`;
     if (layout.lane) graphLinkHits += hit; else graphLinks += hit;
     if (label) {
-      const labelWidth = Math.max(48, label.length * 7 + 18);
+      const labelWidth = edgeLabelBox({ label, labelX: controlX, labelY: controlY })!.w;
       const labelY = controlY - 10;
       graphLinks += `<rect class="graph-link-label-bg" data-link-id="${link.id}" x="${controlX - labelWidth / 2}" y="${labelY - 14}" width="${labelWidth}" height="19" rx="9.5" />`;
       graphLinks += `<text class="graph-link-label" data-link-id="${link.id}" x="${controlX}" y="${labelY}" text-anchor="middle">${escapeXml(label)}</text>`;
+      // Label paint is pointer-transparent. Keep its hit below nodes, also in Lane
+      // whose visible links are above nodes, so an overlapping node retains priority.
+      const labelHit = `<rect class="graph-link-label-hit" data-link-id="${link.id}" x="${controlX - labelWidth / 2}" y="${labelY - 14}" width="${labelWidth}" height="19" fill="none" pointer-events="all" />`;
+      if (layout.lane) graphLinkHits += labelHit; else graphLinks += labelHit;
     }
+    detailMarks.push({ id: link.id, d: graphLinkPathD, label, labelX: controlX, labelY: controlY - 10 });
     if (lineSelection.portControls(link.id)) {
       linePortOverlays.push({ id: link.id, svg: renderGraphLinkPortControls(link, sourcePos, targetPos, sourceEnd, targetEnd, linkBoundsMode) });
     }
@@ -10114,11 +10210,38 @@ function renderScene(incremental: boolean): void {
   maxX = Math.max(maxX, annotationRender.maxX);
   maxY = Math.max(maxY, annotationRender.maxY);
 
+  let edgeDetailHits = "", nodeDetailHits = "", laneHeadingHits = "";
+  const extractDetailHits = (svg: string): string => svg.replace(/<rect class="(?:graph-link-label-hit|details-indicator-hit)"[^>]*\/>/g, hit => {
+    if (hit.includes("data-link-id=")) edgeDetailHits += hit; else nodeDetailHits += hit;
+    return "";
+  });
+  graphLinks = extractDetailHits(graphLinks); graphLinkHits = extractDetailHits(graphLinkHits);
+  surfaceFrames = extractDetailHits(surfaceFrames).replace(/<text [^>]*data-lane-header="true"[^>]*>.*?<\/text>/g, heading => {
+    laneHeadingHits += heading;
+    return "";
+  });
+  const nodeHitParts: Array<[string, string]> = [];
+  const bodyParts = nodeParts.map(([key, svg]) => {
+    const split = separateNodeDetailHit(svg);
+    nodeHitParts.push([`detail-hit:${key}`, split.hit]);
+    return [key, split.body] as [string, string];
+  });
   const replaced = retainedSvgScene.update(canvas, [
     ["defs", defs], ["frames", surfaceFrames], ["groups", disperseGroups],
     ["edges", edges], ...edgeParts, ["guides", ""], ...laneLinkParts(Boolean(layout.lane), graphLinks, graphLinkHits, false),
-    ["overlays", overlays], ["drag-overlays", dragOverlay], ...nodeParts, ...laneLinkParts(Boolean(layout.lane), graphLinks, graphLinkHits, true), ["annotations", annotations],
+    ["edge-detail-hits", edgeDetailHits], ["edge-mark-hits", ""], ["edge-marks", ""], ["node-detail-hits", nodeDetailHits], ...nodeHitParts, ["lane-headings", laneHeadingHits],
+    ["overlays", overlays], ["drag-overlays", dragOverlay], ...bodyParts, ...laneLinkParts(Boolean(layout.lane), graphLinks, graphLinkHits, true), ["annotations", annotations],
   ], !incremental);
+  const obstacles = Array.from(canvas.querySelectorAll<SVGGraphicsElement>(".node-hit, .details-indicator-hit[data-node-id], [data-lane-header], .edge-label, .graph-link-label")).map(el => {
+    if (el instanceof SVGRectElement && el.matches(".details-indicator-hit")) return { x: el.x.baseVal.value, y: el.y.baseVal.value, w: el.width.baseVal.value, h: el.height.baseVal.value };
+    const box = el.getBBox(); return { x: box.x, y: box.y, w: box.width, h: box.height };
+  });
+  const markedEdges = detailMarks.map(edge => ({ ...edge, hasDetails: lineSelection.graphLinkIds(edge.id).some(id => detailsForEdge(id)) }));
+  const placements = placeEdgeDetailsIndicators(markedEdges, obstacles);
+  let markHits = "";
+  const marks = markedEdges.map(edge => edgeDetailsIndicatorSvg({ ...edge, indicator: placements.get(edge.id) })).join("").replace(/<rect class="details-indicator-hit"[^>]*\/>/g, hit => { markHits += hit; return ""; });
+  retainedSvgScene.patch("edge-marks", marks);
+  retainedSvgScene.patch("edge-mark-hits", markHits);
   lineSelection.finish();
   displayScripts.enter(WORKSPACE_ID, LOCAL_MAP_ID);
   scriptPaint.reset(state, appliedRules);
@@ -10201,7 +10324,7 @@ function renderScene(incremental: boolean): void {
           const input = toNodeDrawInput(state.nodes[id], pos[id], effectiveNodeStyleAttrs(state.nodes[id]));
           const output = renderNodeSvg(input);
           extent(id, output.bounds);
-          retainedSvgScene.patch(`node:${id}`, output.svg);
+          patchSvgNodeWithDetailHit(id, output.svg);
           nodeDrawInputs.set(id, input);
           retainedSceneBounds.set(`node:${id}`, fragmentBox(`node:${id}`));
           const fragment = retainedSvgScene.element(`node:${id}`)!;
@@ -11033,6 +11156,18 @@ function syncNodeSelectionPresentation(): void {
   syncNodeResizeHandle();
 }
 
+/** Keep mark hits below every node body, including incremental selection and geometry updates. */
+function separateNodeDetailHit(svg: string): { body: string; hit: string } {
+  let hit = "";
+  const body = svg.replace(/<rect class="details-indicator-hit"[^>]*\/>/g, markup => { hit += markup; return ""; });
+  return { body, hit };
+}
+function patchSvgNodeWithDetailHit(id: string, svg: string): void {
+  const split = separateNodeDetailHit(svg);
+  retainedSvgScene.patch(`detail-hit:node:${id}`, split.hit);
+  retainedSvgScene.patch(`node:${id}`, split.body);
+}
+
 /** Interaction state does not invalidate metrics, layout, edges or node content. */
 function refreshSvgNodeInteraction(id: string): void {
   const previous = nodeDrawInputs.get(id);
@@ -11046,7 +11181,7 @@ function refreshSvgNodeInteraction(id: string): void {
     dragSource: viewState.dragState?.sourceNodeId === id,
     dropTarget: id === dropReceiverId(),
   }, content: previous.content.kind === "paint" && node && paintedContent(node, previous.position, selection) || previous.content };
-  retainedSvgScene.patch(`node:${id}`, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
+  patchSvgNodeWithDetailHit(id, renderNodeSvg(input).svg + (nodeAuxMarkup.get(id) || ""));
   const fragment = retainedSvgScene.element(`node:${id}`);
   if (fragment && (scriptPaint.active || viewerFilter.getSnapshot().result.active)) {
     const { result, selection } = viewerFilter.getSnapshot();
@@ -11271,6 +11406,7 @@ function selectNode(nodeId: string): void {
 }
 
 function selectGraphLink(linkId: string, renderNow = true): void {
+  if (markdownPreviewTarget?.kind === "edges" && markdownPreviewTarget.linkIds.includes(linkId)) pinDetailsHoverPreview();
   lineSelection.click(linkId);
   if (liveNetwork) setStatus(liveNetwork.describe(linkId), false, Infinity);
 }
@@ -17973,7 +18109,9 @@ webglCanvas?.addEventListener("dblclick", (event: MouseEvent) => {
 
 canvas.addEventListener("pointerover", (event: PointerEvent) => {
   if (event.pointerType && event.pointerType !== "mouse") return;
-  const nodeId = paintNodeId(event);
+  const hovered = previewTargetAt(event);
+  if (hovered?.kind === "edges") { if (samePreviewTarget(hovered, directHoverTarget)) return; directHoverTarget = hovered; scheduleEdgeDetailsOpen(hovered); return; }
+  const nodeId = hovered?.nodeId;
   if (!nodeId) return;
   if (eventNodeId(event.relatedTarget) === nodeId) return;
   scheduleMarkdownHoverOpen(nodeId);
@@ -17984,15 +18122,17 @@ canvas.addEventListener("pointerout", (event: PointerEvent) => {
   if (canvas.dataset.directPaint === "1") {
     const related = event.relatedTarget instanceof Node ? event.relatedTarget : null;
     if (related && board.contains(related)) return;
-    directHoverNodeId = null;
+    directHoverTarget = null;
     cancelMarkdownHoverOpen();
     if (markdownPreviewMode === "hover") scheduleMarkdownHoverClose();
     return;
   }
+  const edge = (event.target as Element | null)?.closest?.("[data-link-id]");
+  if (edge && !edge.contains(event.relatedTarget as Node | null)) { directHoverTarget = null; scheduleMarkdownHoverClose(); }
   const nodeId = eventNodeId(event.target);
   if (!nodeId || eventNodeId(event.relatedTarget) === nodeId) return;
   cancelMarkdownHoverOpen();
-  if (markdownPreviewMode === "hover" && markdownPreviewNodeId === nodeId) {
+  if (markdownPreviewMode === "hover" && previewsNode(nodeId)) {
     scheduleMarkdownHoverClose();
   }
 });
@@ -18391,7 +18531,7 @@ function contextMenuHit(event: MouseEvent): { nodeId?: string; linkId?: string }
   const target = event.target instanceof Element ? event.target : null;
   const nodeId = paintNodeId(event);
   if (nodeId) return { nodeId };
-  const linkId = target?.getAttribute("data-link-id") ?? directPointerHit(event, target)?.linkId;
+  const linkId = target?.closest("[data-link-id]")?.getAttribute("data-link-id") ?? directPointerHit(event, target)?.linkId;
   if (linkId) return { linkId };
   const hit = isWebGLRendererActive() ? webglProjection?.hitTest(event.clientX, event.clientY) : null;
   if (hit?.kind === "node") return { nodeId: hit.nodeId };
@@ -18412,17 +18552,80 @@ function openCanvasContextMenu(event: MouseEvent): void {
     showContextMenu(x, y, items);
     return;
   }
-  if (!currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
   if (linkId && map.state.links?.[linkId]) {
+    const ids = lineSelection.graphLinkIds(linkId);
+    const items = (ids.length ? ids : [linkId]).flatMap(id => edgeContextMenuItems(id, ids.length > 1));
+    if (!items.length) return;
     event.preventDefault();
-    showContextMenu(x, y, [
-      { label: "色を変える", action: () => colorizeScatterEdge(linkId) },
-      { label: "削除", danger: true, action: () => deleteScatterEdge(linkId) },
-    ]);
+    showContextMenu(x, y, items);
     return;
   }
+  if (!currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
   event.preventDefault();
   showContextMenu(x, y, [{ label: "ここにノードを追加", action: () => addScatterNodeAtAndEdit(x, y) }]);
+}
+
+function reifyEdgeInViewer(id: string): void {
+  if (!map || isReadOnlyLink() || scopeView.blocks("エッジの実体化")) return;
+  try {
+    const plan = reifyEdge(map.state, id, { node: newId(), folder: newId() });
+    if (!plan.link) { setStatus("このエッジは実体化済みです。"); return; }
+    const ids = Object.keys(plan.nodes);
+    const touches: SaveTouches = { nodes: ids, links: [id],
+      scopes: ids.map(inferredScopeId),
+      surfaces: ids.map(nodeId => inferredSurfaceId(nodeId, "tree")) };
+    pushUndoSnapshot(touches);
+    Object.assign(map.state.nodes, plan.nodes);
+    map.state.links![id] = plan.link;
+    const normalized = normalizeTouched(map.state, ids);
+    if (normalized) Object.assign(touches, unionTouches([touches, normalized]));
+    render();
+    touchDocument(false, touches, true);
+    setStatus(`エッジを実体化しました: ${map.state.nodes[plan.nodeId]!.text}`);
+  } catch (error) { setStatus(error instanceof ReifyEdgeError ? ({ "missing-edge": "実体化するエッジがありません。", "duplicate-id": "新しいノードの識別子が重複しています。", "invalid-parent": "実体化ノードの親が無効です。", "missing-scope": "エッジが載る面を解決できません。" })[error.reason] : (error as Error).message, true); }
+}
+function revealReifiedNode(id: string): void {
+  if (!map) return;
+  if (!map.state.nodes[id] && scopeView.blocks("読み込んだ範囲の外の実体化ノードへの移動")) return;
+  hideMarkdownPreview();
+  revealNode(id);
+}
+function revealRelationEdge(id: string): void {
+  const link = map?.state.links?.[id];
+  if (!link || !map) return;
+  const scope = relationEdgeScope(map.state, link);
+  if (scope !== normalizedCurrentScopeId() && scopeView.blocks("読み込んだ範囲の外の元のエッジへの移動")) return;
+  hideMarkdownPreview();
+  if (scope !== normalizedCurrentScopeId()) EnterScopeCommand(scope);
+  for (const endpoint of [link.sourceNodeId, link.targetNodeId]) {
+    for (let cursor: string | null = endpoint; cursor && cursor !== scope;) {
+      cursor = map.state.nodes[cursor]?.parentId ?? null;
+      if (cursor) viewState.collapsedIds.delete(cursor);
+    }
+  }
+  render();
+  selectGraphLink(id);
+  const center = lineSelection.graphLinkCenter(id);
+  if (center) {
+    const safe = activeSafeViewport();
+    moveCameraTo({ cameraX: (safe.left + safe.right) / 2 - center.x * viewState.zoom,
+      cameraY: (safe.top + safe.bottom) / 2 - center.y * viewState.zoom, zoom: viewState.zoom }, { animate: false });
+  }
+  focusBoard(board);
+}
+function edgeContextMenuItems(id: string, grouped = false): ContextMenuItem[] {
+  const link = map?.state.links?.[id];
+  if (!link) return [];
+  const nodes = edgePreviewNodes(link);
+  const reified = reifiedNodeId(link, nodes);
+  const suffix = grouped ? `（${edgeDetailsTitle(link, nodes)}）` : "";
+  const items: ContextMenuItem[] = reified
+    ? [{ label: `実体化したノードへ${suffix}`, action: () => revealReifiedNode(reified) }]
+    : isReadOnlyLink() ? [] : [{ label: `エッジを実体化${suffix}`, action: () => reifyEdgeInViewer(id) }];
+  if (currentSurfaceIsScatterMode() && !isReadOnlyLink()) items.push(
+    { label: "色を変える", action: () => colorizeScatterEdge(id) },
+    { label: "削除", danger: true, action: () => deleteScatterEdge(id) });
+  return items;
 }
 
 function addScatterNodeAtAndEdit(clientX: number, clientY: number): void {
@@ -18453,6 +18656,9 @@ function nodeContextMenuItems(nodeId: string): ContextMenuItem[] {
     }
     items.push({ label: "削除", danger: true, action: act(deleteSelected) });
   }
+  const incoming = Object.values(map?.state.links ?? {}).filter(link => reifiedNodeId(link, map!.state.nodes) === nodeId);
+  for (const link of incoming) items.push({ label: incoming.length === 1 ? "元のエッジへ" : `元のエッジへ（${edgeDetailsTitle({ ...link, extensions: [] }, map!.state.nodes)}）`, action: () => revealRelationEdge(link.id) });
+  for (const edge of scopeView.reifyingEdges(nodeId)) items.push({ label: `元のエッジへ（${edge.title}）`, action: () => { scopeView.blocks("読み込んだ範囲の外の元のエッジへの移動"); } });
   if (isFolderNode(node)) items.push(...scopeLockMenuItems(nodeId));
   return items;
 }
@@ -18725,7 +18931,9 @@ board.addEventListener("pointerdown", (event: PointerEvent) => {
 });
 
 board.addEventListener("pointerleave", () => {
-  directHoverNodeId = null;
+  cancelMarkdownHoverOpen();
+  scheduleMarkdownHoverClose();
+  directHoverTarget = null;
   board.dispatchEvent(new CustomEvent("m3e:node-hover"));
 });
 
@@ -19924,6 +20132,13 @@ function m3ePaintRead(): Record<string, unknown> | null {
     dash: edge.dash || [],
     label: edge.label || "",
     labelCaption: edge.labelCaption,
+    indicatorPlacement: edge.indicator,
+    detailsIndicator: (() => {
+      const box = edge.indicator;
+      if (!edge.hasDetails || !box) return null;
+      const painted = snapshot.paintScene?.commands.find(c => c.ownerId === edgePaintOwner(edge) && c.detailsIndicator);
+      return painted ? { bounds: painted.bounds, diameter: 16 * zoom } : null;
+    })(),
     labelX: edge.labelX ?? null,
     labelY: edge.labelY ?? null,
     direction: edge.direction || "none",
@@ -19959,9 +20174,9 @@ function m3ePaintRead(): Record<string, unknown> | null {
       imageCount: imageCountByNode.get(node.id) ?? 0,
       spritePhase: spriteByNode.get(node.id) || "",
       fillOpacity: fillOpacityByNode.get(node.id) || "1",
+      hit: source?.hit,
       detailsIndicator: source?.hasDetails ? (() => {
-        const expected = detailsIndicatorPaint(source.visual, source.theme)[0]!;
-        const painted = snapshot.paintScene?.commands.find(c => c.nodeId === node.id && c.path === expected.path);
+        const painted = snapshot.paintScene?.commands.find(c => c.nodeId === node.id && c.detailsIndicator);
         return painted ? { diameter: 16 * zoom, bounds: painted.bounds } : null;
       })() : null,
       collapsedCount: source?.collapsedCount ?? 0,

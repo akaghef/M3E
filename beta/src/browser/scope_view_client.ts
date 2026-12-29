@@ -291,6 +291,14 @@ export const scopeView = {
     return info.ancestors[index]!.descendantCount - 1 - (next ? next.descendantCount : info.scopeDescendantCount);
   },
 
+  /** Outside edges referring to the loaded node. */
+  reifyingEdges(id: string): Array<{ id: string; title: string }> {
+    return info?.externalReifyingEdges?.[id] ?? [];
+  },
+  /** Names and details of unloaded reified nodes. */
+  reifiedTargets(): Record<string, { text: string; details: string }> {
+    return info?.externalReifiedTargets ?? {};
+  },
   /** An alias target that exists in the map but is not loaded: the alias is not broken. */
   isExternalTarget(nodeId: string | undefined): boolean {
     return Boolean(nodeId && info?.externalAliasTargets[nodeId]);

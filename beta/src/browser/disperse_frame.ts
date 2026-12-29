@@ -67,6 +67,10 @@ export function dispersePositionFrame(previous: RenderSnapshot, layout: LayoutRe
         return { ...c, ...markerPose(c.marker, start ? route.x1 : route.x2, start ? route.y1 : route.y2,
           Math.atan2(route.y2 - route.y1, route.x2 - route.x1)) };
       }
+      if (c.detailsIndicator && c.indicatorFraction != null) {
+        const t = c.indicatorFraction;
+        return translate(c, (route.x1-old.x1)*(1-t)+(route.x2-old.x2)*t, (route.y1-old.y1)*(1-t)+(route.y2-old.y2)*t);
+      }
       if (c.kind === "text" || (c.kind === "path" && !c.marker && !c.sourceNodeId)) return translate(c, route.mx - old.mx, route.my - old.my);
     }
     if (c.groupId) {

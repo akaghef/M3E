@@ -53,6 +53,15 @@ export class EdgeGraphLinkSelectionAdapter {
     const p=this.layout!.pos[id]!;
     return {nodeId:id,renderedNodeId:id,center:{x:p.x+p.w/2,y:p.y}};
   }
+  graphLinkIds(id: string): readonly string[] {
+    const item = this.index.link(id);
+    return item?.ref.kind === "graph-link" ? item.ref.linkIds : [];
+  }
+  graphLinkCenter(id: string): Point | undefined {
+    const item = this.index.link(id);
+    if (!item || item.ref.kind !== "graph-link") return undefined;
+    return { x: (item.source.center.x + item.target.center.x) / 2, y: (item.source.center.y + item.target.center.y) / 2 };
+  }
   graph(key:string,link:GraphLink,source:string,target:string):void {
     const prior=this.graphRecords.get(key);
     if(prior && prior.ref.kind==='graph-link') {

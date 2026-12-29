@@ -154,6 +154,35 @@ describe('M3E MCP SDK protocol adapter', () => {
     expect(fixture.calls.filter(call => call.name === 'm3e_update')).toEqual([{ name: 'm3e_update', arguments: args }]);
   });
 
+  it('forwards edge and node details, import details and reification without dropping existing create fields', async () => {
+    const fixture = await backend(); const client = await connected(fixture.apiUrl);
+    const context_id = (await client.callTool({ name: 'm3e_context', arguments: { action: 'enter', target: map.uri } })).structuredContent!.context_id;
+    const edge = `${map.uri}/links/relation`;
+    const calls = [
+      { name: 'm3e_create', arguments: { kind: 'node', context_id, target: scope.uri, text: 'Details', details: 'body' } },
+      { name: 'm3e_create', arguments: { kind: 'link', context_id, source: node.uri, target: scope.uri, details: 'body', attributes: { 'test:key': 'value' } } },
+      { name: 'm3e_create', arguments: { kind: 'reify', context_id, target: edge, parent: scope.uri } },
+      { name: 'm3e_update', arguments: { kind: 'link', context_id, target: edge, details: null, attributes: { 'test:key': null } } },
+      { name: 'm3e_update', arguments: { kind: 'content', context_id, target: node.uri, details: '' } },
+      { name: 'm3e_update', arguments: { kind: 'batch_content', context_id, target: map.uri, updates: [{ target: node.uri, details: null }] } },
+      { name: 'm3e_create', arguments: { kind: 'import_structure', context_id, structure: { roots: ['a', 'b'], nodes: [{ id: 'a', title: 'A', parent: null, children: [] }, { id: 'b', title: 'B', parent: null, children: [] }], links: [{ source: 'a', target: 'b', details: 'body' }] } } },
+    ];
+    for (const call of calls) expect((await client.callTool(call)).isError, JSON.stringify(call)).not.toBe(true);
+    expect(fixture.calls.slice(1)).toEqual(calls);
+    const schema = (await client.listTools()).tools.find(tool => tool.name === 'm3e_create')!.inputSchema;
+    expect(schema.properties).toHaveProperty('images');
+    const read = await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: edge } });
+    expect(read.isError).not.toBe(true);
+    expect(fixture.calls.at(-1)?.arguments).toEqual({ kind: 'state', target: edge, format: 'json' });
+    const namedPath = 'Biology/links/Whale';
+    await client.callTool({ name: 'm3e_get', arguments: { kind: 'state', target: namedPath } });
+    expect(fixture.calls.at(-1)?.arguments).toEqual({ kind: 'state', target: namedPath, format: 'MF-T' });
+    expect(JSON.stringify(schema.properties!.details)).toContain('Details text');
+    const description = (await client.listTools()).tools.find(tool => tool.name === 'm3e_create')!.description!;
+    expect(description).toContain('direction?,details?,attributes?');
+
+  });
+
   it('returns only human-labeled map/scope links for mention search with machine URIs', async () => {
     const fixture = await backend(); const client = await connected(fixture.apiUrl);
     const result = await client.callTool({ name: 'mentions_search', arguments: { query: 'biology' } });

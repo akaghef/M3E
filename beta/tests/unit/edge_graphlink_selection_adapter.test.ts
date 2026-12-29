@@ -23,6 +23,14 @@ beforeEach(()=>{
  adapter.begin(layout,'map:root');adapter.parent('root','a');adapter.graph('same',state.links!.one!,'a','b');adapter.finish();
 });
 describe('renderer registration bridge',()=>{
+ it('reification navigation centers the rendered aggregate, including hidden endpoints',()=>{
+  const first={...state.links!.one!,sourceNodeId:'hidden-a',targetNodeId:'hidden-b'};
+  const second={...first,id:'second'};
+  adapter.begin(layout,'aggregate');adapter.graph('same',first,'a','b');adapter.graph('same',second,'a','b');adapter.finish();
+  expect(adapter.graphLinkIds('second')).toEqual(['one','second']);
+  expect(adapter.graphLinkCenter('second')).toEqual({x:70,y:60});
+  expect(adapter.graphLinkCenter('missing')).toBeUndefined();
+ });
  it('direct tree records a parent-child line from layout, and disperse does not invent one',()=>{
   canvas.dataset.directPaint='1';canvas.dataset.directSurface='tree';
   adapter.begin(layout,'direct-tree');adapter.finish();

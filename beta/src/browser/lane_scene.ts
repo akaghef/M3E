@@ -11,7 +11,7 @@ export function laneFrames(layout: LayoutResult, escape: (text: string) => strin
   if (!layout.lane) return "";
   const down = layout.lane.direction === "down";
   // Centre the 16px mark in the left margin, above the baseline and clear of the underline.
-  const details = (id: string, x: number, y: number) => hasDetails(id) ? detailsIndicatorSvg({ x: x + 14, y: y - 16, w: 0, h: 0 }) : "";
+  const details = (id: string, x: number, y: number) => hasDetails(id) ? detailsIndicatorSvg({ x: x + 14, y: y - 16, w: 0, h: 0 }, { kind: "node", id }) : "";
   const pick = (id: string) => `${selected.has(id) ? " selected" : ""}" data-node-id="${escape(id)}" data-lane-header="true`;
   return `<text class="lane-heading${pick(layout.lane.rootId)}" x="64" y="82">${escape(layout.lane.rootLabel ?? "名称未設定")}</text>` + details(layout.lane.rootId, 64, 82) +
     layout.lane.boundaries.map((b, index) => {

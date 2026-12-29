@@ -1,3 +1,4 @@
+import { childrenOnScope } from "./scope_plane";
 import type { AppState, GraphLink, MapSurface, TreeNode } from "./types";
 
 export interface LaneProjection {
@@ -67,9 +68,10 @@ export function projectLane(state: AppState, rootId: string, collapsed: Readonly
     into.add(id);
     state.nodes[id].children.forEach(child => collect(child, into));
   };
-  collect(rootId, descendants);
+  const laneIds = childrenOnScope(state.nodes, state.rootId, root, rootId);
+  laneIds.forEach(id => collect(id, descendants));
   const hiddenCounts: Record<string, number> = {};
-  const lanes = root.children.filter(id => state.nodes[id]).map(id => {
+  const lanes = laneIds.map(id => {
     const node = state.nodes[id];
     const nodeIds = collapsed.has(id) || node.collapsed || node.nodeType === "folder"
       ? [] : node.children.filter(child => state.nodes[child]);

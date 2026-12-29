@@ -8,6 +8,8 @@ import type http from "http";
 import type { AppState, GraphLink, SavedMap, SurfaceKind, TreeNode } from "../shared/types";
 import { parseMapPath, resolveNodePath } from "../shared/path_resolve";
 import { parseIndentedTextToNodes } from "./indented_text_parser";
+import { edgeDetailsBody, edgeDetailsTitle, reifiedNodeId, reifyEdge, ReifyEdgeError, LINK_DETAILS_ATTRIBUTE, REIFIED_EXTENSION } from "../shared/edge_details";
+export { LINK_DETAILS_ATTRIBUTE } from "../shared/edge_details";
 import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand, readCommittedCommand, type StoredCommand } from "./map_commit";
 import { storedCommandFromLine } from "./record_store/legacy_api";
@@ -181,16 +183,17 @@ function publicRef(ref: Ref | null): {uri: string; name: string; kind: string} |
   return ref ? { uri: ref.uri, name: ref.name, kind: ref.kind } : null;
 }
 function mapUri(id: string): string { return `m3e://maps/${encodeURIComponent(id)}`; }
+function nodeUri(mapId: string, nodeId: string): string { return `${mapUri(mapId)}/nodes/${encodeURIComponent(nodeId)}`; }
 function linkUri(mapId: string, linkId: string): string { return `${mapUri(mapId)}/links/${encodeURIComponent(linkId)}`; }
 /** GraphLinks are addressed by their own URI; they are never node targets. */
-function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null {
+export function parseLinkUri(value: unknown): { mapId: string; linkId: string } | null {
   const match = typeof value === "string" ? /^m3e:\/\/maps\/([^/?#]+)\/links\/([^/?#]+)$/.exec(value.trim()) : null;
   if (!match) return null;
   try { return { mapId: decodeURIComponent(match[1]!), linkId: decodeURIComponent(match[2]!) }; }
   catch { return fail("INVALID_TARGET", "The resource URI has invalid escaping."); }
 }
 const LINK_DIRECTIONS = ["none", "forward", "backward", "both"];
-const CONTENT_FIELDS = ["text", "extensions", "attributes", "certainty", "style", "edge_label"];
+const CONTENT_FIELDS = ["details", "text", "extensions", "attributes", "certainty", "style", "edge_label"];
 
 /** Σ values (Database_Spec 9.1) are read-only: computed from the state, never written. */
 function sigmaContextOf(state: AppState): SigmaContext {
@@ -902,6 +905,34 @@ export class M3eMcpService {
       fail("INVALID_ARGUMENT", "stop_at_collapsed must be a boolean.");
     }
     const stopAtCollapsed = args.stop_at_collapsed === true;
+    const edgeTarget = parseLinkUri(args.target);
+    if (edgeTarget) {
+      this.checkBindingMap(binding, edgeTarget.mapId);
+      const doc = saved(this.options.dbPath(), edgeTarget.mapId);
+      const link = doc.state.links?.[edgeTarget.linkId];
+      if (!link) fail("TARGET_NOT_FOUND", "The requested relation edge no longer exists.");
+      if (args.format !== undefined && args.format !== "json") fail("INVALID_ARGUMENT", "An individual edge is read as json.");
+      const reified = reifiedNodeId(link, doc.state.nodes);
+      if (context) {
+        this.reconcile(context, edgeTarget.mapId, doc);
+        if (!context.invalidated) context.baseline.set(edgeTarget.mapId, doc);
+        this.observe(context, edgeTarget.mapId, { nodes: reified ? [reified] : [], links: [link.id] });
+      }
+      const selected = args.properties;
+      const all = selected === undefined || selected === "all";
+      if (!all && (!Array.isArray(selected) || selected.some(key => !MINDMAP_PROPERTIES.includes(key as MindmapProperty)))) fail("INVALID_ARGUMENT", "Choose supported property names.");
+      const wants = (key: string) => all || (selected as string[]).includes(key);
+      const body = edgeDetailsBody(link, doc.state.nodes);
+      const extra = reified ? { reified_uri: nodeUri(edgeTarget.mapId, reified) } : {};
+      const value = { uri: linkUri(edgeTarget.mapId, link.id), source_uri: nodeUri(edgeTarget.mapId, link.sourceNodeId), target_uri: nodeUri(edgeTarget.mapId, link.targetNodeId),
+        ...(all ? link : {}), ...extra,
+        ...(wants("details") ? { details: body } : {}),
+        ...(wants("attributes") ? { attributes: link.attributes ?? {} } : {}),
+        ...(wants("relation_label") ? { label: link.label ?? "" } : {}),
+        ...(wants("relation_type") ? { relation_type: link.relationType ?? "" } : {}),
+        ...(wants("direction") ? { direction: link.direction ?? "none" } : {}) };
+      return { ok: true, target: this.linkRef(edgeTarget.mapId, doc.state, link.id), revision: revision(doc), ...extra, links: [value], nodes: [], total: 0, link_total: 1, ...(context ? { context_id: context.id } : {}) };
+    }
     const { ref, doc } = this.resolve(args.target ?? context?.focus?.uri);
     this.checkBindingMap(binding, ref.mapId);
     if (context) {
@@ -997,13 +1028,17 @@ export class M3eMcpService {
     const linkOffset = page(args, "link_offset");
     const linkPage = readPage(links, linkOffset, limit, (link) => {
       const uri = linkUri(ref.mapId, link.id);
+      const reified = reifiedNodeId(link, state.nodes);
+      const extra = { ...(reified ? { reified_uri: nodeUri(ref.mapId, reified) } : {}) };
       if (!detailed) return {
-        uri, source_uri: readRef(link.sourceNodeId)?.uri, target_uri: readRef(link.targetNodeId)?.uri,
+        uri, ...extra, source_uri: readRef(link.sourceNodeId)?.uri, target_uri: readRef(link.targetNodeId)?.uri,
         ...(properties.has("relation_label") && link.label !== undefined ? { label: link.label } : {}),
         ...(properties.has("relation_type") && link.relationType !== undefined ? { relation_type: link.relationType } : {}),
         ...(properties.has("direction") ? { direction: link.direction ?? "none" } : {}),
+        ...(properties.has("details") ? { details: edgeDetailsBody(link, state.nodes) } : {}),
+        ...(properties.has("attributes") ? { attributes: link.attributes ?? {} } : {}),
       };
-      return { uri, ...link, ...(link.label ? { label: clip(link.label) } : {}), ...(link.relationType ? { relationType: clip(link.relationType) } : {}) };
+      return { uri, ...link, ...extra, details: clip(edgeDetailsBody(link, state.nodes)), ...(link.label ? { label: clip(link.label) } : {}), ...(link.relationType ? { relationType: clip(link.relationType) } : {}) };
     }, !detailed);
     const payload = detailed ? scopePayload(state, selected) : [];
     const payloadPage = readPage(payload, page(args, "payload_offset"), limit, (entry) => {
@@ -1012,7 +1047,7 @@ export class M3eMcpService {
     });
     if (context) {
       this.observe(context, ref.mapId, {
-        nodes: walk.slice(offset, offset + nodes.items.length).map((entry) => entry.id),
+        nodes: [...walk.slice(offset, offset + nodes.items.length).map((entry) => entry.id), ...links.slice(linkOffset, linkOffset + linkPage.items.length).flatMap(link => { const id = reifiedNodeId(link, state.nodes); return id ? [id] : []; })],
         links: links.slice(linkOffset, linkOffset + linkPage.items.length).map((link) => link.id),
       });
     }
@@ -1125,7 +1160,7 @@ export class M3eMcpService {
     return JSON.stringify([this.options.dbPath(), activeRecordStore()?.syncIdentity()]);
   }
   private mutate(tool: string, args: Args, context: Context): Args {
-    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "images", "label", "relation_type", "direction", "deep", "extensions", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
+    const allowed = tool === "m3e_create" ? ["kind", "context_id", "target", "parent", "details", "text", "attributes", "certainty", "source", "mfh", "structure", "import_key", "images", "label", "relation_type", "direction", "deep", "extensions", "expected_revision", "command_id"] : tool === "m3e_update" ? ["kind", "context_id", "target", ...CONTENT_FIELDS, "updates", "targets", "parent", "outside_scope", "expected_revision", "command_id", "mode", "relation_type", "label", "direction", "surface_view", "forbid_relation_types", "depth", "entities", "reason", "band", "name", "confirm", "snapshot_id", "nodes", "retention_ms", "retention_bytes", "scope_key", "entity", "unlink"] : ["context_id", "target", "expected_revision", "command_id", "operation", "parent", "at"];
     fields(args, allowed);
     if (context.invalidated || !context.focus) fail("FOCUS_INVALIDATED", "The focused boundary disappeared. Explicitly focus a surviving target before writing.");
     const mapId = context.focus.mapId;
@@ -1133,7 +1168,16 @@ export class M3eMcpService {
     if (commandId) {
       const cached = this.prefetchedCommand(mapId, commandId);
       const prior = cached !== undefined ? cached : readCommittedCommand(this.options.dbPath(), mapId, commandId);
-      if (prior) return this.replayedMutation(context, mapId, prior);
+      if (prior) {
+        const replay = this.replayedMutation(context, mapId, prior);
+        if (tool === "m3e_create" && args.kind === "reify") {
+          const edge = parseLinkUri(args.target), doc = saved(this.options.dbPath(), mapId);
+          const link = edge?.mapId === mapId ? doc.state.links?.[edge.linkId] : undefined;
+          const node = link && reifiedNodeId(link, doc.state.nodes);
+          if (node) replay.reified_uri = nodeUri(mapId, node);
+        }
+        return replay;
+      }
     }
     let current: SavedMap;
     try { current = saved(this.options.dbPath(), mapId); }
@@ -1149,6 +1193,24 @@ export class M3eMcpService {
     }
     if (tool === "m3e_update" && args.kind === "batch_move") {
       return this.moveBatch(args, context, mapId, current, expected, commandId);
+    }
+    if (tool === "m3e_create" && args.kind === "reify") {
+      fields(args, ["kind", "context_id", "target", "parent", "expected_revision", "command_id"]);
+      const edge = parseLinkUri(args.target);
+      if (!edge) fail("INVALID_TARGET", "Supply a relation edge URI to reify.");
+      if (edge.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "Focus the destination map before editing it.");
+      const parent = args.parent === undefined ? undefined : this.resolve(args.parent, { mapId, doc: current });
+      if (parent && parent.ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "The reified node parent must be in the same map.");
+      let plan;
+      try { plan = reifyEdge(current.state, edge.linkId, { node: randomUUID(), folder: randomUUID() }, parent?.ref.nodeId); }
+      catch (error) { return fail("INVALID_OPERATION", error instanceof ReifyEdgeError ? ({ "missing-edge": "The relation edge does not exist.", "duplicate-id": "The new node identifier already exists.", "invalid-parent": "The parent must be an existing non-alias node.", "missing-scope": "The edge scope cannot be resolved." })[error.reason] : (error as Error).message); }
+      const reified_uri = nodeUri(mapId, plan.nodeId);
+      if (!plan.link) return { ok: true, committed: false, ...this.summary(context), reified_uri, node: publicRef(refFor(mapId, current.state, plan.nodeId)), created: [], changed: { created: 0, updated: 0, deleted: 0 } };
+      const previous = Object.fromEntries(Object.keys(plan.nodes).flatMap(id => current.state.nodes[id] ? [[id, current.state.nodes[id]!]] : []));
+      const changes = diffState({ nodes: previous, links: { [edge.linkId]: current.state.links![edge.linkId] } },
+        { nodes: plan.nodes, links: { [edge.linkId]: plan.link } });
+      const created = Object.keys(plan.nodes).filter(id => !current.state.nodes[id]);
+      return { ...this.commitMutation({ context, mapId, before: current, changes, expected, commandId, intent: "assert", created, updated: 1, deleted: 0 }), reified_uri };
     }
     const model = rawModel(current.state);
     const read: ReadMap = { mapId, doc: current };
@@ -1173,24 +1235,24 @@ export class M3eMcpService {
       if (!model.state.links?.[deletedLink.linkId]) fail("TARGET_NOT_FOUND", "The requested relation edge no longer exists.");
       model.removeLink(deletedLink.linkId); deletedLinks = 1;
     } else if (updatedLink) {
-      fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", "label", "relation_type", "direction"]);
+      fields(args, ["kind", "context_id", "target", "expected_revision", "command_id", "label", "relation_type", "direction", "details", "attributes"]);
       const link = model.state.links?.[updatedLink.linkId];
       if (!link) fail("TARGET_NOT_FOUND", "The requested relation edge no longer exists.");
-      if (args.label === undefined && args.relation_type === undefined && args.direction === undefined) {
-        fail("INVALID_ARGUMENT", "Supply a relation edge label, relation type or direction.");
+      if (args.label === undefined && args.relation_type === undefined && args.direction === undefined && args.details === undefined && args.attributes === undefined) {
+        fail("INVALID_ARGUMENT", "Supply a relation edge label, relation type, direction, details or attributes.");
       }
-      this.patchLink(link, args);
+      this.patchLink(link, args, model.state);
       updated = 1;
     } else if (tool === "m3e_create") {
       const kind = str(args.kind, "kind", 30);
       const common = ["kind", "context_id", "target", "expected_revision", "command_id"];
-      fields(args, [...common, ...(kind === "node" ? ["text", "extensions", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "images" ? ["images"] : kind === "link" ? ["source", "label", "relation_type", "direction"] : [])]);
+      fields(args, [...common, ...(kind === "node" ? ["text", "details", "extensions", "attributes", "certainty", "deep"] : kind === "copy" ? ["source"] : kind === "import_mfh" ? ["mfh"] : kind === "import_structure" ? ["structure", "import_key"] : kind === "images" ? ["images"] : kind === "link" ? ["source", "label", "relation_type", "direction", "details", "attributes"] : [])]);
       if (kind !== "link" && model.state.nodes[target]!.nodeType === "alias") fail("INVALID_OPERATION", "Alias nodes cannot own children.");
       if (kind === "link") {
         // A GraphLink is a non-tree relation from source to target; it never changes ownership.
         const source = this.resolve(args.source);
         if (source.ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "Both relation edge endpoints must be in the focused map.");
-        const options: Pick<GraphLink, "label" | "relationType" | "direction"> = {};
+        const options: Pick<GraphLink, "label" | "relationType" | "direction" | "attributes" | "extensions"> = {};
         this.patchLink(options, args);
         try {
           createdLinks.push(model.addLink(source.ref.nodeId, target, options));
@@ -1199,6 +1261,7 @@ export class M3eMcpService {
         }
       } else if (kind === "node") {
         const id = model.addNode(target, str(args.text, "text")); created.push(id);
+        if (args.details !== undefined) this.patchDetails(model.state.nodes[id]!, args.details);
         if (args.attributes !== undefined) this.patchAttributes(model.state.nodes[id]!, args.attributes, read);
         if (args.certainty !== undefined) setCertainty(model.state.nodes[id]!, args.certainty);
         if (args.deep !== undefined) {
@@ -1206,6 +1269,7 @@ export class M3eMcpService {
           else if (args.deep && typeof args.deep === "object" && !Array.isArray(args.deep) && typeof (args.deep as { target?: unknown }).target === "string") {
             const entity = this.resolve((args.deep as { target: string }).target);
             if (entity.ref.mapId !== mapId) fail("FOCUS_MAP_MISMATCH", "The existing Deep entity is in another map.");
+            if (args.details !== undefined) fail("INVALID_OPERATION", "Alias details belong to its target. Update the target node.");
             const createdNode = model.state.nodes[id]!;
             createdNode.nodeType = "alias";
             createdNode.targetNodeId = entity.ref.nodeId;
@@ -1284,11 +1348,11 @@ export class M3eMcpService {
           const seen = new Set<string>();
           for (const item of graph.links) {
             const input = object(item);
-            fields(input, ["source", "target", "label", "relation_type", "direction"]);
+            fields(input, ["source", "target", "label", "relation_type", "direction", "details", "attributes"]);
             const source = imported.get(str(input.source, "source id", 200));
             const target = imported.get(str(input.target, "target id", 200));
             if (!source || !target || source === target) fail("INVALID_STRUCTURE", "A relation edge needs two distinct nodes in the import.");
-            const edge: Pick<GraphLink, "label" | "relationType" | "direction"> = {};
+            const edge: Pick<GraphLink, "label" | "relationType" | "direction" | "attributes" | "extensions"> = {};
             this.patchLink(edge, input);
             const key = JSON.stringify([source, target, edge.relationType]);
             if (seen.has(key)) fail("INVALID_STRUCTURE", "The import contains a duplicate relation edge.");
@@ -1677,9 +1741,35 @@ export class M3eMcpService {
   }
   private linkRef(mapId: string, state: AppState, linkId: string): { uri: string; name: string; kind: string } {
     const link = state.links![linkId]!;
-    return { uri: linkUri(mapId, linkId), name: (link.label || `${name(state.nodes[link.sourceNodeId]!)} → ${name(state.nodes[link.targetNodeId]!)}`).slice(0, 240), kind: "link" };
+    return { uri: linkUri(mapId, linkId), name: (link.label || edgeDetailsTitle(link, state.nodes)).slice(0, 240), kind: "link" };
   }
-  private patchLink(link: Pick<GraphLink, "label" | "relationType" | "direction">, input: Args): void {
+  private patchLink(link: Pick<GraphLink, "label" | "relationType" | "direction" | "attributes" | "extensions">, input: Args, state?: AppState): void {
+    const entity = state && reifiedNodeId(link, state.nodes);
+    if (input.attributes !== undefined) {
+      const patch = object(input.attributes);
+      if (Object.keys(patch).length > 100) fail("INVALID_ARGUMENT", "Use at most 100 attribute changes.");
+      link.attributes = { ...link.attributes };
+      for (const [key, value] of Object.entries(patch)) {
+        if (key.startsWith(`${REIFIED_EXTENSION}/`)) fail("INVALID_OPERATION", "Reification references cannot be patched directly. Use m3e_create(kind=reify).");
+        if (entity && key === LINK_DETAILS_ATTRIBUTE) fail("INVALID_OPERATION", "Reified details belong to the referenced node. Use the details argument.");
+        if (!key || key.length > 200 || ["__proto__", "prototype", "constructor"].includes(key)) fail("INVALID_ARGUMENT", "Unsupported attribute name.");
+        if (value === null) delete link.attributes[key];
+        else {
+          if (!hasNamePrefix(key) && !Object.prototype.hasOwnProperty.call(link.attributes, key)) fail("INVALID_ARGUMENT", "A new attribute name needs a prefix.");
+          if (typeof value !== "string" || value.length > MAX_TEXT) fail("INVALID_ARGUMENT", "Attribute values must be text or null.");
+          link.attributes[key] = value;
+        }
+      }
+    }
+    if (input.details !== undefined) {
+      const details = this.detailsText(input.details);
+      if (entity) state!.nodes[entity]!.details = details;
+      else {
+        link.attributes = { ...link.attributes };
+        if (details) link.attributes[LINK_DETAILS_ATTRIBUTE] = details;
+        else delete link.attributes[LINK_DETAILS_ATTRIBUTE];
+      }
+    }
     if (input.label === null) delete link.label;
     else if (input.label !== undefined) link.label = str(input.label, "label", 4000);
     if (input.relation_type === null) delete link.relationType;
@@ -1694,8 +1784,18 @@ export class M3eMcpService {
       link.direction = direction as GraphLink["direction"];
     }
   }
+  private detailsText(value: unknown): string {
+    if (value === null) return "";
+    if (typeof value !== "string" || value.length > MAX_TEXT) return fail("INVALID_ARGUMENT", "details must be text (at most 32000 characters) or null.");
+    return value;
+  }
+  private patchDetails(node: TreeNode, value: unknown): void {
+    if (node.nodeType === "alias") fail("INVALID_OPERATION", "Alias details belong to its target. Update the target node.");
+    node.details = this.detailsText(value);
+  }
   private patchContent(node: TreeNode, input: Args, map: ReadMap): void {
     if (!CONTENT_FIELDS.some(field => input[field] !== undefined)) fail("INVALID_ARGUMENT", "Supply at least one content, Style or parent edge property.");
+    if (input.details !== undefined) this.patchDetails(node, input.details);
     if (input.text !== undefined) {
       const text = str(input.text, "text");
       if (node.nodeType === "alias") {

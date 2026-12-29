@@ -33,7 +33,7 @@ export function renderNode(input: NodeDrawInput): NodeDrawOutput {
   if (input.node.hasDetails) {
     const box = output.bounds;
     const h = Math.max(NODE_HIT_HEIGHT, box.h);
-    output.svg += detailsIndicatorSvg({ x: box.x, y: box.y - (h - box.h) / 2, w: box.w, h });
+    output.svg += detailsIndicatorSvg({ x: box.x, y: box.y - (h - box.h) / 2, w: box.w, h }, { kind: "node", id: input.node.id });
   }
   return output;
 }

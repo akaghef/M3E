@@ -97,7 +97,7 @@ views and mutate only through the owner, registry, controller, port, or command.
 | Keyboard | document keydown, cheatsheet, inline editor, linear editor handlers | `CommandRegistry` | All keys are mode-scoped claims; exclusive collisions fail. |
 | Pointer capture | raw capture/release on canvas, board, linear resize, pen/eraser | `InteractionArbiter` | One pointer owner; explicit capture lifecycle. |
 | Drag | `dragState`, `linkPortDragState`, `panState`, `pinchState`, resize, pen/eraser | `DragController` | begin/update/commit/cancel; undo boundary declared. |
-| Hover / hit-test | CSS/DOM transient; no central hover state | `RenderRegistry` + `InteractionArbiter` | Claim hit-test zones and z-order, not hover. node の details は既存の Markdown プレビュー枠を使う（[描画の経路 §8](Render_Pipeline.md#8-details-のホバープレビュー)）。 |
+| Hover / hit-test | CSS/DOM transient; no central hover state | `RenderRegistry` + `InteractionArbiter` | Claim hit-test zones and z-order, not hover. node と relation edge の details は既存の Markdown プレビュー枠を使う（[描画の経路 §8](Render_Pipeline.md#8-details-のホバープレビュー)）。 |
 | Edit mode | `inlineEditor`, `inlineEdgeLabelEditor`, `suppressInlineBlurCommit`, `annotationTool` | `EditModeStore` | One active editor unless compatible nesting is declared. |
 | Scope/navigation | `currentScopeId`, `currentScopeRootId`, `scopeHistory`, URL scope query | `ScopeNavigationController` | Scope transitions via commands; view routing does not mutate map. |
 | viewport | `zoom`, `cameraX/Y`, viewport motion, pending zoom globals | `ViewportController` | Pan/zoom/follow scheduled; hot paths stay bounded. |
@@ -451,3 +451,9 @@ enforce non-regression.
 
 RK4. Layout is not the first extraction target. `LayoutPort` already exists;
 the current problem is render-side normalization and interaction-state coupling.
+
+## エッジの詳細情報と実体化の接続
+
+ホバーの対象は node または relation edge の集合であり、選択状態から独立する。node 本体、node の詳細の印、エッジのラベルと詳細の印、線の順に hit を判定する。直接描画・SVG とも、印は持ち主へのホバー・クリック・右クリックに共通で使い、非表示の倍率では当てない。固定・閉じる時刻・ドラッグ中の抑制は既存プレビューと共用する。描画の責務と部分読み込みの契約は [Render Pipeline §8](Render_Pipeline.md#8-details-のホバープレビュー) に従う。
+
+実体化は [reifyEdge](../../beta/src/shared/edge_details.ts) が変更するレコードを返し、viewer は一回の undo と通常の保存、MCP は一回の Command に接続する。面への移動は既存の scope-navigation と revealNode の操作を使う。エッジの削除・参照先の削除は連鎖削除を起こさず、参照先の生存判定で未実体化へ戻る。

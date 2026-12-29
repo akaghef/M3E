@@ -121,6 +121,10 @@ Radial と Disperse は同一の力学配置契約を共有し（対話的処理
 
 Lane には `edge` option を設けない。この option は parent edge の描画指定（`EdgeStyle`）であり、Lane は parent edge を線として描かない。Lane の relation edge の経路は、既存の経路設定（UI の `Link Route`、実装型 `LayoutLinkRoute`）に従う。
 
+レーンは、この面に載る子（`childrenOnScope(state.nodes, state.rootId, root, rootId)`）だけに限る。「表示しない GraphLink」はそのレーンの部分木に関係するものだけを数え、面の外の子の部分木だけに属するエッジは数えない。folder のレーンは中身を表示しない。下の面でエッジを実体化して作った `edgeOutsideScope: true` の scope を新しいレーンとして加えない。
+
+見出しやエッジの詳細の印は、持ち主へのホバー・クリック・右クリックの当たりに含む。5 px 未満で非表示の印は当たらない。優先順位は node 本体（折り畳みの印・行を含む）、node の印、エッジのラベル・印、線。SVG でも全てのラベル・印の当たりを全ての線より上、node 本体より下に置き、カーソルはポインタにする。
+
 #### Lane と System の区別
 
 2026-10-18、akaghef の指摘により明記する。Lane と System は、レーン状の枠を描くかどうかではなく、孫 node の位置を何が決めるかで区別する。

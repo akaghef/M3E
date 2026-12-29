@@ -1,3 +1,4 @@
+import { remapReifiedAttributes } from "./edge_details";
 /** Pure copy/paste of a subtree: alias targets, closed relation edges, and the values a node or relation edge holds. */
 
 export type ClipboardNodeType = "text" | "meeting-card" | "image" | "folder" | "alias";
@@ -493,11 +494,13 @@ export function pasteClipboard(
     const sourceNodeId = idMap.get(link.sourceNodeId);
     const targetNodeId = idMap.get(link.targetNodeId);
     if (!sourceNodeId || !targetNodeId || sourceNodeId === targetNodeId) continue;
+    const values = copiedRelationEdgeValues(link);
     pastedLinks.push({
       id: allocateId(),
       sourceNodeId,
       targetNodeId,
-      ...copiedRelationEdgeValues(link),
+      ...values,
+      attributes: remapReifiedAttributes(values.attributes as ClipboardJsonRecord | undefined, idMap),
     });
   }
   return { idMap, roots, links: pastedLinks };
