@@ -9,7 +9,7 @@ import { captureClipboard, pasteClipboard } from "../../src/shared/clipboard_sub
 import { edgeCommands } from "../../src/rendering/direct_scene";
 import { placeEdgeDetailsIndicators, edgeDetailsIndicatorBox, edgeLabelBox } from "../../src/rendering/details_indicator";
 import { hitTestDirect } from "../../src/rendering/scene_hit";
-import { DEFAULT_THEME } from "../../src/rendering/paint_factory";
+import { DEFAULT_THEME, setLabelMeasurer } from "../../src/rendering/paint_factory";
 import type { DirectEdge, DirectNode } from "../../src/rendering/direct_types";
 
 function fixture(nested = false) {
@@ -111,6 +111,46 @@ describe("edge details and reification", () => {
 
 describe("edge indicator and hits", () => {
   const edge: DirectEdge = { id: "e", kind: "graph-link", d: "M 0 0 L 300 0", sourceNodeId: "a", targetNodeId: "b", color: DEFAULT_THEME.line, width: 2, label: "Label", labelX: 150, labelY: -24, hasDetails: true, zoom: 1 };
+  test.each([undefined, "Caption"])("label bounds and inclusive hits stay unchanged with caption %s", labelCaption => {
+    const labeled = { ...edge, hasDetails: false, labelCaption };
+    const expected = labelCaption
+      ? { x: 123.5, y: -53, w: 53, h: 34 }
+      : { x: 126, y: -38, w: 48, h: 19 };
+    expect(edgeLabelBox(labeled)).toEqual(expected);
+    const { x, y, w, h } = expected;
+    for (const point of [{ x: 150, y: y + h / 2 }, { x: 150, y }, { x: 150, y: y + h }, { x, y }, { x: x + w, y: y + h }]) {
+      expect(hitTestDirect([], [labeled], [], point)).toEqual({ kind: "graph-link", edgeId: "e" });
+    }
+    for (const point of [{ x: 150, y: y - .01 }, { x: 150, y: y + h + .01 }, { x: x - .01, y }, { x: x + w + .01, y }]) {
+      expect(hitTestDirect([], [labeled], [], point)).toBeNull();
+    }
+    const later = { ...labeled, id: "later" };
+    expect(hitTestDirect([], [labeled, later], [], { x: 150, y })).toEqual({ kind: "graph-link", edgeId: "later" });
+  });
+  test.each([undefined, "Caption"])("only measures labels in the current vertical range with caption %s", labelCaption => {
+    let calls = 0;
+    const measure = (text: string, fontSize: number) => text.length * fontSize * .5;
+    setLabelMeasurer((text, fontSize) => { calls++; return measure(text, fontSize); });
+    try {
+      const edges = Array.from({ length: 2000 }, (_, i) => ({ ...edge, id: String(i), hasDetails: false, labelCaption, labelY: 100 + i * 100 }));
+      for (const y of [70, 106]) {
+        expect(hitTestDirect([], edges, [], { x: 150, y })).toBeNull();
+        expect(calls).toBe(0);
+      }
+      expect(hitTestDirect([], edges, [], { x: 150, y: 90 })).toEqual({ kind: "graph-link", edgeId: "0" });
+      expect(calls).toBe(labelCaption ? 2 : 1);
+      // Disperse position frames update the existing edge's label coordinates.
+      edges[0]!.labelX = 350;
+      edges[0]!.labelY = -100;
+      calls = 0;
+      expect(hitTestDirect([], edges, [], { x: 150, y: 90 })).toBeNull();
+      expect(calls).toBe(0);
+      expect(hitTestDirect([], edges, [], { x: 350, y: -110 })).toEqual({ kind: "graph-link", edgeId: "0" });
+      expect(calls).toBe(labelCaption ? 2 : 1);
+    } finally {
+      setLabelMeasurer(measure);
+    }
+  });
   test("label is hittable, mark clears label, uses text roles, and hides below five px", () => {
     expect(hitTestDirect([], [edge], [], { x: 150, y: -30 })).toEqual({ kind: "graph-link", edgeId: "e" });
     const overlapping = { id: "node", hit: { x: 130, y: -50, w: 40, h: 40, shape: "rect" } } as DirectNode;

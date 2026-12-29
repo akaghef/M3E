@@ -1,4 +1,4 @@
-import { edgeLabelBox, detailsIndicatorVisible } from "./details_indicator";
+import { edgeLabelBox, edgeLabelVerticalRange, detailsIndicatorVisible } from "./details_indicator";
 import type { DirectEdge, DirectNode, DirectPart } from "./direct_types";
 import type { CollapseHit } from "./common_scene_paint";
 import { samplePath } from "./paint_factory";
@@ -103,7 +103,9 @@ export function hitTestDirect(
   // Labels are part of the edge hit area. Nodes above have priority over both label and shaft.
   for (let index = edges.length - 1; index >= 0; index--) {
     const edge = edges[index]!;
-    const label = edge.kind === "graph-link" ? edgeLabelBox(edge) : null;
+    const range = edge.kind === "graph-link" && edge.label && edge.labelX != null && edge.labelY != null
+      ? edgeLabelVerticalRange({ labelY: edge.labelY, labelCaption: edge.labelCaption }) : null;
+    const label = range && point.y >= range.y && point.y <= range.y + range.h ? edgeLabelBox(edge) : null;
     const mark = edge.hasDetails && detailsIndicatorVisible(edge.zoom ?? 1) ? edge.indicator : null;
     if (mark && inRect(point.x, point.y, { x: mark.x - 34, y: mark.y - 4, w: 16, h: 16 })) return { kind: edge.kind, edgeId: edge.id };
     if (label && inRect(point.x, point.y, label)) return { kind: edge.kind, edgeId: edge.id };

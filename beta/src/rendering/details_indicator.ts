@@ -43,13 +43,19 @@ export function syncDetailsIndicatorNodes(nodes: Array<{ id: string; hasDetails?
   return changed;
 }
 
+/** Vertical bounds do not depend on text measurement. */
+export function edgeLabelVerticalRange(edge: { labelY: number; labelCaption?: string }) {
+  const extra = edge.labelCaption ? 15 : 0;
+  return { y: edge.labelY - 14 - extra, h: 19 + extra };
+}
+
 /** Label rectangle and mark use the same text measurement as direct edge paint. */
 export function edgeLabelBox(edge: { label?: string; labelX?: number; labelY?: number; labelCaption?: string }) {
   if (!edge.label || edge.labelX == null || edge.labelY == null) return null;
   const caption = edge.labelCaption;
   const w = Math.max(48, Math.ceil(Math.max(labelWidth(edge.label, 12, caption ? 700 : undefined), caption ? labelWidth(caption, 10, 600) : 0)) + 18);
-  const extra = caption ? 15 : 0;
-  return { x: edge.labelX - w / 2, y: edge.labelY - 14 - extra, w, h: 19 + extra };
+  const { y, h } = edgeLabelVerticalRange({ labelY: edge.labelY, labelCaption: caption });
+  return { x: edge.labelX - w / 2, y, w, h };
 }
 export function edgeDetailsIndicatorBox(edge: { d: string; label?: string; labelX?: number; labelY?: number; labelCaption?: string }) {
   const label = edgeLabelBox(edge);
