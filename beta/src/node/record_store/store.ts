@@ -1063,8 +1063,8 @@ export class RecordWorkspaceStore {
     if (!command || typeof command !== "object" || typeof command.commandId !== "string") {
       return this.failure("INVALID_COMMAND", null, "Command must be an object with a commandId.");
     }
-    if (command.undoOf !== undefined || command.intent === "undo") {
-      return this.failure("INVALID_COMMAND", null, "Undo needs a fenced sync request.");
+    if (command.undoOf !== undefined) {
+      return this.failure("INVALID_COMMAND", null, "undoOf needs a fenced sync request.");
     }
     const hash = hashChanges(command.changes);
     const known = this.commands.get(command.commandId);
@@ -1289,7 +1289,7 @@ export class RecordWorkspaceStore {
     const known = this.commands.get(command.commandId);
     if (known === undefined) return undefined;
     const same = known.syncHash !== undefined ? known.syncHash === syncHash(payload)
-      : payload.mapOp === undefined && (known.hash === hashChanges(command.changes) || known.canonicalHash === hashChanges(command.changes));
+      : command.undoOf === undefined && payload.mapOp === undefined && (known.hash === hashChanges(command.changes) || known.canonicalHash === hashChanges(command.changes));
     if (!same) {
       return this.failure("SAME_ID_DIFFERENT_CONTENT", null, "The Command ID was already used with different content.");
     }
@@ -1319,7 +1319,7 @@ export class RecordWorkspaceStore {
     const entry = this.maps.get(mapId);
     if (!entry && mapOp !== "create") return this.failure("CONFLICT", null, "The map does not exist.");
     const hash = syncHash(payload);
-    if (command.undoOf !== undefined || command.intent === "undo") {
+    if (command.undoOf !== undefined) {
       if (!entry || mapOp !== undefined || command.intent !== "undo" || typeof command.undoOf !== "string"
         || !command.undoOf.trim() || command.changes.length || command.commandId === command.undoOf) {
         return this.failure("INVALID_COMMAND", null, "Undo must name one prior Command and carry no changes.");
@@ -1327,7 +1327,7 @@ export class RecordWorkspaceStore {
       const inverse = this.undoEvidence.get(mapId)?.inverse(command.undoOf, issuer);
       if (!inverse) return this.failure("CONFLICT", this.currentOf(entry), "No intact effect for this Undo.");
       return this.commitChanges(mapId, entry, inverse, issuer, {
-        commandId: command.commandId, intent: "undo", actor: command.actor, syncHash: hash, sent: [],
+        commandId: command.commandId, intent: "undo", undoOf: command.undoOf, actor: command.actor, syncHash: hash, sent: [],
       });
     }
     if (mapOp === undefined || mapOp === "create") {
@@ -1832,7 +1832,7 @@ export class RecordWorkspaceStore {
     entry: MapEntry | undefined,
     changes: RecordChange[],
     issuer: string,
-    meta: { commandId: string; intent: string; actor?: MapCommand["actor"]; provenance?: Provenance; reason?: string; confirm?: boolean; sent?: RecordChange[]; syncHash?: string },
+    meta: { commandId: string; intent: string; undoOf?: string; actor?: MapCommand["actor"]; provenance?: Provenance; reason?: string; confirm?: boolean; sent?: RecordChange[]; syncHash?: string },
     /**
      * `changes` use stored ids. `aliases`: the `idMap` records this commit adds. `sent`: the
      * changes with the ids the client used, kept in the journal in place of `changes`.
@@ -1863,7 +1863,8 @@ export class RecordWorkspaceStore {
     // Ordinary position changes are LWW in confirmation order. Only the position's
     // expected values are refreshed; content remains CAS and projection write-back
     // retains its original position base. Missing edges still fail CAS.
-    const undo = meta.intent === "undo";
+    // An ordinary client delta can also carry the audit label "undo".
+    const undo = meta.undoOf !== undefined;
     const allowAfter = meta.syncHash !== undefined && !undo;
     if (warm && meta.intent !== "write-back" && !undo) {
       changes = changes.map(change => {

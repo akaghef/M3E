@@ -478,3 +478,21 @@ test.each(Object.keys(gallery))("interference invalidates the entire gallery Und
   await handle.reopen();
   expect(diffState(current, read())).toEqual([]);
 });
+
+test("an explicit undoOf requires a fence, while legacy deltas keep their ordinary CAS", async () => {
+  const { handle, read, push, edit, undo } = await openExample();
+  const a = edit(s => { s.nodes.A.text = "changed"; });
+  expect(await push(a)).toMatchObject({ status: "committed" });
+  const explicit = undo(a.commandId);
+  expect(handle.store.commitMapCommand("m", explicit, "human")).toMatchObject({ ok: false, code: "INVALID_COMMAND" });
+  expect(await push({ ...undo(a.commandId), intent: "edit" })).toMatchObject({ code: "INVALID_COMMAND" });
+  const legacy = { ...edit(s => { s.nodes.A.text = "Original"; }), intent: "undo" };
+  const intervening = edit(s => { s.nodes.A.text = "other"; });
+  expect(await push(intervening, "other")).toMatchObject({ status: "committed" });
+  expect(await push(legacy)).toMatchObject({ status: "conflict" });
+  expect(await push(explicit)).toMatchObject({ status: "conflict" });
+  expect(read().nodes.A.text).toBe("other");
+  expect(await push({ ...edit(s => { s.nodes.A.text = "Original"; }), intent: "undo" }))
+    .toMatchObject({ status: "committed" });
+  expect(read().nodes.A.text).toBe("Original");
+});
