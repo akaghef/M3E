@@ -13,7 +13,7 @@ import { toSnapshot } from "../../src/shared/record_model/to_snapshot";
 import { createTestStore, dropTestStores } from "./neo4j_test_store";
 import { clone, command, node } from "./record_store_helpers";
 
-const model = resolve("../.kiro/specs/rapid-persistence-redesign/tree_edits.als");
+const models = resolve("../.kiro/specs/rapid-persistence-redesign");
 const dir = mkdtempSync(join(tmpdir(), "m3e-alloy-"));
 const checks = ["TreePreserved", "LastValidMoveWins", "TextProtected"];
 const scenarios = [
@@ -25,9 +25,39 @@ const scenarios = [
 type Receipt = { type: string; overall: number; solution?: unknown[] };
 let results: Record<string, Receipt>;
 
+function explore(model: string): Record<string, Receipt> {
+  const output = join(dir, model);
+  execFileSync("java", ["-jar", alloyJar(), "exec", "-q", "-c", "*", "-t", "xml", "-o", output, join(models, model + ".als")]);
+  return JSON.parse(readFileSync(join(output, "receipt.json"), "utf8")).commands;
+}
+
+test("Alloy: the gallery covers 14 molecules, 7 atoms and their inverse expansions", () => {
+  const catalogue = explore("operation_molecules");
+  expect(catalogue.galleryExamples.solution).toHaveLength(1);
+  for (const check of ["TotalInverses", "ReverseExpansion"]) {
+    expect(catalogue[check].type).toBe("check");
+    expect(catalogue[check].solution ?? [], check).toHaveLength(0);
+  }
+  const xml = readFileSync(join(dir, "operation_molecules", "galleryExamples-solution-0.xml"), "utf8");
+  const doc = new JSDOM(xml, { contentType: "text/xml" }).window.document;
+  function members(name: string) {
+    const parent = doc.querySelector('sig[label="this/' + name + '"]')!.getAttribute("ID");
+    return Array.from(doc.querySelectorAll('sig[parentID="' + parent + '"]'), sig => sig.getAttribute("label")!.split("/").pop()).sort();
+  }
+  expect(members("Molecule")).toEqual(["SetField", "Create", "Delete", "Reorder", "Reparent", "Group",
+    "Dissolve", "Split", "Join", "Scopen", "Unscopen", "Link", "Unlink", "Relink"].sort());
+  expect(members("Atom")).toEqual(["Write", "AddNode", "DropLeaf", "OpenScope", "CloseScope", "AddLink", "DropLink"].sort());
+});
+
+test("Alloy: before/after, atomic steps, write footprint and restoration in the gallery", () => {
+  const examples = explore("molecule_examples");
+  expect(examples.allExamples.solution).toHaveLength(1);
+  expect(examples.GalleryTransitions.type).toBe("check");
+  expect(examples.GalleryTransitions.solution ?? []).toHaveLength(0);
+});
+
 beforeAll(() => {
-  execFileSync("java", ["-jar", alloyJar(), "exec", "-q", "-c", "*", "-t", "xml", "-o", dir, model]);
-  results = JSON.parse(readFileSync(join(dir, "receipt.json"), "utf8")).commands;
+  results = explore("tree_edits");
   expect(Object.keys(results).sort()).toEqual([...checks, ...scenarios].sort());
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -44,7 +74,7 @@ type Edit = { op: string; target: string; dest?: string };
 type Tree = Record<string, { parentId: string | null; text: string }>;
 
 function witness(name: string) {
-  const xml = readFileSync(join(dir, name + "-solution-0.xml"), "utf8");
+  const xml = readFileSync(join(dir, "tree_edits", name + "-solution-0.xml"), "utf8");
   const doc = new JSDOM(xml, { contentType: "text/xml" }).window.document;
   // Alloy atom names contain "$", which the snapshot importer remaps to generated IDs.
   const id = (label: string) => label.replace(/^(Root|Node)\$/, "$1_");
@@ -61,7 +91,7 @@ function witness(name: string) {
   }
   function edit(actor: string): Edit {
     return {
-      op: tuples("op", actor)[0][0].split("$")[0],
+      op: tuples("op", actor)[0][0].replace(/^operation_molecules\//, "").split("$")[0],
       target: tuples("target", actor)[0][0],
       dest: tuples("dest", actor)[0]?.[0],
     };
@@ -79,15 +109,15 @@ function initialState(tree: Tree) {
 function makeCommand(base: AppState, { op, target, dest }: Edit, actor: "Human" | "AI") {
   const next = clone(base);
   const nodes = next.nodes;
-  if (op === "Move" || op === "Delete") {
+  if (op === "Reparent" || op === "Delete") {
     const old = nodes[nodes[target].parentId!];
     old.children = old.children.filter((id: string) => id !== target);
   }
   switch (op) {
-    case "Move": nodes[target].parentId = dest!; break;
-    case "Insert": nodes[target] = node(target, dest!, [], { text: target }) as unknown as TreeNode; break;
+    case "Reparent": nodes[target].parentId = dest!; break;
+    case "Create": nodes[target] = node(target, dest!, [], { text: target }) as unknown as TreeNode; break;
     case "Delete": delete nodes[target]; break;
-    case "Edit": nodes[target].text = actor + "$0"; break;
+    case "SetField": nodes[target].text = actor + "$0"; break;
     default: throw new Error("Unknown edit: " + op);
   }
   if (dest) nodes[dest].children.push(target);
