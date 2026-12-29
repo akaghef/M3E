@@ -409,25 +409,25 @@ scope をまたぐ移動の Command を受けたとき、remote は未対応と�
 ### R3.21
 Undo を評価するとき、remote は元 Command の確定効果を復元する 1 Command として扱い、`rev` は戻さず新しい `seq` へ進め、後続変更と衝突したら初版では Undo 全体を拒否する。
 - 出典: operation-algebra-requirements.md 4節
-- 状態: 未実装。逆操作を特別扱いする経路は、指定したコードに無い。
+- 状態: 実装済み。世代を照合する push で、元の確定差分を復元する。`beta/src/node/record_store/store.ts:1322`、同 1866。
 - 受入: Undo のあと `seq` は増え、元の値が戻る。後続が同じ欄を変えていたら、Undo は全体が拒否され、部分的には戻らない。
 
 ### R3.22
 Undo の証拠を検査するとき、remote は元 Command が実際に作った値が残っていることを要求し、現在値の一致だけでは巻き戻さない。
 - 出典: sync-requirements.md R7.3、sync-principles.md「merge の価値観」
-- 状態: 未実装。
+- 状態: 実装済み。開いている store で実差分の発行者と欄を照合し、証拠が失われた場合は拒否する。`beta/src/node/record_store/undo.ts:23`、`beta/src/node/record_store/store.ts:502`。
 - 受入: A が `a→b`、B が `b→c→b` のあと、現在が `b` でも A の Undo は取り消さない。別欄だけが変わり、対象欄に A の値が残るなら、node の `rev` が増えただけでは拒否しない。
 
 ### R3.23
-食い違い。Database_Spec.md 5.3 は、Undo を逆向きの Command を出すことで行う、と書く。operation-algebra-requirements.md 4節は、Undo を逆の operation molecule ではなく確定差分の復元で定義する、と書く。
+Database_Spec.md 5.3 の逆向きの Command は、operation-algebra-requirements.md 4節に従い、元の Command の確定差分を復元する。
 - 出典: 上記
-- 状態: どちら専用の実装も無い。
+- 状態: 実装済み。`beta/src/node/record_store/undo.ts:60` の逆差分を使い、group で変えた位置も復元する。
 - 受入: 正とする定義で、group の逆が dissolve であるだけでは Undo にならないこと、または逆 Command で足りること、のどちらかを試験する。
 
 ### R3.24
 実差分なしになった Command を記録するとき、remote はその Command を値を作った証拠として扱わない。
 - 出典: sync-requirements.md R7.2
-- 状態: 未実装（R3.4 の実差分なしが未実装）。
+- 状態: 実装済み。`beta/src/shared/map_changes.ts:775` で同じ値になっていた欄を除く。
 - 受入: B の `a→b` のあと A が同じ `a→b` を送ると、A の Undo で B の変更は消えない。
 
 ### R3.25

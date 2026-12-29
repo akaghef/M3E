@@ -1,6 +1,6 @@
 # 操作の分子から木の並行編集までを検査する
 
-起点は 2026-12-26 の「M3E 操作の分子：Before / After 一覧」。リポジトリのルートで `git show b15b2b37:output/m3e-operation-molecules.html` とすると、退避した一覧の図と表を読める。[操作の代数の要件](operation-algebra-requirements.md) の決定を適用し、[一覧の分子と原子](operation_molecules.als)、[操作前後の具体例](molecule_examples.als)、[並行編集](tree_edits.als) の順で対象を絞る。実行は `node scripts/ops/pstack-alloy.mjs check`。
+起点は 2026-12-26 の「M3E 操作の分子：Before / After 一覧」。リポジトリのルートで `git show b15b2b37:output/m3e-operation-molecules.html` とすると、退避した一覧の図と表を読める。[操作の代数の要件](operation-algebra-requirements.md) の決定を適用し、[一覧の分子と原子](operation_molecules.als)、[操作前後の具体例](molecule_examples.als)、[複数選択](selection.als)、[並行編集](tree_edits.als)、[Undo](undo.als) を照合する。実行は `node scripts/ops/pstack-alloy.mjs check`。
 
 ## 一覧のどこを検査するか
 
@@ -23,7 +23,17 @@
 
 逆の分子の種類と、同じ対象数に対する逆向きの原子の種類を検査する。Undo は要件 4 節に従い、確定した差分で元の値と不存在を復元する。実際の journal の保存形式には手を加えない。scopen と unscopen は要件 9 節のとおり主選択一つに限定する。
 
-各分子について検査したのは、表に記した値と選択数の一例。任意の選択数、全属性、scope の所属変更の全範囲、参照を伴う削除、Undo 後の競合までの保証は含めない。Beta と並行編集を照合するのは OPA1 の本文、OPA2 の作成、OPA6 の葉一つの削除、OPA8 の移動一つ。兄弟順は別途、二つの local を使って確認する。
+図に対する検査は表の値と選択数を使う。共通の編集前状態から二つの Command を作る検査は OPA1 の本文、OPA2 の作成、OPA6 の葉一つの削除、OPA8 の移動一つ。兄弟順は別途、二つの local を使って確認する。
+
+## 複数選択と Undo
+
+[複数選択](selection.als) は一つの scope にある 6 node の木を、親を先に訪ねる深さ優先順で扱う。部分木を扱う操作では選択された祖先に含まれる子孫を二重に処理しない。選んだ順に依存せず、木の順序を保つ。group は同じ親を持つ二つ以上の部分木に限定し、reparent は移動先が移動する部分木に入ると全体を拒否する。set は選択した子孫も対象とする。scopen と unscopen は主選択だけを渡す。複数対象を一つの境界変更として渡すことは認めない。
+
+[Undo](undo.als) は確定差分を三つの欄に抽象化し、元の Command と Undo の間に二つまでの書き込みを置く。値は元の値、自分の値、別の値、不存在の四つ。実際に変わった欄だけに、その値を作った Command の証拠を残す。対象の一欄でも後から変われば、値が同じに戻っても全体を拒否する。無関係の変更は残し、同じ値の再提案には証拠を移さない。証拠欠落と復元先の不整合も拒否条件に含めた。
+
+[Beta との照合](../../../beta/tests/unit/tree_edits_alloy.test.ts) では、Alloy の具体例から選択と後続変更を取り出す。これと別に一覧の 14 種それぞれに、操作の確定、Undo による復元、Neo4j 再読込、同じ Undo の再送、後続変更と衝突したときの全体拒否を検査する。分子ごとの入力は表に基づく Beta の差分であり、任意の選択数、全属性、参照を伴う削除や複数 scope 全体の網羅を意味しない。
+
+[同期の入口](../../../beta/src/node/sync/http.ts) で世代を照合する push に、新しい commandId、`intent: "undo"`、元の commandId を指す `undoOf`、`changes: []` を指定する。元の発行者を接続から照合して remote が逆差分を作る。親と兄弟順は一つの位置として扱い、復元時は後勝ちも兄弟順の再採番も適用しない。[証拠](../../../beta/src/node/record_store/undo.ts) は開いている store 内だけに保持する。再起動や再読込で根拠を失った後の新しい Undo は拒否する。確定済みの Undo の再送には永続化した結果を返す。viewer のキーボードによる Undo はローカルの履歴を使う。
 
 ## 要件
 
