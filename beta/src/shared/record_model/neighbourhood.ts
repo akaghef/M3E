@@ -2,6 +2,7 @@
 // The whole-map scan stays in `checkInvariants` for tests and for `record_store_cli --verify`.
 // Database_Spec section 4: with several reparents in one Command, cycles are judged after all of them.
 
+import { RBTree } from "webcola/dist/src/rbtree";
 import { extensionValueErrors } from "./extensions";
 import type { InvariantProblem } from "./invariants";
 import { recordKeyString } from "./jsonl";
@@ -15,7 +16,7 @@ import type {
   ScopeRecord,
   SnapshotRecord,
 } from "./types";
-import { recordKeyParts } from "./types";
+import { compareStrings, recordKeyParts } from "./types";
 import { FORBIDDEN_RELATION_TYPES, scopeConstraintError, type ConstraintRelation } from "../scope_constraints";
 
 export interface NeighbourOp {
@@ -49,6 +50,51 @@ function isEdge(record: SnapshotRecord | undefined): record is EdgeConnectionRec
   return record?.kind === "connection" && record.type === "edge";
 }
 
+// Find the bounds of a colliding block without materializing a parent's children.
+// The bucket key is JSON [parent, ord]. For one parent, base62 keys sort in code-unit order.
+class SiblingOrders extends Map<string, Set<string>> {
+  private readonly ordered = new RBTree<string>(compareStrings);
+
+  override set(key: string, value: Set<string>): this {
+    if (!this.has(key)) this.ordered.insert(key);
+    return super.set(key, value);
+  }
+
+  override delete(key: string): boolean {
+    this.ordered.remove(key);
+    return super.delete(key);
+  }
+
+  block(parent: string, ord: string, lookup: Lookup, touched: Set<string>) {
+    const key = JSON.stringify([parent, ord]);
+    const edgeAt = (k: string) => {
+      const bucket = this.get(k);
+      if (bucket?.size !== 1) return;
+      const edge = lookup(bucket.values().next().value!);
+      return isEdge(edge) && edge.source === parent && !touched.has(edge.target) ? edge : undefined;
+    };
+    const hit = edgeAt(key);
+    if (!hit) return;
+    // A single commit stamps its adjacent edges with the same revision. Stop
+    // at the first different revision, different parent or vacated position.
+    let last = ord;
+    const boundary = (direction: "next" | "prev"): string | undefined => {
+      const it = this.ordered.findIter(key);
+      for (let k = it[direction](); k; k = it[direction]()) {
+        const other = edgeAt(k);
+        if (!other || other.rev !== hit.rev || !hit.rev) {
+          const [source, bound] = JSON.parse(k);
+          return source === parent ? bound : undefined;
+        }
+        if (direction === "next") last = other.ord;
+      }
+      return undefined;
+    };
+    const left = boundary("prev"), right = boundary("next");
+    return { left, last, right };
+  }
+}
+
 /**
  * Reverse links for one map. Built once, then updated by each committed Command.
  * `apply` moves it to the post-state; the returned function puts it back.
@@ -56,7 +102,7 @@ function isEdge(record: SnapshotRecord | undefined): record is EdgeConnectionRec
 export class NeighbourhoodIndex {
   private readonly incoming: Bucket = new Map();
   private readonly outgoing: Bucket = new Map();
-  private readonly byParentOrder: Bucket = new Map();
+  private readonly byParentOrder = new SiblingOrders();
   private readonly byEndpoint: Bucket = new Map();
   private readonly edgesByScope: Bucket = new Map();
   private readonly aliasesByTarget: Bucket = new Map();
@@ -76,6 +122,10 @@ export class NeighbourhoodIndex {
     const index = new NeighbourhoodIndex();
     for (const record of records) index.add(record, []);
     return index;
+  }
+
+  occupiedBlock(parent: string, ord: string, lookup: Lookup, touched: Set<string>) {
+    return this.byParentOrder.block(parent, ord, lookup, touched);
   }
 
   /** Creating a formerly missing target can change existing broken-alias validation. */

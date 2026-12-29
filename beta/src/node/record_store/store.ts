@@ -22,6 +22,7 @@ import { extensionDefShapeError, fillRequiredDefaults } from "../../shared/recor
 import { fromSnapshot } from "../../shared/record_model/from_snapshot";
 import { checkInvariants, type InvariantProblem } from "../../shared/record_model/invariants";
 import { recordKeyString, serializeSnapshot, sortRecords } from "../../shared/record_model/jsonl";
+import { isOrderKey, keysBetween } from "../../shared/record_model/order_key";
 import { NeighbourhoodIndex, subjectOfProblemKey } from "../../shared/record_model/neighbourhood";
 import { MapProjector, recordRk, sameJson, type ProjectionResult } from "../../shared/record_model/steady";
 import { takeLegacyCertainty } from "../../shared/record_model/certainty";
@@ -184,6 +185,50 @@ type StoredCommandEntry = Omit<CommandEntry, "mapIds"> & { mapIds: string[] };
 type CommandResultLine = { afterSeq: number } & (
   { commandId: string; entry: StoredCommandEntry } | { forget: string[] }
 );
+
+// Concurrent clients can generate the same fractional keys. Only rekey the arriving
+// block, after the confirmed block. An edge vacated by this same Command is not a collision.
+function resolveSiblingCollisions(entry: MapEntry, changes: RecordChange[]): RecordChange[] {
+  const graph = entry.graph;
+  if (!graph) return changes;
+  const touched = new Set<string>();
+  const groups = new Map<string, { index: number; ord: string }[]>();
+  changes.forEach((change, index) => {
+    if (change.kind !== "edge") return;
+    touched.add(change.key[0]);
+    const { parentId, ord } = change.after ?? {};
+    if (typeof parentId !== "string" || !isOrderKey(ord)) return;
+    let group = groups.get(parentId);
+    if (!group) groups.set(parentId, group = []);
+    group.push({ index, ord });
+  });
+  let resolved = changes;
+  for (const [parent, group] of groups) {
+    group.sort((a, b) => compareStrings(a.ord, b.ord));
+    // Duplicates inside a single Command are malformed, not concurrent edits.
+    if (group.some((item, i) => i > 0 && item.ord === group[i - 1].ord)) continue;
+    let pending = 0;
+    for (let i = 0; i < group.length; i++) {
+      const block = graph.occupiedBlock(parent, group[i].ord, rk => entry.records.get(rk), touched);
+      if (!block) continue;
+      // Unequal-sized blocks can share just one key. Include the non-colliding
+      // keys in the same gap on both sides so that neither block is split.
+      const { left, last, right } = block;
+      let start = i;
+      while (start > pending && (!left || group[start - 1].ord > left)) start--;
+      while (i + 1 < group.length && (!right || group[i + 1].ord < right)) i++;
+      pending = i + 1;
+      const keys = keysBetween(last, right, i - start + 1);
+      if (resolved === changes) resolved = changes.slice();
+      keys.forEach((ord, offset) => {
+        const { index } = group[start + offset];
+        const change = changes[index];
+        resolved[index] = { ...change, after: { ...change.after, ord } };
+      });
+    }
+  }
+  return resolved;
+}
 
 // BLOB_MISSING is not here: the bytes may arrive later, and the same commandId is then committed.
 const REMEMBERED_REJECTIONS = new Set(["CONFLICT", "INVALID_STATE", "INVALID_COMMAND"]);
@@ -1825,6 +1870,9 @@ export class RecordWorkspaceStore {
     // 2. Compare-and-set on the `before` values.
     let applied: ReturnType<typeof applyChanges>;
     try {
+      if (entry && meta.syncHash !== undefined && meta.intent !== "write-back") {
+        changes = resolveSiblingCollisions(entry, changes);
+      }
       appendPlan = warm && warm.validationErrors === 0 && warm.problems.size === 0
         && warm.projector.canProjectContent(entry!.records) ? appendedLeaves(warm.state, changes) : undefined;
       if (appendPlan && [...appendPlan.parents.values()].some((ids) => ids.some((id) => entry?.graph?.hasAliasesTo(id)))) appendPlan = undefined;
@@ -1980,6 +2028,10 @@ export class RecordWorkspaceStore {
     // Preserve the original hash separately so retries of either representation are idempotent.
     const sentChanges = translated?.sent ?? changes;
     line.changes = nonEmptyChanges(sentChanges.map((sent, index) => {
+      const ord = changes[index].after?.ord;
+      if (sent.kind === "edge" && sent.after && ord !== undefined && ord !== sent.after.ord) {
+        return { ...sent, after: { ...sent.after, ord } };
+      }
       if (sent.kind !== "edge" || !(hasOwn(sent.before ?? {}, "index") || hasOwn(sent.after ?? {}, "index"))) return sent;
       const id = changes[index].key[0];
       const beforeNode = warm?.state.nodes[id], afterNode = result.state.nodes[id];

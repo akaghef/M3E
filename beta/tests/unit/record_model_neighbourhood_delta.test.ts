@@ -19,6 +19,19 @@ function fixture(count: number) {
 }
 
 describe("incremental sibling order validation", () => {
+  it("restores the next order key on rollback", () => {
+    const { records, index } = fixture(3);
+    const [first, second, third] = initialKeys(3);
+    const block = (key: string) => index.occupiedBlock("root", key, rk => records.get(rk), new Set());
+    expect(block(first)?.right).toBe(second);
+    const undo = index.apply([{ op: "delete", rk: "connection|e1" }], rk => records.get(rk));
+    expect(block(first)?.right).toBe(third);
+    expect(block(second)).toBeUndefined();
+    undo();
+    expect(block(first)?.right).toBe(second);
+    expect(block(third)?.right).toBeUndefined();
+  });
+
   it("checks the changed order buckets without reading other siblings", () => {
     const { records, index } = fixture(1000);
     const prior = records.get("connection|e0") as EdgeConnectionRecord;

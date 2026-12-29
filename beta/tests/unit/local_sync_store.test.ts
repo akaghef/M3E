@@ -681,7 +681,11 @@ test("every viewer field also survives the local working store and outbox path",
   expect((await device.status()).conflicts).toBe(0);
 });
 
-test("concurrent blocks inserted in one gap keep confirmation order on both devices", async () => {
+test.each([
+  { firstIds: ["z", "y"], laterIds: ["b", "a"] },
+  { firstIds: ["z", "y", "x"], laterIds: ["a"] },
+  { firstIds: ["z"], laterIds: ["c", "b", "a"] },
+])("concurrent blocks $firstIds and $laterIds in one gap keep confirmation order on both devices", async ({ firstIds, laterIds }) => {
   const { diffState } = await import("../../src/shared/map_changes");
   const { command, node } = await import("./record_store_helpers");
   const initial = appState();
@@ -692,7 +696,7 @@ test("concurrent blocks inserted in one gap keep confirmation order on both devi
   expect(remote().saveWholeMap("map", initial, "human").ok).toBe(true);
   const a = await client("a"), b = await client("b");
   const baseline = remote().getMapRow("map").state.nodes;
-  for (const [device, ids] of [[a, ["z", "y"]], [b, ["b", "a"]]] as const) {
+  for (const [device, ids] of [[a, firstIds], [b, laterIds]] as const) {
     const before = device.store().getMapRow("map").state;
     const after = structuredClone(before);
     for (const id of ids) after.nodes[id] = node(id, "root");
@@ -705,9 +709,9 @@ test("concurrent blocks inserted in one gap keep confirmation order on both devi
   await a.pull(() => {});
   for (const store of [remote(), a.store(), b.store()]) {
     const { nodes } = store.getMapRow("map").state;
-    expect(nodes.root.children).toEqual(["L", "z", "y", "b", "a", "R"]);
+    expect(nodes.root.children).toEqual(["L", ...firstIds, ...laterIds, "R"]);
     for (const id of ["L", "R"]) expect(nodes[id].edgeOrder).toBe(baseline[id].edgeOrder);
-    for (const id of ["z", "y"]) expect(nodes[id].edgeOrder).toBe(first[id].edgeOrder);
+    for (const id of firstIds) expect(nodes[id].edgeOrder).toBe(first[id].edgeOrder);
     const keys = nodes.root.children.map(id => nodes[id].edgeOrder);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toEqual([...keys].sort());
