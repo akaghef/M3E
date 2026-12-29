@@ -308,7 +308,7 @@ relationType の名前、拡張の定義の名前（10 節）、attribute の ke
 
 Undo は、元の Command の確定差分を復元する新しい Command を出すことで行う。例えば group の前の兄弟順は、単に dissolve しただけでは復元できないことがある。実際に変わった欄だけを戻し、新しい `seq` で確定する。後続変更と一欄でも衝突した場合、または元の確定効果が残っている証拠がなければ、全体を拒否する。
 
-世代を照合する push では `intent: "undo"`、`undoOf` に元の commandId、`changes: []` を渡す。remote が接続の発行者と対象 map を照合し、逆差分を作る。証拠は store の再読込を越えて保持しない。確定済みの Undo の再送には通常の Command と同じ規則を適用する。[検査範囲と実行手順](../../.kiro/specs/rapid-persistence-redesign/tree-edits.md) を参照。
+世代を照合する push では `intent: "undo"`、`undoOf` に元の commandId、`changes: []` を渡す。remote が接続の発行者と対象 map を照合し、逆差分を作る。証拠は store の再読込を越えて保持しない。確定済みの Undo の再送には通常の Command と同じ規則を適用する。`undoOf` のない差分は、監査用の `intent` が `undo` でも通常の Command として検査する。[検査範囲と実行手順](../../.kiro/specs/rapid-persistence-redesign/tree-edits.md) を参照。
 
 ### 5.4 一部だけ読んだ状態からの書き込み【決定】
 

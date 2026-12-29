@@ -28,7 +28,7 @@ Kiro、委任、統合、公開はルートの AGENTS.md に従う。上流の�
 
 `node scripts/ops/pstack-alloy.mjs check` で、Alloy の探索から Beta の push と試験用 Neo4j の再読込までを実行する。実データを使わない。詳細は `.kiro/specs/rapid-persistence-redesign/tree-edits.md`。
 
-照合基準は `3ea0e5b6`（複数選択と確定差分による Undo を照合した Beta）。対象は `beta/src/` 以下の次の経路。
+照合基準は `db84b63c`（複数選択、確定差分による Undo、従来の差分による復元を照合した Beta）。対象は `beta/src/` 以下の次の経路。
 
 | 性質 | 実装 |
 | --- | --- |

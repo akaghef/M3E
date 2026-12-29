@@ -409,7 +409,7 @@ scope をまたぐ移動の Command を受けたとき、remote は未対応と�
 ### R3.21
 Undo を評価するとき、remote は元 Command の確定効果を復元する 1 Command として扱い、`rev` は戻さず新しい `seq` へ進め、後続変更と衝突したら初版では Undo 全体を拒否する。
 - 出典: operation-algebra-requirements.md 4節
-- 状態: 実装済み。世代を照合する push で、元の確定差分を復元する。`beta/src/node/record_store/store.ts:1322`、同 1866。
+- 状態: 実装済み。世代を照合する push で、元の確定差分を復元する。`beta/src/node/record_store/store.ts:1322`、同 1867。
 - 受入: Undo のあと `seq` は増え、元の値が戻る。後続が同じ欄を変えていたら、Undo は全体が拒否され、部分的には戻らない。
 
 ### R3.22

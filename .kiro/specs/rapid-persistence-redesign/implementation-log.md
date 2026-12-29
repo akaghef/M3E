@@ -55,6 +55,8 @@ bug[fixed 2026-12-30]: viewer は選択された親しか調べず、祖先と�
 
 bug[fixed 2026-12-30]: 同期の push に、元の値が別の Command により同じ値に戻った場合を識別する根拠がなかった。Codex が確定差分ごとに証拠を保持し、後続の書き込みで失効させた。[検査記録](tree-edits.md) の 14 種で復元と競合を検査する。証拠は store の再読込で失われる。この場合の新規 Undo は拒否する。
 
+bug[fixed 2026-12-30]: 全体検査で、削除した画像と relation edge を従来の差分で復元する処理を拒否していた。Codex が監査用の `intent` と元の Command を指定する `undoOf` を区別し、`record_store_semantics.test.ts` の再読込前後の復元と `tree_edits_alloy.test.ts` の競合を同時に確認した。
+
 todo: viewer のローカル履歴と remote の確定済み Command の対応を保持し、未送信の変更と確定済みの変更を分けてキーボードから扱えるようにする。
 
 ### 2026-12-30 未送信の作成と削除を再適用すると Neo4j が削除済みの node を読むことがある
