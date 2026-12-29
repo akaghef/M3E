@@ -5,7 +5,8 @@ const { expectNode, nodeBox, read } = require('../paint_scene');
 test.use({ viewport: { width: 1800, height: 1100 } });
 const ref = 'm3e:relationEdge:reified/node';
 async function open(page, request, surface, customize = state => {}, query = '') {
-  const mapId = `edge-details-${surface}-${Date.now()}`;
+  // Workers run in parallel: the clock alone gave two tests the same map.
+  const mapId = `edge-details-${surface}-${crypto.randomUUID()}`;
   const n = (id, parentId, children, text) => ({ id, parentId, children, text, details: '', note: '', link: '', attributes: {}, nodeType: 'text', collapsed: false });
   const nodes = { root: n('root', null, ['left', 'middle1', 'middle2', 'right'], 'Map'), left: n('left', 'root', ['a'], 'Left'), right: n('right', 'root', ['r1', 'r2', 'b'], 'Right'), a: n('a', 'left', [], '始点'), b: n('b', 'right', [], '終点') };
   nodes.middle1 = n('middle1', 'root', ['c'], 'Middle one');

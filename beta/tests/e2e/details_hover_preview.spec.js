@@ -32,7 +32,7 @@ test.afterAll(() => {
 });
 
 async function open(page, request, surface, renderer = "svg", fit = true) {
-  const mapId = `details-hover-${surface}-${Date.now()}`;
+  const mapId = `details-hover-${surface}-${crypto.randomUUID()}`;
   const makeNode = (id, parentId, children, text, details = "") => ({
     id, parentId, children, text, details, nodeType: "text", collapsed: false, note: "", link: "", attributes: {},
   });
