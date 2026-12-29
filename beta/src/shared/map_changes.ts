@@ -55,6 +55,8 @@ export interface MapCommand {
   commandId: string;
   actor: MapCommandActor;
   intent: string;
+  /** Fenced push only. The remote supplies the inverse of its actual write set. */
+  undoOf?: string;
   provenance?: unknown;
   /** Written on the journal line when present. Write-back and promotion require one. */
   reason?: string;
@@ -766,6 +768,34 @@ function presenceConflict(state: Bag, changes: readonly RecordChange[], change: 
 
 function matchesField(current: Bag, expected: Bag, field: string, kind?: RecordChange["kind"]): boolean {
   return sameField(current, expected, field, kind);
+}
+
+/** Before projection mutates a warm state, separate actual writes from fields
+ * already at the proposed value. Preserve both halves of a position together. */
+export function effectiveChanges(state: object, changes: readonly RecordChange[]): RecordChange[] {
+  const source = state as Bag;
+  const actual: RecordChange[] = [];
+  for (const change of changes) {
+    if (change.kind === "edge") {
+      const node = bagOf(dict(source, "nodes")[change.key[0]]);
+      const present = typeof node?.parentId === "string";
+      if (change.op === "update" ? !sameValue(change.before, change.after)
+          : change.op === "create" ? !present : present) actual.push(change);
+      continue;
+    }
+    const current = locate(source, change);
+    if (change.op !== "update") {
+      if (change.op === "create" ? !current : !!current) actual.push(change);
+      continue;
+    }
+    if (!current) continue;
+    const fields = touched(change.before, change.after)
+      .filter(field => !sameField(current, change.after ?? {}, field, change.kind));
+    if (!fields.length) continue;
+    const pick = (bag: Bag) => Object.fromEntries(fields.filter(f => has(bag, f)).map(f => [f, bag[f]]));
+    actual.push({ ...change, before: pick(current), after: pick(change.after ?? {}) });
+  }
+  return nonEmptyChanges(actual);
 }
 
 function alreadyApplied(change: RecordChange, current: Bag | null): boolean {

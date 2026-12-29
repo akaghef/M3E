@@ -6,7 +6,7 @@ const aliasIndex = new AliasIndex();
 import { cameraViewport } from "../rendering/svg_viewport";
 import { TreeReorder, rotateRange, type ReorderPlan } from "./viewer_delta_reorder";
 import { NodePresence } from "./viewer_delta_presence";
-import { focusBoard } from "./viewer_delta_selection";
+import { focusBoard, structuralRoots, groupParent, canMoveSelection } from "./viewer_delta_selection";
 import { DeltaBroadcast } from "./viewer_delta_broadcast";
 import { assignInsertionOrder, captureNodeInsertion, captureNodeFields, cloneState, captureStatePatch, applyStatePatch, inverseStatePatch, ChildOrderHistory, type StatePatch } from "./viewer_delta_state";
 import { createMapNormalizer } from "./viewer_delta_model";
@@ -14456,11 +14456,7 @@ function getSelectionRoots(selectedIds = viewState.selectedNodeIds): string[] {
   if (!map) {
     return [];
   }
-  const selectedSet = new Set<string>(Array.from(selectedIds).filter((nodeId) => Boolean(map!.state.nodes[nodeId])));
-  return Array.from(selectedSet).filter((nodeId) => {
-    const parentId = map!.state.nodes[nodeId]?.parentId ?? null;
-    return !parentId || !selectedSet.has(parentId);
-  });
+  return structuralRoots(map.state.nodes, selectedIds, id => retainedTree?.index(id));
 }
 
 function getMovableSelectionRoots(selectedIds = viewState.selectedNodeIds): string[] {
@@ -16045,37 +16041,6 @@ function isDescendant(candidateParentId: string, nodeId: string): boolean {
   return false;
 }
 
-function ancestorPathToRoot(nodeId: string): string[] {
-  if (!map) {
-    return [];
-  }
-  const path: string[] = [];
-  let cursor: string | null = nodeId;
-  while (cursor) {
-    path.push(cursor);
-    cursor = map.state.nodes[cursor]?.parentId ?? null;
-  }
-  return path;
-}
-
-function findLowestCommonAncestor(nodeIds: string[]): string | null {
-  if (!map || nodeIds.length === 0) {
-    return null;
-  }
-  const paths = nodeIds.map((nodeId) => ancestorPathToRoot(nodeId).reverse());
-  const shortestLen = Math.min(...paths.map((path) => path.length));
-  let lca: string | null = null;
-  for (let index = 0; index < shortestLen; index += 1) {
-    const candidate = paths[0]![index]!;
-    if (paths.every((path) => path[index] === candidate)) {
-      lca = candidate;
-      continue;
-    }
-    break;
-  }
-  return lca;
-}
-
 function markReparentSource(): void {
   if (!map || viewState.selectedNodeIds.size === 0) {
     return;
@@ -16144,7 +16109,7 @@ function applyReparent(): void {
     setStatus("Cannot move a node under itself.", true);
     return;
   }
-  if (sourceRoots.some((sourceId) => isDescendant(targetParentId, sourceId))) {
+  if (!map || !canMoveSelection(map.state.nodes, sourceRoots, targetParentId)) {
     setStatus("Cannot move a node under its descendant.", true);
     return;
   }
@@ -16581,30 +16546,30 @@ function groupSelected(): void {
   if (!map) {
     return;
   }
-  const roots = getSelectionRoots().filter((nodeId) => getNode(nodeId).parentId !== null);
-  if (roots.length <= 1) {
-    setStatus("Select multiple nodes to group.", true);
+  const roots = getSelectionRoots();
+  const parentId = groupParent(map.state.nodes, roots);
+  if (!parentId) {
+    setStatus("Select multiple siblings to group.", true);
     return;
   }
 
-  const lcaId = findLowestCommonAncestor(roots) || map.state.rootId;
-  const lca = getNode(lcaId);
-  const childIndexes = roots
-    .map((rootId) => lca.children.indexOf(rootId))
-    .filter((index) => index >= 0)
-    .sort((a, b) => a - b);
-  const insertIndex = childIndexes.length > 0 ? childIndexes[0]! : lca.children.length;
-
+  const parent = getNode(parentId);
+  const insertIndex = parent.children.indexOf(roots[0]);
+  if (insertIndex < 0) return;
   pushUndoSnapshot();
   const newGroupId = newId();
-  map.state.nodes[newGroupId] = createNodeRecord(newGroupId, lca.id, "");
-  lca.children.splice(insertIndex, 0, newGroupId);
-  roots.forEach((rootId) => {
-    applyMoveByParentAndIndex(rootId, newGroupId, getNode(newGroupId).children.length, true, {
-      withTouch: false,
-      withStatus: false,
-    });
-  });
+  const group = createNodeRecord(newGroupId, parent.id, "");
+  map.state.nodes[newGroupId] = group;
+  const selected = new Set(roots);
+  parent.children = parent.children.filter(id => !selected.has(id));
+  parent.children.splice(insertIndex, 0, newGroupId);
+  group.children = roots;
+  for (const id of roots) {
+    const child = getNode(id);
+    child.parentId = newGroupId;
+    placeEdgeOnOpenScope(child);
+    viewState.reparentSourceIds.delete(id);
+  }
 
   setSingleSelection(newGroupId, false);
   touchDocument();

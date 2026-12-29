@@ -964,3 +964,27 @@ test("a rebase clears a retired id that only unsent Commands made, and a restart
   const again = await client();
   expect(again.store().retiredBodyOf("temporary")).toBeUndefined();
 });
+
+test("fenced Undo rechecks its remote keys against Neo4j even though the request carries no changes", async () => {
+  const { command } = await import("./record_store_helpers");
+  const store = remote(), identity = store.syncIdentity();
+  const push = async (cmd: ReturnType<typeof command>) => {
+    const body = { ...identity, commands: [{ mapId: "map", commandId: cmd.commandId, command: cmd, baseSeq: store.seq() }] };
+    const response = await serve(new URL("/api/sync/push", ORIGIN), {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return (await response.json()).results[0];
+  };
+  const cmd = command([{kind:"node", key:["root"], op:"update", before:{text:"Root"}, after:{text:"New"}}]);
+  expect(await push(cmd)).toMatchObject({status:"committed"});
+  const neo4j = (await import("neo4j-driver")).default;
+  const driver = neo4j.driver(TEST_NEO4J.uri);
+  try {
+    await driver.executeQuery("MATCH (r:Rec {store: $store, id: 'root'}) WHERE r.kind = 'node' SET r.f_text = 'External'", { store: remoteName });
+  } finally {
+    await driver.close();
+  }
+  const undo = { ...command([], "undo"), undoOf: cmd.commandId };
+  expect(await push(undo)).toMatchObject({status:"conflict"});
+  expect(mapText(store)).toBe("External");
+});
