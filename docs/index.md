@@ -5,7 +5,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 - Regenerate: `node scripts/ops/check-docs-index.mjs --write`
 - Check: `node scripts/ops/check-docs-index.mjs --check`
 - Coverage: all files under `docs/`, excluding `docs/.obsidian/` and `.DS_Store`
-- Indexed files: 652
+- Indexed files: 653
 
 ## Reading Routes
 
@@ -389,6 +389,7 @@ This file is the content-oriented index for `docs/`. It is generated from the cu
 | [ideas/261026_dag_dedicated_view.md](<./ideas/261026_dag_dedicated_view.md>) | Markdown | DAG 専用の View | 最終更新: 2026-10-26 |
 | [ideas/261218_graph_calculation_software.md](<./ideas/261218_graph_calculation_software.md>) | Markdown | M3E はグラフ計算ソフト（Excel は表計算ソフト） | 記録日: 2026-12-18。状態: 構想。あかげふの発案。採否・実装は未決定。 |
 | [ideas/261221_relative_reference_requirements.md](<./ideas/261221_relative_reference_requirements.md>) | Markdown | `.>` 相対参照の要件（node の本文の中の参照） | 記録日: 2026-12-21。状態: 要件の洗い出し。採否と仕様は未決。あかげふの意向は [Decision_Pool](../06_Operations/Decision_Pool.md) の 2026-12-21-001。 |
+| [ideas/261230_gui_integration.md](<./ideas/261230_gui_integration.md>) | Markdown | M3E の GUI 改善案をどう統合するか | 2026-12-30 · 実装方針の提案 · [検討範囲](../06_Operations/Decision_Pool.md#2026-12-30-009) |
 | [ideas/30_ux/gamification/01_concept.md](<./ideas/30_ux/gamification/01_concept.md>) | Markdown | 01. コンセプト — なぜ M3E にゲーミフィケーションか | M3E は研究思考支援ツールである。 |
 | [ideas/30_ux/gamification/02_streak_and_badge.md](<./ideas/30_ux/gamification/02_streak_and_badge.md>) | Markdown | 02. K1 ストリーク と K2 バッジの選択肢 | 「日課カウンタ」と「達成バッジ」を、研究者用途で副作用を抑える方向に複数案で並べる。 |
 | [ideas/30_ux/gamification/03_quest_and_quiz.md](<./ideas/30_ux/gamification/03_quest_and_quiz.md>) | Markdown | 03. K3 クエストシステム と K5 デイリークイズ | 「やるべきことを冒険化」と「過去ノードからランダム出題」を選択肢で並べる。 |
