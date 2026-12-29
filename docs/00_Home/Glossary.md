@@ -42,6 +42,8 @@ M3E プロジェクト固有の語、および揺れがちな語を正規化す�
 | **先祖 (ancestor)** | ある node からparent edge を親方向へ辿って到達する node。親、祖父母、root を含むが、起点 node 自身は含まない | node, parent edge, 子孫, パンくず | パンくず表示は、現在位置の node に至る**先祖 chain**を root から順に表示する |
 | **子孫 (descendant)** | ある node からparent edge を子方向へ1段以上辿って到達する node。起点 node 自身は含まない | node, parent edge, 先祖, 部分木 | node copy は、選択 node を根とする部分木、すなわち選択 node とその**全子孫**を複製する仕様 |
 | **category chain** | Concreteness Axis の level を並べた列。3D ビュー（Concreteness Axis の表示）を、カテゴリごとにチェインで表したもの | Concreteness Axis, 先祖 | 例: 生物の分類の「界 > 門 > 綱」。列の各項が 1 つの level に当たる。先祖 chain は node の列で、別のもの。[Decision Pool 2026-12-27-013](../06_Operations/Decision_Pool.md) |
+| **factor tree** | 互いに独立な因子（factor）の名前の下に、その値を並べた木 | 展開木, category chain, facet | 例: 委任 >「Device」>「Mac」。category chain は「委任 > 因子 > 値」。各因子から値を 1 つずつ選んだ組が 1 つの選択肢になる。facet（プロジェクト観点）とは別のもの。[Decision Pool 2026-12-30-002](../06_Operations/Decision_Pool.md) |
+| **展開木** | factor tree の因子の順序を 1 つ決めて展開した木 | factor tree, category chain | 例: 「委任 > Device > AI agent」と「委任 > AI agent > Device」の 2 本。根から葉への 1 本の道が 1 つの選択肢になる。因子の順序が違えば category chain も違うが、葉が表す組は同じ。[Decision Pool 2026-12-30-002](../06_Operations/Decision_Pool.md) |
 
 ### ノード操作の状態と移動
 
