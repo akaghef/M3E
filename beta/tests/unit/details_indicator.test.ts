@@ -1,4 +1,7 @@
 import { describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { detailsIndicatorSvg } from "../../src/rendering/details_indicator";
 import { placeEdgeDetailsIndicators, edgeDetailsIndicatorBox, indicatorRect, detailsIndicatorPaint, detailsIndicatorVisible, syncDetailsIndicatorNodes } from "../../src/rendering/details_indicator";
 import { commonNodePaint } from "../../src/rendering/common_scene_paint";
 import { edgeCommands, nodePaintCommands } from "../../src/rendering/direct_scene";
@@ -14,6 +17,25 @@ const node: DirectNode = {
   surface: "tree", isRoot: false, selected: false, primary: false, relationEndpoint: false,
   alias: "none", lock: "none", dropTarget: false, zoom: 1, theme: DEFAULT_THEME,
 };
+
+test("SVG hit rect belongs to the mark and hides with it at small zoom", () => {
+  const dom = new JSDOM(`<style>${readFileSync(new URL("../../viewer.css", import.meta.url), "utf8")}</style><svg id="canvas">${detailsIndicatorSvg(node.visual, { kind: "node", id: node.id })}</svg>`);
+  try {
+    const canvas = dom.window.document.querySelector("#canvas")!;
+    const mark = canvas.querySelector(".node-details-indicator")!;
+    const hit = mark.querySelector(".details-indicator-hit")!;
+    expect(hit.parentElement).toBe(mark);
+    expect(mark.getAttribute("pointer-events")).toBe("none");
+    expect(hit.getAttribute("pointer-events")).toBe("all");
+    canvas.setAttribute("data-details-indicators", detailsIndicatorVisible(.3) ? "visible" : "hidden");
+    expect(dom.window.getComputedStyle(mark).display).toBe("none");
+    expect(dom.window.getComputedStyle(hit).display).toBe("none");
+    mark.remove();
+    expect(canvas.querySelector(".details-indicator-hit")).toBeNull();
+  } finally {
+    dom.window.close();
+  }
+});
 
 describe("common details indicator", () => {
   test("initial and replaced requests converge to the current camera band", () => {

@@ -27,7 +27,7 @@ export function detailsIndicatorPaint(
 export function detailsIndicatorSvg(box: { x: number; y: number; w: number; h: number }, owner?: { kind: "node" | "link"; id: string }): string {
   const id = owner?.id.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const hit = owner ? `<rect class="details-indicator-hit" data-${owner.kind}-id="${id}" x="${box.x - 34}" y="${box.y - 4}" width="16" height="16" fill="none" pointer-events="all" />` : "";
-  return hit + `<g class="node-details-indicator" pointer-events="none" aria-hidden="true">${paintSvg(detailsIndicatorPaint(box, {
+  return `<g class="node-details-indicator" pointer-events="none" aria-hidden="true">${hit}${paintSvg(detailsIndicatorPaint(box, {
     inkSoft: "var(--ink-soft)", halo: "var(--halo)",
   }))}</g>`;
 }

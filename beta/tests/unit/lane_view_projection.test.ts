@@ -13,6 +13,13 @@ test("Lane reads only visible grandchildren and counts omitted links once", () =
   expect(state).toEqual(before);
   expect(projectLane(state, "diagram", new Set(["research"])).nodeIds).toHaveLength(5);
 });
+test("a text start returns all lane headings, nodes and links on its containing scope", () => {
+  const state = structuredClone(fixture.state);
+  const expected = projectLane(state, "diagram", new Set());
+  Object.assign(state.nodes.diagram, { nodeType: "text" });
+  expect(projectLane(state, "diagram", new Set())).toEqual(expected);
+});
+
 test("omitted links cover root, child, deeper and out-of-range endpoints without altering storage",()=>{
  const state=structuredClone(fixture.state);
  for(const [id,sourceNodeId,targetNodeId] of [["child","research","reading"],["deep","notes","reading"],["outside","missing","reading"]])state.links[id]={id,sourceNodeId,targetNodeId} as never;

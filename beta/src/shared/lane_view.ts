@@ -1,4 +1,4 @@
-import { childrenOnScope } from "./scope_plane";
+import { childrenOnScope, edgeScopeRootOf, isScopeRootNode } from "./scope_plane";
 import type { AppState, GraphLink, MapSurface, TreeNode } from "./types";
 
 export interface LaneProjection {
@@ -68,7 +68,8 @@ export function projectLane(state: AppState, rootId: string, collapsed: Readonly
     into.add(id);
     state.nodes[id].children.forEach(child => collect(child, into));
   };
-  const laneIds = childrenOnScope(state.nodes, state.rootId, root, rootId);
+  const scopeRootId = isScopeRootNode(state.rootId, root) ? rootId : edgeScopeRootOf(state.nodes, state.rootId, rootId);
+  const laneIds = childrenOnScope(state.nodes, state.rootId, root, scopeRootId);
   laneIds.forEach(id => collect(id, descendants));
   const hiddenCounts: Record<string, number> = {};
   const lanes = laneIds.map(id => {
