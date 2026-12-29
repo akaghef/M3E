@@ -1756,7 +1756,7 @@
       }
 
       .collapsed-badge-count {
-        fill: var(--accent);
+        fill: var(--accent-ink);
         font-size: 16px;
         font-weight: 700;
         letter-spacing: 0.02em;
@@ -2868,7 +2868,7 @@
 
       .home-breadcrumb-item {
         cursor: pointer;
-        color: var(--accent);
+        color: var(--accent-ink);
         text-decoration: none;
         border: none;
         background: none;
@@ -2930,7 +2930,7 @@
 
       .entity-scope-lock-badge.lock-own {
         background: var(--accent-soft);
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       .entity-scope-lock-badge.lock-other {
@@ -3435,7 +3435,7 @@
       .home-logo {
         font-size: 22px;
         font-weight: 700;
-        color: var(--accent);
+        color: var(--accent-ink);
         letter-spacing: 0.02em;
         text-decoration: none;
         cursor: default;
@@ -3666,7 +3666,7 @@
       }
 
       .home-map-label:hover {
-        color: var(--accent);
+        color: var(--accent-ink);
         text-decoration: underline;
       }
 
@@ -3896,7 +3896,7 @@
         padding: 6px 12px;
         border: 1px solid var(--accent);
         border-radius: 7px;
-        color: var(--accent);
+        color: var(--accent-ink);
         background: var(--surface);
         font: inherit;
         font-size: 13px;
@@ -3992,7 +3992,7 @@
       }
 
       .artifact-title:hover {
-        color: var(--accent);
+        color: var(--accent-ink);
         text-decoration: underline;
       }
 
@@ -4074,7 +4074,7 @@
         padding: 7px 12px;
         border: 1px solid var(--accent);
         border-radius: 7px;
-        color: var(--accent);
+        color: var(--accent-ink);
         background: var(--panel);
         font-weight: 700;
         text-decoration: none;
@@ -4107,7 +4107,7 @@
       .viewer-logo {
         font-size: 16px;
         font-weight: 700;
-        color: var(--accent);
+        color: var(--accent-ink);
         letter-spacing: 0.02em;
         padding: 4px 8px;
         border-radius: 8px;
@@ -4231,7 +4231,7 @@
   stroke-width: 3px !important;
 }
 [data-lane-header].relation-endpoint, [data-lane-header].relation-selected {
-  fill: var(--accent) !important;
+  fill: var(--accent-ink) !important;
   text-decoration: underline;
   font-weight: 700;
 }

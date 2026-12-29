@@ -57,7 +57,7 @@ export function commonNodePaint(node: DirectNode): { commands: PaintCommand[]; c
     commands.push(owned(pathCommand(roundRectPath(x, y, w, h, 12), paintStyle({
       fill: theme.accentSoft, stroke: theme.accent, width: 2,
     }), { x, y, width: w, height: h }), node.id));
-    commands.push(owned(textCommand(label, x + w / 2 - labelWidthOf(label), y + 17, 16, paintStyle({ fill: theme.accent }), {
+    commands.push(owned(textCommand(label, x + w / 2 - labelWidthOf(label), y + 17, 16, paintStyle({ fill: theme.accentInk }), {
       font: fontCss(16, 700, false, theme.fontFamily),
     }), node.id));
   }

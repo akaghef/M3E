@@ -18,7 +18,7 @@ function labelCommands(input: NodePaintInput, x: number, center: boolean, italic
   const lines = linesOf(input);
   const fontSize = input.fontSize;
   const weight = input.isRoot ? 500 : input.selected ? 600 : 450;
-  const fill = input.attributes["m3e:color"] || (!input.isRoot && input.selected ? input.theme.accent : input.theme.ink);
+  const fill = input.attributes["m3e:color"] || (!input.isRoot && input.selected ? input.theme.accentInk : input.theme.ink);
   const lineHeight = Math.ceil(fontSize * 1.2);
   const block = (lines.length - 1) * lineHeight;
   const first = input.height / 2 - block / 2 + fontSize * 0.35;
@@ -113,7 +113,7 @@ export function scatterDisc(input: NodePaintInput, face?: (box: PaintBounds) => 
   ];
   if (face) commands.push(...face({ x: 3, y: 3, width: r * 2 - 6, height: r * 2 - 6 }));
   const fontSize = input.fontSize;
-  const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? input.theme.accent : input.theme.ink);
+  const color = input.attributes["m3e:color"] || (!input.isRoot && selected ? input.theme.accentInk : input.theme.ink);
   const text = linesOf(input).join(" ");
   const formula = paintLatexAt(text, fontSize, color, r * 2 + 7, r);
   if (formula) commands.push(...formula.map((command) => ({ ...command, editorBody: true })));

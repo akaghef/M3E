@@ -269,7 +269,8 @@ describe("dark theme cards and tables", () => {
     const table = tableModelFromChildren([{ id: "r", text: "Row", details: "", attributes: { owner: "Ada" } } as never], "regular", "medium", 0, 0);
     const commands = drawTable(emptyPaintInput({ text: "T", theme: DIRECT_THEMES.dark, table, width: 120, height: 38 }));
     expect(commands.find((command) => command.text === "Row")?.style.fill).toBe(DIRECT_THEMES.dark.ink);
-    expect(commands.some((command) => command.style.fill === DEFAULT_THEME.surface)).toBe(false);
+    // Faces only: white is also the colour of the letters in the dark theme.
+    expect(commands.some((command) => command.kind !== "text" && command.style.fill === DEFAULT_THEME.surface)).toBe(false);
     const light = drawTable(emptyPaintInput({ text: "T", table, width: 120, height: 38 }));
     expect(light.find((command) => command.text === "Row")?.style.fill).toBe(DEFAULT_THEME.ink);
   });

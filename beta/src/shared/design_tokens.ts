@@ -8,7 +8,7 @@
  *   data      colours stored in maps or naming an outside party. They do not follow the theme.
  *
  * The idea behind the roles, from the design system:
- *   navy     is the text and the structure (ink, scope outline)
+ *   navy     is the text and the structure (ink, scope outline). In the dark theme the ground is black and white takes this part
  *   magenta  is the one thing the user is operating on now (accent: selection, active control, action)
  *   cyan     is a connection or a destination (line, target). A line or a face, never text
  *   beige    supports without speaking (ground, rule, scope face, group)
@@ -69,6 +69,7 @@ const light = {
   target: palette.cyan,
   targetSoft: "#e8f7fb",
   // The current operation.
+  // `accent` is a line, a dot or a fill. Letters use `accentInk`.
   accent: palette.magenta,
   accentInk: palette.magenta,
   accentLine: "rgba(203, 14, 85, 0.5)",
@@ -84,52 +85,52 @@ const light = {
 export type ColorRole = keyof typeof light;
 
 /**
- * Not decided: akaghef is still weighing the hues of the dark theme (2026-12-27). These are the values
- * the dark theme had before the roles. To change the dark theme, change this table and nothing else.
+ * Black, not a dark navy: on black the magenta, cyan and beige of the palette can stay as they are.
+ * Text on or beside magenta is white here (accentInk), because magenta letters sink into a dark face.
  */
 const dark: Record<ColorRole, string> = {
-  ground: "#0f172a",
-  grid: "rgba(148, 163, 184, 0.12)",
-  veil: "rgba(2, 6, 23, 0.2)",
-  scrim: "rgba(2, 6, 23, 0.58)",
-  surface: "rgba(30, 41, 59, 0.88)",
-  panel: "rgba(15, 23, 42, 0.94)",
-  tint: "rgba(148, 163, 184, 0.14)",
-  inverse: "#f8fafc",
-  notice: "rgba(20,20,28,0.84)",
-  onNotice: palette.white,
-  onInverse: "#0f172a",
-  rule: "rgba(148, 163, 184, 0.24)",
-  shadow: "rgba(0, 0, 0, 0.38)",
-  ink: "#f8fafc",
-  inkSoft: "#cbd5e1",
-  muted: "#94a3b8",
-  faint: "#64748b",
-  halo: "rgba(15, 23, 42, 0.72)",
-  node: "rgba(15, 23, 42, 0.96)",
-  nodeLine: "rgba(167, 139, 250, 0.86)",
-  scope: "rgba(15, 23, 42, 0.96)",
-  scopeLine: "rgba(167, 139, 250, 0.86)",
-  group: "rgba(95, 127, 173, 0.1)",
-  groupLine: "rgba(147, 197, 253, 0.72)",
-  disc: "#60a5fa",
-  discLine: "rgba(167, 139, 250, 0.86)",
-  line: "rgba(148, 163, 184, 0.76)",
-  lineSoft: "rgba(148, 163, 184, 0.16)",
-  lineLabel: "#c4b5fd",
-  guide: "rgba(56, 189, 248, 0.46)",
-  focus: "rgba(167, 139, 250, 0.35)",
-  target: "#ffcb57",
-  targetSoft: "rgba(255, 203, 87, 0.16)",
-  accent: "#a78bfa",
-  accentInk: "#ddd6fe",
-  accentLine: "rgba(167, 139, 250, 0.5)",
-  accentSoft: "rgba(124, 58, 237, 0.28)",
-  accentWash: "rgba(148, 163, 184, 0.14)",
-  accentFill: "#4f46e5",
-  onAccent: "#ffffff",
-  danger: "#f87171",
-  dangerSoft: "rgba(248, 113, 113, 0.14)",
+  ground: "#0a0a0a",
+  grid: "rgba(233, 218, 196, 0.055)",
+  veil: "rgba(0, 0, 0, 0.2)",
+  scrim: "rgba(0, 0, 0, 0.65)",
+  surface: "#171717",
+  panel: "rgba(20, 20, 20, 0.97)",
+  tint: "rgba(255, 255, 255, 0.08)",
+  inverse: palette.white,
+  notice: palette.white,
+  onNotice: "#0a0a0a",
+  onInverse: "#0a0a0a",
+  rule: "rgba(233, 218, 196, 0.2)",
+  shadow: "rgba(0, 0, 0, 0.6)",
+  ink: palette.white,
+  inkSoft: "#d4d4d4",
+  muted: "#a3a3a3",
+  faint: "#757575",
+  halo: "rgba(10, 10, 10, 0.8)",
+  node: "#171717",
+  nodeLine: "rgba(233, 218, 196, 0.6)",
+  scope: "#2b2723",
+  scopeLine: palette.beige,
+  group: "rgba(233, 218, 196, 0.06)",
+  groupLine: "rgba(233, 218, 196, 0.5)",
+  disc: palette.cyan,
+  discLine: palette.white,
+  line: palette.cyan,
+  lineSoft: "rgba(63, 190, 224, 0.16)",
+  lineLabel: "#d4d4d4",
+  guide: "rgba(63, 190, 224, 0.45)",
+  focus: "rgba(63, 190, 224, 0.45)",
+  target: palette.cyan,
+  targetSoft: "rgba(63, 190, 224, 0.18)",
+  accent: palette.magenta,
+  accentInk: palette.white,
+  accentLine: "rgba(203, 14, 85, 0.75)",
+  accentSoft: "rgba(203, 14, 85, 0.45)",
+  accentWash: "rgba(203, 14, 85, 0.16)",
+  accentFill: palette.magenta,
+  onAccent: palette.white,
+  danger: "#ff8a66",
+  dangerSoft: "rgba(255, 138, 102, 0.16)",
 };
 
 /** A state as a line or dot, as text, and as the face behind that text. */
@@ -154,7 +155,7 @@ const darkStates: Record<StateName, StateColor> = {
   done: { line: "#34935c", ink: "#86efac", soft: "rgba(52, 147, 92, 0.2)" },
   error: { line: "#c94747", ink: "#fca5a5", soft: "rgba(201, 71, 71, 0.2)" },
   archived: { line: "#7d8797", ink: "#cbd5e1", soft: "rgba(125, 135, 151, 0.2)" },
-  unset: { line: "#cbd5e1", ink: "#cbd5e1", soft: "rgba(15, 23, 42, 0.96)" },
+  unset: { line: dark.inkSoft, ink: dark.inkSoft, soft: dark.surface },
 };
 
 export type ThemeName = "light" | "dark";
@@ -166,9 +167,11 @@ export type Theme = Record<ColorRole, string> & {
   branch: readonly string[];
 };
 
+const BRANCH = [palette.cyan, "#6f93ad", "#2ba5c9", "#8fa9bb", "#58c9e6"];
+
 export const THEMES: Record<ThemeName, Theme> = {
-  light: { name: "light", ...light, states: lightStates, branch: [palette.cyan, "#6f93ad", "#2ba5c9", "#8fa9bb", "#58c9e6"] },
-  dark: { name: "dark", ...dark, states: darkStates, branch: [dark.line] },
+  light: { name: "light", ...light, states: lightStates, branch: BRANCH },
+  dark: { name: "dark", ...dark, states: darkStates, branch: BRANCH },
 };
 
 export function branchColor(theme: Pick<Theme, "branch">, index: number): string {

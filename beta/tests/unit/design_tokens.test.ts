@@ -69,24 +69,39 @@ describe("design tokens", () => {
     expect(Object.values(NODE_STATUS_STATE).every((state) => names.includes(state))).toBe(true);
   });
 
-  test("text is readable on the faces it stands on in the light theme", () => {
-    const { light } = THEMES;
-    const luminance = (hex: string) => {
-      const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+  test.each(Object.values(THEMES))("text is readable on the faces it stands on in the $name theme", (theme) => {
+    type Rgba = [number, number, number, number];
+    const parse = (color: string): Rgba => color.startsWith("#")
+      ? [...[1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)), 1] as Rgba
+      : [...color.matchAll(/[\d.]+/g)].map(Number) as Rgba;
+    const over = (top: Rgba, below: Rgba): Rgba =>
+      [...[0, 1, 2].map((at) => top[at]! * top[3] + below[at]! * (1 - top[3])), 1] as Rgba;
+    const luminance = (color: Rgba) => {
+      const [r, g, b] = color.slice(0, 3).map((value) => value / 255)
         .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) as [number, number, number];
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const contrast = (a: string, b: string) => {
-      const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y) as [number, number];
+    // A half-transparent face stands on the ground.
+    const contrast = (mark: string, face: string) => {
+      const below = over(parse(face), parse(theme.ground));
+      const [low, high] = [luminance(over(parse(mark), below)), luminance(below)].sort((x, y) => x - y) as [number, number];
       return (high + 0.05) / (low + 0.05);
     };
-    const pairs: Array<[string, string]> = [
-      [light.ink, light.ground], [light.ink, light.scope], [light.ink, light.disc], [light.inkSoft, light.ground],
-      [light.accentInk, light.accentSoft], [light.onAccent, light.accentFill], [light.onInverse, light.inverse],
-      ...Object.values(light.states).map((state): [string, string] => [state.ink, state.soft]),
+    const text: Array<[string, string]> = [
+      [theme.ink, theme.ground], [theme.ink, theme.scope], [theme.ink, theme.node], [theme.inkSoft, theme.ground],
+      [theme.muted, theme.surface], [theme.accentInk, theme.accentSoft], [theme.accentInk, theme.surface],
+      [theme.onAccent, theme.accentFill], [theme.onInverse, theme.inverse], [theme.onNotice, theme.notice],
+      ...Object.values(theme.states).map((state): [string, string] => [state.ink, state.soft]),
     ];
-    for (const [text, face] of pairs) expect(contrast(text, face), `${text} on ${face}`).toBeGreaterThanOrEqual(4.5);
-    // Small secondary text on white. On the beige ground it is a little lower, as in the design system.
-    expect(contrast(light.muted, light.surface)).toBeGreaterThanOrEqual(4.5);
+    if (theme.name === "light") text.push([theme.ink, theme.disc]);
+    for (const [mark, face] of text) expect(contrast(mark, face), `${mark} on ${face}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test("letters use accentInk, because accent sinks into its own face in the dark theme", () => {
+    const letters = painted.filter((name) => name.startsWith("src/rendering/")).flatMap((name) =>
+      withoutComments(readFileSync(path.join(beta, name), "utf8")).split("\n")
+        .filter((line) => /theme\.accent\b/.test(line) && (/textCommand\(|\.text\(/.test(line) || /theme\.ink\b/.test(line)))
+        .map((line) => `${name}: ${line.trim()}`));
+    expect(letters).toEqual([]);
   });
 });

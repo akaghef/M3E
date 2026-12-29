@@ -94,7 +94,7 @@ function drawCard(node: NodePaintInput): PaintCommand[] {
     const w = Math.min(frame.w, meta.width * ratio), h = Math.min(frame.h, meta.height * ratio);
     return { ...imageCommand(pictureKey(meta), box.x + (frame.w - w) / 2, box.y + (frame.h - h) / 2, w, h, "rect"), fit: "contain" };
   });
-  const fill = input.attributes["m3e:color"] || (input.selected ? input.theme.accent : input.theme.ink);
+  const fill = input.attributes["m3e:color"] || (input.selected ? input.theme.accentInk : input.theme.ink);
   return placeCommands([
     // These two stay while the name is being edited.
     ...[boxCommand(input, input.theme.surface, input.theme.rule, 1, 8), ...picture].map((command) => ({ ...command, editorBody: false })),
