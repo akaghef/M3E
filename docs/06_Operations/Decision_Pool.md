@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-30-006
+
+- Date: 2026-12-30
+- Topic: Alloy による操作のモデル化の出発点
+- Source: あかげふ「モデル化を、この一覧を起点にする」（「M3E 操作の分子：Before / After 一覧」を確認した会話での発言）
+- Decision: [pstack と Alloy の導入](#2026-12-30-004)にあたり、12 月 26 日の一覧（`git show b15b2b37:output/m3e-operation-molecules.html` で取得）の操作前後、逆操作、触る範囲、原子への展開、複数選択の例を起点にする。
+- 記録者の推奨: [操作の代数の要件](../../.kiro/specs/rapid-persistence-redesign/operation-algebra-requirements.md)と照合し、一覧内の未決の案と現行の決定を分ける。モデル化の対象にしたことだけで実装や保存形式の変更を決めない。
+
 ## 2026-12-30-005
 
 - Date: 2026-12-30
