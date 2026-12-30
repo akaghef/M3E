@@ -1,3 +1,4 @@
+import { sameTitleQuery } from "../../src/shared/graph_reading";
 import neo4j from "neo4j-driver";
 import { afterEach, describe, expect, it } from "vitest";
 import { Neo4jDurability } from "../../src/node/record_store/neo4j_durability";
@@ -41,6 +42,9 @@ describe("MCP Cypher on disposable Neo4j", () => {
         "MATCH (a:M3eNode {store:$working,id:$root}), (c:Connection {store:$other,f_type:'edge'}) CREATE (a)-[:SOURCE]->(c)",
         { working: active.name, other: other.name, root: id.id },
       );
+      const byName = sameTitleQuery("map_a", "marker A");
+      expect(await active.store.readCypher(byName.query, byName.params)).toMatchObject({rows:[["marker A"]]});
+      expect(await active.store.readCypher(byName.query, {...byName.params,map:"map_b"})).toMatchObject({rows:[]});
       expect(await active.store.readCypher(search, { prefix: "marker " })).toEqual({
         columns: ["map", "text"], rows: [["map_a", "marker A"], ["map_b", "marker B"]], truncated: false,
       });

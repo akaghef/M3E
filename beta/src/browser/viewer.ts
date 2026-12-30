@@ -1,5 +1,5 @@
 import { newGraphMap } from "../shared/graph_input";
-import { readMap } from "../shared/graph_reading";
+import { readMap, sameTitleQuery } from "../shared/graph_reading";
 import { overviewBand, mermaidSource } from "../rendering/diagram_paint";
 import { prepareDiagram } from "./reading_mermaid";
 import { loadDefaultJapaneseParser } from "budoux";
@@ -18685,6 +18685,15 @@ async function openGraphReading(): Promise<void> {
     "倍率 "+viewState.zoom.toFixed(2), frames.length ? "配置フレーム中央値 "+frames[Math.floor(frames.length/2)].toFixed(1)+" ms" : "",
     "WebGPU API "+("gpu" in navigator ? "あり":"なし"), "WebAssembly "+(typeof WebAssembly!=="undefined" ? "あり":"なし")].filter(Boolean).join(" · ");
   openReading({ current,focus,selection:new Set(viewState.selectedNodeIds), theme:directTheme(),diagnostics,
+    sameTitle: isReadOnlyLink() || liveNetwork || LOCAL_FS_VIEW_MODE || scopeView.active() ? undefined : async title => {
+      const response = await fetch(browserUrlPath("/api/mcp/call"), {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name:"m3e_cypher",arguments:sameTitleQuery(LOCAL_MAP_ID,title)})
+      });
+      if (!response.ok) throw new Error();
+      const { rows, truncated } = await response.json();
+      return "このマップに "+rows.length+" 件"+(truncated ? "以上" : "");
+    },
     create: isReadOnlyLink() || liveNetwork || LOCAL_FS_VIEW_MODE ? undefined : async (view,file) => {
       const state=newGraphMap(view,file,()=>crypto.randomUUID());
       const response=await fetch(browserUrlPath("/api/maps/import-file"),{method:"POST",headers:{"Content-Type":"application/json"},
@@ -18720,9 +18729,10 @@ function alignDisperse(ids: string[], anchor: string, axis: "x" | "y"): void {
   if (!surface) return;
   const touches = {surfaces:[surface.id]};
   pushUndoSnapshot(touches);
+  const views = surface.nodeViews ??= {};
   for (const n of positions) {
     if (!selected.has(n.id)) continue;
-    const view = surface.nodeViews[n.id] ??= {};
+    const view = views[n.id] ??= {};
     view.x = (axis==="x" ? target.x : n.x) - n.w/2;
     view.y = axis==="y" ? target.y : n.y;
   }

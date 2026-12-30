@@ -13,6 +13,7 @@ interface Actions {
   apply?: (card: Card, title: string) => boolean;
   surface?: (view: Reading) => string;
   diagnostics: string;
+  sameTitle?: (title:string)=>Promise<string>;
   create?: (view: Reading, file: string) => Promise<string>;
   trail: { name: string; enter: () => void }[];
   enter(id: string): (() => void) | undefined;
@@ -133,6 +134,17 @@ export function openReading(actions: Actions) {
           actions.reveal(id);
         }),
       );
+      if (!preview && actions.sameTitle) {
+        const check = button("保存済みの同名ノードを数える", async () => {
+          check.disabled = true;
+          try {
+            check.textContent = await actions.sameTitle!(item.title);
+          } catch {
+            check.textContent = "Neo4j を利用できません";
+          } finally { check.disabled = false; }
+        });
+        detail.append(check);
+      }
       const enter = actions.enter(id);
       if (enter)
         detail.append(

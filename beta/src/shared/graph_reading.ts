@@ -286,3 +286,11 @@ export function compareReadings(before: Reading, after: Reading) {
   });
   return changed;
 }
+
+/** Only a fixed read is exposed to the Viewer. A title match is never a write target. */
+export function sameTitleQuery(map: string, title: string) {
+  return {
+    query: "MATCH (n:M3eNode) WHERE n.f_mapId = $map AND n.f_text = $title RETURN n.f_text AS text",
+    params: {map,title}, format:"json",
+  };
+}
