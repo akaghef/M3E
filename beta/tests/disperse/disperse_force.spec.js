@@ -199,6 +199,11 @@ test("graph reading shares the filtered slice with downloads and returns to the 
   expect(reading.annotations.node0).toBe("再確認");
   await dialog.locator(".mode").selectOption("1");
   await expect(dialog.locator("svg [data-card]")).toHaveCount(4);
+  await dialog.getByText("全体を表示").click();
+  expect(await dialog.locator(".results").evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+  await dialog.getByText("実寸に戻す").click();
+  await dialog.getByText("向きの例を再生").click();
+  await dialog.getByText("再生を停止").click();
   const html=(await exportFile("0")).toString();
   expect(html).toContain("<svg"); expect(html).not.toContain("検証条件 8");
   await dialog.locator(".layout").selectOption("1");
@@ -230,6 +235,18 @@ test("graph reading shares the filtered slice with downloads and returns to the 
   await upload("atlas.json",{nodes:[{name:"Scope.base",module:"Scope",kind:"def"},{name:"Scope.test",module:"Scope",kind:"theorem",dependencies:["Scope.base"]}]});
   await expect(rows.last()).toContainText("Scope.base");
   await expect(rows.last().locator("td").first()).toHaveText("1");
+  await upload("chain.json", {nodes: [
+    {name:"表示.定義", module:"A"},
+    {name:"範囲外の補題", module:"B", dependencies:["表示.定義"]},
+    {name:"表示.定理", module:"C", dependencies:["範囲外の補題"]},
+  ]});
+  await dialog.locator(".inferred").check();
+  expect(JSON.parse(await exportFile("4")).edges.find(e=>e.inferred)?.evidence).toContain("範囲外の補題");
+  await dialog.getByRole("searchbox").fill("表示.");
+  await expect(rows).toHaveCount(2);
+  expect(JSON.parse(await exportFile("4")).edges).toEqual([]);
+  await expect(dialog.locator(".inspected")).not.toContainText("範囲外の補題");
+  await dialog.locator(".inferred").uncheck();
   const proposal=JSON.parse(JSON.stringify(reading));
   proposal.nodes[0].title="検証済みの案";
   await upload("proposal.json",proposal);
@@ -264,7 +281,8 @@ test("home node search opens the saved target", async ({page})=>{
   await expect.poll(()=>page.evaluate(()=>window.__m3eWebGLProjection.getDebugState().selectedNodeIds)).toContain(node);
 });
 
-test("context menu aligns a selection and edits the saved Disperse map", async ({page})=>{
+for (const [direction, axis] of [["横", "y"], ["縦", "x"]]) {
+test("context menu aligns a selection and edits the saved Disperse map along " + axis, async ({page})=>{
   const doc=fixture(8);
   const {id}=await (await page.request.post("/api/maps/import-file",{data:{filename:"example.json",content:JSON.stringify(doc)}})).json();
   page.on("pageerror",e=>console.log("page error",e.message));
@@ -290,9 +308,8 @@ test("context menu aligns a selection and edits the saved Disperse map", async (
   await click("node5");
   await page.keyboard.up("Meta");
   await click("node4",{button:"right"});
-  await page.locator(".scope-context-menu-item",{hasText:"選択を横にそろえる"}).click({timeout:3500});
-  const y=await page.evaluate(()=>window.disperseDiagnostics().snapshot.nodes.filter(n=>["node4","node5"].includes(n.id)).map(n=>n.y));
-  expect(y[0]).toBeCloseTo(y[1]);
+  await page.locator(".scope-context-menu-item",{hasText:"選択を"+direction+"にそろえる"}).click({timeout:3500});
+  expect((await point(page,"node4"))[axis]).toBeCloseTo((await point(page,"node5"))[axis]);
   await click("node4",{button:"right"});
   await page.getByText("ここから線を引く",{exact:true}).click({timeout:3500});
   await click("node5");
@@ -304,5 +321,8 @@ test("context menu aligns a selection and edits the saved Disperse map", async (
   expect(Object.keys(restored.links)).toHaveLength(1);
   expect(restored.nodes.node4.text).toBe("接続元");
   const stored=Object.values(restored.surfaces).find(s=>s.kind==="scatter");
-  expect(stored.nodeViews.node4.y).toBeCloseTo(stored.nodeViews.node5.y);
+  expect(stored.nodeViews.node4).toBeDefined();
+  if (axis === "y") expect(stored.nodeViews.node4.y).toBeCloseTo(stored.nodeViews.node5.y);
+  expect((await point(page,"node4"))[axis]).toBeCloseTo((await point(page,"node5"))[axis]);
 });
+}

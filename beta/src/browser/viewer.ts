@@ -2,7 +2,7 @@ import { newGraphMap } from "../shared/graph_input";
 import { readMap, sameTitleQuery } from "../shared/graph_reading";
 import { overviewBand, mermaidSource } from "../rendering/diagram_paint";
 import { prepareDiagram } from "./reading_mermaid";
-import { loadDefaultJapaneseParser } from "budoux";
+import { Parser as BudouXParser, jaModel } from "budoux";
 import { computeDagRank, rankTargets } from "../shared/dag_rank";
 import { browserUrlPath, detectBrowserBasePath, parseViewerLocation, buildViewerPath, buildHomePath, withCanonicalQuery } from "../shared/m3e_url";
 import { NetworkProjection } from "./orrery_projection";
@@ -4146,7 +4146,7 @@ function measureNodeLabel(text: string, fontSize: number): { w: number; h: numbe
   };
 }
 
-const japaneseParser = loadDefaultJapaneseParser();
+const japaneseParser = new BudouXParser(jaModel);
 function wrapLineToWidth(line: string, fontSize: number, maxWidth: number): string[] {
   if (!line) return [""];
   if (textWidth(line, fontSize) <= maxWidth) return [line];
@@ -18723,6 +18723,9 @@ function alignDisperse(ids: string[], anchor: string, axis: "x" | "y"): void {
   const positions = disperseForce.snapshot()?.nodes;
   const target = positions?.find(n => n.id === anchor);
   if (!target || !positions) return;
+  // Force boxes include the label. The Viewer aligns the visible node centres.
+  const width = (n: typeof target) => lastLayout?.pos[n.id]?.w ?? n.w;
+  const centre = target.x - target.w / 2 + width(target) / 2;
   const selected = new Set(ids);
   stopScatterAnimation(true);
   const surface = disperseForceSurface;
@@ -18733,7 +18736,7 @@ function alignDisperse(ids: string[], anchor: string, axis: "x" | "y"): void {
   for (const n of positions) {
     if (!selected.has(n.id)) continue;
     const view = views[n.id] ??= {};
-    view.x = (axis==="x" ? target.x : n.x) - n.w/2;
+    view.x = axis === "x" ? centre - width(n) / 2 : n.x - n.w / 2;
     view.y = axis==="y" ? target.y : n.y;
   }
   scatterAnimationEnabled=false;

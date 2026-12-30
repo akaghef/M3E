@@ -115,7 +115,7 @@ export function openReading(actions: Actions) {
     return notes.get(reading)!;
   };
   function inspect(id: string, preview = false) {
-    const item = graph.nodes.get(id);
+    const item = projection.nodes.get(id);
     detail.replaceChildren();
     el("aside").scrollTop = 0;
     if (!preview) {
@@ -181,9 +181,9 @@ export function openReading(actions: Actions) {
         detail.append(a);
       }
     }
-    const edges = graph.incident.get(id) ?? [];
+    const edges = projection.incident.get(id) ?? [];
     if (preview) return;
-    text("接続 " + edges.length + " 本 · 到達可能な後続 " + graph.dag.successorCount.get(id) + " 件");
+    text("接続 " + edges.length + " 本 · 到達可能な後続 " + projection.dag.successorCount.get(id) + " 件");
     for (const e of edges) {
       if (e.inferred && !inferred.checked) continue;
       const other = e.from === id ? e.to : e.from,
@@ -194,7 +194,7 @@ export function openReading(actions: Actions) {
       line.append(button(title(e.from) + " " + style.arrow + " " + title(e.to), () => choose(other)));
       const evidence = document.createElement("small");
       evidence.textContent = caption(
-        [e.type, graph.dag.cyclicLinkIds.has(e.id) ? "閉路" : "", e.inferred ? "推定" : "", e.evidence]
+        [e.type, projection.dag.cyclicLinkIds.has(e.id) ? "閉路" : "", e.inferred ? "推定" : "", e.evidence]
           .filter(Boolean)
           .join(" · "),
       );
@@ -208,14 +208,10 @@ export function openReading(actions: Actions) {
         );
       detail.append(line);
     }
-    if (inferred.checked)
-      for (const e of graph.infer(id)) {
-        detail.append(button("推定 · " + title(e.to) + " · " + e.evidence, () => choose(e.to)));
-      }
   }
   function choose(id: string) {
     focus = id;
-    if (radius.selectedIndex || group !== undefined) {
+    if (radius.selectedIndex || group !== undefined || inferred.checked) {
       group = undefined;
       page = 0;
       show();
@@ -503,15 +499,24 @@ export function openReading(actions: Actions) {
           : undefined;
     const ids = new Set(reading.nodes.filter((n) => (!scope || scope.has(n.id)) && matches(n)).map((n) => n.id));
     shown = slice(reading, ids, inferred.checked);
-    if (inferred.checked) shown.edges.push(...graph.infer(focus).filter((e) => ids.has(e.from) && ids.has(e.to)));
-    projection =
-      shown.nodes.length === reading.nodes.length && shown.edges.length === reading.edges.length && !inferred.checked
-        ? graph
-        : analyse(shown);
+    // Rebuild derived edges from visible witnesses, including after a JSON round trip.
+    if (inferred.checked)
+      shown.edges = shown.edges.filter(e => !(e.inferred && e.type === "間接依存" && e.id.startsWith('["via",')));
+    projection = shown.nodes.length === reading.nodes.length && shown.edges.length === reading.edges.length
+      ? graph : analyse(shown);
+    if (inferred.checked && ids.has(focus)) {
+      const derived = projection.infer(focus);
+      if (derived.length) {
+        shown.edges.push(...derived);
+        projection = analyse(shown);
+      }
+    }
     el(".create").hidden = !actions.create || !external.has(reading) || !shown.nodes.length;
     output.replaceChildren();
+    output.classList.remove("animate", "fit");
     output.scrollTop = 0;
     notice.textContent =
+      (shown.nodes.length === reading.nodes.length ? "" : "全 " + reading.nodes.length + " 件のうち ") +
       shown.nodes.length + " 件 · " + shown.edges.length + " 本 · 閉路内 " + projection.dag.cyclicLinkIds.size + " 本";
     if (isCurrent() && actions.trail.length > 1)
       for (const entry of actions.trail) {
@@ -540,7 +545,13 @@ export function openReading(actions: Actions) {
         legend();
         if (source()) output.insertAdjacentHTML("beforeend", actions.surface!(shown));
         else {
-          output.append(button("向きの例を再生", () => output.classList.toggle("animate")));
+          const play = button("向きの例を再生", () => {
+            play.textContent = output.classList.toggle("animate") ? "再生を停止" : "向きの例を再生";
+          });
+          const fit = button("全体を表示", () => {
+            fit.textContent = output.classList.toggle("fit") ? "実寸に戻す" : "全体を表示";
+          });
+          output.append(play, fit);
           output.insertAdjacentHTML("beforeend", diagram(shown, theme, layout));
           bind();
         }
