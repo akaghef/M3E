@@ -256,7 +256,7 @@ export function createOtForce(graph: ForceGraph, mode: ForceMode = "Disperse"): 
       children.clear();
       for (const n of original) {
         const existing = bodies.get(n.id);
-        if (existing) { existing.label = n.label; existing.parentId = n.parentId; existing.w = n.w; existing.h = n.h; }
+        if (existing) { existing.rankX = n.rankX; existing.label = n.label; existing.parentId = n.parentId; existing.w = n.w; existing.h = n.h; }
         else bodies.set(n.id, { ...n, vx: 0, vy: 0 });
         if (n.parentId !== undefined) children.set(n.parentId, [...(children.get(n.parentId) || []), n.id]);
       }
@@ -292,7 +292,7 @@ export function createOtForce(graph: ForceGraph, mode: ForceMode = "Disperse"): 
       const cool = drag.length ? 1 : remaining < 30 ? .70 : remaining < 60 ? .90 : 1;
       for (const g of arr) {
         if (fixed(g.id)) { g.vx = 0; g.vy = 0; continue; }
-        g.vx += (centre.x - g.x) * parameters.gravity * .04; g.vy += (centre.y - g.y) * parameters.gravity * .04;
+        g.vx += g.rankX === undefined ? (centre.x - g.x) * parameters.gravity * .04 : (g.rankX - g.x) * .14; g.vy += (centre.y - g.y) * parameters.gravity * .04;
         g.vx *= .86 * cool; g.vy *= .86 * cool;
         g.x += clamp(g.vx, -18, 18); g.y += clamp(g.vy, -18, 18);
       }

@@ -156,7 +156,8 @@ type ProgressiveNodeId =
   | "radial-surface"
   | "agent-network"
   | "scatter-surface"
-  | "scatter-force" | "scatter-circular" | "scatter-neighbours"
+  | "graph-reading" | "reading-output"
+  | "scatter-rank" | "scatter-force" | "scatter-circular" | "scatter-neighbours"
   | "scatter-animate"
   | "scatter-reflow"
   | "scatter-repel"
@@ -471,6 +472,9 @@ function TopBar({
             </button>)}
           <button type="button" aria-pressed={document.documentElement.dataset.surfaceViewMode === "lane"}
             onClick={() => setSurfaceLayout("lane", currentLayoutSpace(), laneDirectionForNavigation())}>Lane</button>
+          <button type="button" onClick={() => window.dispatchEvent(new Event("m3e:reading"))}>関係と履歴</button>
+          {document.documentElement.dataset.surfaceViewMode === "scatter" && !observingNetwork &&
+            <button type="button" onClick={() => window.dispatchEvent(new Event("m3e:rank-flow"))}>Rank-flow</button>}
           <button type="button" onClick={toggleNetwork}><Waypoints size={16} /> {observingNetwork ? "マップに戻る" : "Agent Network"}</button>
         </div>
       </div>
@@ -918,6 +922,8 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "panel", label: "Panel", hint: "settings and help", parentId: "gui" },
     { id: "flash-input", label: "Flash", hint: "素材から生成して保存", parentId: "board", action: () => clickLegacy("mode-flash") },
     { id: "import", label: "Import file", hint: "board input", parentId: "board", action: () => clickLegacy("import-file-btn") },
+    { id: "reading-output", label: "図と表の書き出し", hint: "HTML, SVG, PNG, JSON", parentId: "board", action: () => window.dispatchEvent(new Event("m3e:reading")) },
+    { id: "graph-reading", label: "関係と履歴", hint: "依存・比較・引き継ぎ", parentId: "view", action: () => window.dispatchEvent(new Event("m3e:reading")) },
     { id: "export-json", label: "Export JSON", hint: "download map JSON", parentId: "board", action: () => clickLegacy("download-btn") },
     { id: "export-mm", label: "Export .mm", hint: "FreeMind output", parentId: "board", action: () => clickLegacy("download-mm-btn") },
     { id: "export-vault", label: "Export to Vault", hint: "write linear notes", parentId: "board", action: () => clickLegacy("export-vault-btn") },
@@ -974,6 +980,7 @@ function makeProgressiveNodes(openModal: (id: ModalId) => void, lane: boolean): 
     { id: "layout-link-simple-bezier", label: "Simple Bezier", hint: "curved GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "simple-bezier" }), active: () => currentLinkRoute() === "simple-bezier" },
     { id: "layout-link-orthogonal", label: "Orthogonal", hint: "right-angle GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "orthogonal" }), active: () => currentLinkRoute() === "orthogonal" },
     { id: "layout-link-straight", label: "Straight", hint: "direct GraphLink", parentId: "layout-link-route", action: () => setLayoutOptions({ linkRoute: "straight" }), active: () => currentLinkRoute() === "straight" },
+    { id: "scatter-rank", label: "Rank-flow", hint: "依存関係の段に沿って配置・解除", parentId: "scatter", action: () => window.dispatchEvent(new Event("m3e:rank-flow")) },
     { id: "scatter-force", label: "Force", hint: "force layout", parentId: "scatter", action: () => clickLegacy("scatter-force") },
     { id: "scatter-circular", label: "Circular", hint: "円形配置", parentId: "scatter", action: () => clickLegacy("scatter-circular") },
     { id: "scatter-neighbours", label: "近傍の強調", hint: "つながる node と edge を強調", parentId: "scatter", action: () => clickLegacy("scatter-neighbours") },

@@ -28,6 +28,7 @@ export class NetworkProjection {
   caption = "";
   readonly pulses = new Map<string, number>();
 
+  observation(): OrrerySnapshot | undefined { return this.previous; }
   describe(id: string): string { return this.history.get(id)?.[0] || this.latest; }
   entries(id: string): string[] { return this.history.get(id) ?? []; }
 
@@ -43,7 +44,8 @@ export class NetworkProjection {
     if (!available.length && !snapshot.evidence.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
     const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
-    const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id));
+    const attention = new Set(snapshot.attention.filter(r => r.state==="open").map(r => r.actorId));
+    const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id) || attention.has(a.id));
     for (const a of actors) if (!this.slots.has(a.id)) this.slots.set(a.id, this.slots.size);
     actors.sort((a, b) => this.slots.get(a.id)! - this.slots.get(b.id)!);
     const root = state.nodes[state.rootId]!;
