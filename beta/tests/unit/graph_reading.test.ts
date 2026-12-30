@@ -95,3 +95,24 @@ it("uses recorded arrivals and explicit attention only", () => {
   expect(result.nodes.map((n) => n.attention)).toEqual(["どちらに進むか", undefined]);
   expect(result.transfers.map((t) => t.state)).toEqual(["観測不能", "受領"]);
 });
+
+it("preserves Lean Atlas declaration names, modules, locations and unfinished proofs", () => {
+  const source = {
+    metadata: { projectName: "Example", leanVersion: "4.28.0" },
+    nodes: [
+      { id: "A.p", shortName: "p", filePath: "A.lean", lineStart: 4, kind: "definition", dependencies: [] },
+      { id: "B.p", shortName: "p", filePath: "B.lean", lineStart: 9, kind: "theorem", dependencies: ["A.p"],
+        hasSorry: true, meta: {summary: "未完の例"} },
+    ],
+    edges: [{source: "B.p", target: "A.p", kind: "theorem_type_to_definition"}],
+  };
+  const view = importGraph(source, "graph.json");
+  expect(view.nodes.map(n => n.title)).toEqual(["A.p","B.p"]);
+  expect(view.nodes[1]).toMatchObject({ group: "B.lean", source: "B.lean · L9", state: "sorry あり" });
+  expect(view.nodes[1].body).toContain("未完の例");
+  expect(view.nodes[0].state).toBeUndefined();
+  expect(view.edges[0].type).toBe("theorem_type_to_definition");
+  expect(analyse(view).dag.rank.get("B.p")).toBe(1);
+  const other = importGraph({...source,metadata:{projectName:"Other"}}, "graph.json");
+  expect(() => compareReadings(view,other)).toThrow();
+});

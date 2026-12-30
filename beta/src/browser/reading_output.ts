@@ -21,6 +21,7 @@ const icons = new Map<string, IconNode>([
   ["theorem", BookOpen],
   ["lemma", BookOpen],
   ["def", Code],
+  ["definition", Code],
   ["code", Code],
   ["担当", UserRound],
 ]);
@@ -43,10 +44,22 @@ function symbol(kind: string, color: string) {
   return '<g transform="translate(-80 5) scale(.6)" fill="none" stroke="' + color + '" stroke-width="2">' + parts + "</g>";
 }
 export type Arrangement = "rank" | "source" | "group";
+const terms = new Map([
+  ["imports_from", "インポート"], ["inherits", "継承"], ["calls", "呼び出し"],
+  ["uses", "使用"], ["contains", "包含"],
+]);
+function relationName(type: string) {
+  const match = /^(theorem|definition)_(type|value)_to_(theorem|definition)$/.exec(type);
+  if (!match) return terms.get(type) ?? type;
+  const owner = match[1] === "theorem" ? "定理" : "定義";
+  const part = match[2] === "type" ? "型" : match[1] === "theorem" ? "証明" : "本体";
+  return owner + "の" + part + "が" + (match[3] === "theorem" ? "定理" : "定義") + "を参照";
+}
 export function relationStyle(e: Connection, theme: Theme) {
   let hash = 0;
   for (const ch of e.type) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
   return {
+    name: relationName(e.type),
     color: e.parent ? theme.groupLine : branchColor(theme, hash),
     dash: e.inferred ? "5 5" : e.parent ? "2 3" : "none",
     arrow: e.direction === "forward" ? "→" : e.direction === "backward" ? "←" : e.direction === "both" ? "↔" : "—",
@@ -162,8 +175,8 @@ export function surfaceSvg(request: DirectSceneRequest, view: Reading) {
   return sheet(left - 20, top - 20, right - left + 40, bottom - top + 40, request.theme.ground, output.join(""));
 }
 
-export function diagram(view: Reading, theme: Theme, layout: Arrangement, changes = new Map<string, string>()) {
-  const { dag, incident } = analyse(view);
+export function diagram(view: Reading, theme: Theme, layout: Arrangement, graph: ReturnType<typeof analyse>, changes = new Map<string, string>()) {
+  const { dag, incident } = graph;
   const columns = new Map<string, number>(),
     sizes = new Map<number, number>();
   // With no directed constraints the native parent tree supplies columns.
@@ -233,7 +246,7 @@ export function diagram(view: Reading, theme: Theme, layout: Arrangement, change
       (["backward", "both"].includes(e.direction) ? 'marker-start="url(#tip)" ' : "") +
       (["forward", "both"].includes(e.direction) ? 'marker-end="url(#tip)" ' : "") +
       "><title>" +
-      label(e.type + " " + style.arrow + " " + e.evidence) +
+      label(style.name + " " + style.arrow + " " + e.evidence) +
       "</title></path>"
     );
   });
@@ -312,17 +325,37 @@ export function saveFile(blob: Blob, file: string) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
 }
 
-export async function exportDiagram(kind: string, svg: string, view: Reading) {
+export async function exportDiagram(kind: string, svg: string, view: Reading, graph: ReturnType<typeof analyse>) {
   if (kind === "html") {
-    const rows = view.nodes
-      .map((n) => "<tr><th>" + label(n.title) + "</th><td>" + label(n.group) + "</td><td>" + label(n.body) + "</td></tr>")
-      .join("");
-    const html =
-      '<!doctype html><html lang="ja"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><title>M3E</title><style>body{font:16px system-ui;margin:2em}svg{max-width:100%;height:auto}th,td{padding:1em;text-align:left;white-space:pre-wrap;vertical-align:top}</style>' +
-      svg +
-      "<table>" +
-      rows +
-      "</table></html>";
+    const { nodes, incident } = graph;
+    const rows = view.nodes.map(n => {
+      const relations = (incident.get(n.id) ?? []).map(edge => {
+        const pair = edge.from === n.id;
+        const other = nodes.get(pair ? edge.to : edge.from);
+        const arrow = edge.direction === "both" ? "↔" : edge.direction === "none" ? "—"
+          : pair === (edge.direction === "forward") ? "→" : "←";
+        const context = [relationName(edge.type), edge.inferred && "推定", edge.evidence].filter(Boolean).join(" · ");
+        return "<li>" + arrow + " " + label(other?.title || "無題") + "<small>" + label(context) + "</small></li>";
+      });
+      const info = [n.state, n.group, n.source && !n.source.includes("://") && n.source !== n.group && n.source]
+        .filter(Boolean).join(" · ");
+      return "<tr><th scope='row'>" + label(n.title) + "<small>" + label(info) + "</small></th><td>" +
+        label(n.body) + "</td><td><ul>" + relations.join("") + "</ul></td></tr>";
+    }).join("");
+    const html = `<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<title>M3E · 関係と履歴</title>
+<style>
+body{max-width:76rem;margin:2em auto;padding:0 4%;font:15px/1.6 system-ui;color:#17324d}
+h1{font-size:1.4em;margin-bottom:0}svg{max-width:100%;height:auto;display:block;margin:1.5em auto}
+table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{text-align:left;vertical-align:top;overflow-wrap:anywhere;
+padding:.85em;border-bottom:1px solid #ccd7e0;white-space:pre-wrap}
+thead{background:#eff4f7}small{display:block;font-weight:400;color:#465f73}ul{list-style:none;margin:0;padding:0}
+li+li{margin-top:.65em}@media(max-width:600px){thead{display:none}td,th{display:block;border:none}tr{display:block;border-top:1px solid #ccd7e0}}
+</style><h1>M3E · 関係と履歴</h1>
+<p>表示範囲に ${view.nodes.length} 件の項目と ${view.edges.length} 本の線があります。</p>${svg}
+<table><thead><tr><th>項目と出典</th><th>本文</th><th>つながりと根拠</th></tr></thead><tbody>${rows}</tbody></table></html>`;
     saveFile(new Blob([html], { type: "text/html" }), "M3E.html");
     return;
   }

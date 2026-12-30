@@ -47,6 +47,24 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
   return options;
 }
 
+// The local observer can group multiple sessions into one actor. Its two provenance
+// arrays stay at the source. The portable snapshot validator still checks every
+// other field, including actor identity and message endpoints.
+function readObservationFile(input: unknown): OrrerySnapshot {
+  if (input && typeof input === "object" && "actors" in input && Array.isArray(input.actors)) {
+    for (const actor of input.actors) {
+      if (!actor || typeof actor !== "object" || Array.isArray(actor)) continue;
+      if (!("sessionEvidence" in actor || "lineageEvidence" in actor)) continue;
+      if (!Array.isArray(actor.sessionEvidence) || !Array.isArray(actor.lineageEvidence))
+        throw new Error("orrery_invalid_session_history");
+      // input is the private result of JSON.parse, never a cached snapshot.
+      delete actor.sessionEvidence;
+      delete actor.lineageEvidence;
+    }
+  }
+  return validateOrrerySnapshot(input, { allowFocus: false });
+}
+
 /** Only explicitly configured observation sources. No raw session or mailbox access. */
 export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntimeOptionsFromEnv()): OrrerySnapshotReader & {
   refresh(): void;
@@ -104,7 +122,7 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
           value = normalizeCodexAppSnapshot(parsed, config, previous);
           if (value.sources.length !== 1 || value.sources[0].id !== config.id || value.sources[0].hostId !== config.hostId) throw new Error();
         } else {
-          const reported = validateOrrerySnapshot(parsed, { allowFocus: false });
+          const reported = readObservationFile(parsed);
           // One file may carry several hosts of this source. A single host must still be the configured host.
           if (reported.sources.length === 0 || reported.sources.some((source) => source.id !== config.id)) throw new Error();
           if (reported.sources.length === 1 && reported.sources[0].hostId !== config.hostId) throw new Error();

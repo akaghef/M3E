@@ -194,7 +194,7 @@ export function openReading(actions: Actions) {
       line.append(button(title(e.from) + " " + style.arrow + " " + title(e.to), () => choose(other)));
       const evidence = document.createElement("small");
       evidence.textContent = caption(
-        [e.type, projection.dag.cyclicLinkIds.has(e.id) ? "閉路" : "", e.inferred ? "推定" : "", e.evidence]
+        [style.name, projection.dag.cyclicLinkIds.has(e.id) ? "閉路" : "", e.inferred ? "推定" : "", e.evidence]
           .filter(Boolean)
           .join(" · "),
       );
@@ -257,7 +257,7 @@ export function openReading(actions: Actions) {
     const seen = new Set<string>();
     for (const e of shown.edges) {
       const style = relationStyle(e, theme),
-        name = style.arrow + " " + e.type + (e.inferred ? " · 推定" : "");
+        name = style.arrow + " " + style.name + (e.inferred ? " · 推定" : "");
       if (seen.has(name)) continue;
       seen.add(name);
       const item = document.createElement("span");
@@ -470,7 +470,8 @@ export function openReading(actions: Actions) {
     }
     output.append(list);
     const keys = new Set(changedNodes.map((n) => n.id));
-    output.insertAdjacentHTML("beforeend", diagram({ ...slice(reading, keys), nodes: changedNodes }, theme, "rank", diff));
+    const changes = { ...slice(reading, keys), nodes: changedNodes };
+    output.insertAdjacentHTML("beforeend", diagram(changes, theme, "rank", analyse(changes), diff));
   }
   function stop() {
     clearInterval(timer);
@@ -552,7 +553,7 @@ export function openReading(actions: Actions) {
             fit.textContent = output.classList.toggle("fit") ? "実寸に戻す" : "全体を表示";
           });
           output.append(play, fit);
-          output.insertAdjacentHTML("beforeend", diagram(shown, theme, layout));
+          output.insertAdjacentHTML("beforeend", diagram(shown, theme, layout, projection));
           bind();
         }
       } else if (mode.selectedIndex === 2) renderGroups();
@@ -647,8 +648,8 @@ export function openReading(actions: Actions) {
           "M3E-reading.json",
         );
       } else {
-        const svg = source() ? actions.surface!(shown) : diagram(shown, theme, layout);
-        await exportDiagram(kind, svg, shown);
+        const svg = source() ? actions.surface!(shown) : diagram(shown, theme, layout, projection);
+        await exportDiagram(kind, svg, shown, projection);
       }
     } catch (error) {
       notice.textContent = String(error);

@@ -17,6 +17,25 @@ function setup() {
   return { config, snapshot, write, create };
 }
 describe("read-only runtime", () => {
+  it("reads observer actors with local session history without publishing that history", () => {
+    const f = setup();
+    const actor = f.snapshot.actors[0];
+    Object.assign(actor, {
+      sessionEvidence: [{sessionId: "local-id", provenance: {...actor.provenance, sourceRecordId: "local-id"}}],
+      lineageEvidence: [{sourceRecordId: "desktop", cliSessionId: "local-id", priorCliSessionIds: ["previous"]}],
+    });
+    f.write();
+    const observed = f.create().snapshot();
+    expect(observed.actors.map(a => a.id)).toEqual([actor.id]);
+    expect(JSON.stringify(observed)).not.toContain("local-id");
+    expect(observed.actors[0]).not.toHaveProperty("lineageEvidence");
+    Object.assign(actor, {sessionEvidence: {unexpected: true}});
+    f.write();
+    expect(f.create().snapshot().sources[0].problem).toBe("source_invalid");
+    Object.assign(actor, {sessionEvidence: [], arbitraryExtension: []});
+    f.write();
+    expect(f.create().snapshot().sources[0].problem).toBe("source_invalid");
+  });
   it("defaults disabled and rejects malformed env without leaking paths", () => {
     const reader = createOrreryRuntime(orreryRuntimeOptionsFromEnv({ M3E_ORRERY_SOURCES: "secret-path" })); readers.push(reader);
     expect(reader.snapshot().sources[0]).toMatchObject({ state: "disabled", problem: "configuration_invalid" });

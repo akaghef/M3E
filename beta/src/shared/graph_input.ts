@@ -36,6 +36,8 @@ export function importGraph(input: unknown, file: string): Reading {
   const canvas = !native && (file.endsWith(".canvas") || raw.some((n) => "type" in n && "x" in n && "y" in n));
   const lean = !native && !canvas && raw.some((n) => "module" in n || Array.isArray(n.dependencies));
   if (!native && !lean && !canvas && !Array.isArray(data.links)) throw new Error("対応する形式ではありません。");
+  const metadata = lean && data.metadata ? row(data.metadata) : {};
+  const project = string(metadata.projectName);
   const nodes: Card[] = [],
     edges: Connection[] = [],
     transfers: Transfer[] = [];
@@ -82,6 +84,24 @@ export function importGraph(input: unknown, file: string): Reading {
         ...position(n),
         source: file || url,
       });
+    } else if (lean) {
+      // Lean Atlas serializes Lean.Name as id. shortName alone is ambiguous across namespaces.
+      const module = string(n.filePath) || string(n.module);
+      const source = module && Number.isInteger(n.lineStart) ? module + " · L" + n.lineStart : module;
+      const meta = n.meta ? row(n.meta) : {};
+      nodes.push({
+        id,
+        title: string(n.name) || string(n.id) || string(n.shortName) || string(n.label) || "無題",
+        kind: string(n.kind) || "definition",
+        group: module,
+        body: [
+          string(n.statement) || string(n.signature) || string(n.description),
+          string(meta.summary),
+          [project, metadata.leanVersion && "Lean " + string(metadata.leanVersion)].filter(Boolean).join(" · "),
+        ].filter(Boolean).join("\n"),
+        source,
+        ...(n.hasSorry === true ? { state: "sorry あり", tone: "awaiting" as const } : {}),
+      });
     } else {
       nodes.push({
         id,
@@ -105,7 +125,7 @@ export function importGraph(input: unknown, file: string): Reading {
     const id = native || canvas ? key(e.id) : String(edges.length);
     if (lines.has(id)) throw new Error("同じ識別子の線があります。");
     lines.add(id);
-    const type = native ? string(e.type) : canvas ? string(e.label) || "接続" : lean ? "使用" : string(e.relation) || "関係";
+    const type = native ? string(e.type) : canvas ? string(e.label) || "接続" : lean ? string(e.kind) || "使用" : string(e.relation) || "関係";
     const direction = native
       ? string(e.direction)
       : canvas
@@ -142,7 +162,7 @@ export function importGraph(input: unknown, file: string): Reading {
   return {
     format: "M3E.reading.v1",
     partial: native && data.partial === true,
-    origin: native ? key(data.origin) : file,
+    origin: native ? key(data.origin) : project ? JSON.stringify(["Lean Atlas", project]) : file,
     time: string(data.time) || new Date().toISOString(),
     nodes,
     edges,
@@ -177,7 +197,7 @@ export function newGraphMap(view: Reading, title: string, allocate: () => string
     const id = allocate();
     identity.set(n.id, id);
     const created = node(id, n.title || "無題", rootId);
-    created.details = [n.body, n.source].filter(Boolean).join("\n\n");
+    created.details = [n.state, n.body, n.source].filter(Boolean).join("\n\n");
     created.attributes = { "source-file": title, "source-key": n.id, "source-kind": n.kind, "source-group": n.group };
     if (n.kind === "file" && n.source && !/^(?:\/|[a-z]+:)|(?:^|\/)\.\.(?:\/|$)/i.test(n.source))
       created.link = "obsidian://open?file=" + encodeURIComponent(n.source);
