@@ -116,3 +116,20 @@ it("preserves Lean Atlas declaration names, modules, locations and unfinished pr
   const other = importGraph({...source,metadata:{projectName:"Other"}}, "graph.json");
   expect(() => compareReadings(view,other)).toThrow();
 });
+
+it("keeps namesakes and different relationship types distinguishable in the exported diagram", async () => {
+  const { diagram, relationStyle } = await import("../../src/browser/reading_output");
+  const { THEMES } = await import("../../src/shared/design_tokens");
+  const view = importGraph({
+    nodes: ["FirstNamespace", "SecondNamespace"].map(ns => ({
+      id: ns + ".sameLongDeclaration", kind: "theorem", dependencies: [],
+    })),
+  }, "atlas.json");
+  const svg = diagram(view, THEMES.light, "rank", analyse(view));
+  expect(svg).toContain(">FirstNamespace</text>");
+  expect(svg).toContain(">SecondNamespace</text>");
+  const edge = importGraph(raw, "graph.json").edges[0];
+  const colors = ["imports_from", "contains", "inherits"].map(type =>
+    relationStyle({ ...edge, type }, THEMES.light).color);
+  expect(new Set(colors).size).toBe(3);
+});
