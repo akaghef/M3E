@@ -207,10 +207,17 @@ export function diagram(view: Reading, theme: Theme, layout: Arrangement, change
     const start = a.x + sign * 98,
       end = b.x - sign * 98;
     const mid = (a.x + b.x) / 2;
-    const path =
-      a.x === b.x
-        ? "M " + (a.x + 98) + " " + a.y + " c 65 -46 65 " + (b.y - a.y + 46) + " 0 " + (b.y - a.y)
-        : "M " + start + " " + a.y + " C " + mid + " " + a.y + " " + mid + " " + b.y + " " + end + " " + b.y;
+    let path: string;
+    if (a.x === b.x) {
+      path = `M ${a.x+98} ${a.y} c 65 -46 65 ${b.y-a.y+46} 0 ${b.y-a.y}`;
+    } else if (layout !== "source" && Math.abs(a.x-b.x)>270) {
+      // A skip across ranks must go through the gaps, not behind the intermediate cards.
+      const row = a.y + (b.y > a.y ? 1 : -1) * (43 + (i%4)*4);
+      const lead = start + sign*26, tail = end - sign*26;
+      path = `M ${start} ${a.y} H ${lead} V ${row} H ${tail} V ${b.y} H ${end}`;
+    } else {
+      path = `M ${start} ${a.y} C ${mid} ${a.y} ${mid} ${b.y} ${end} ${b.y}`;
+    }
     return (
       '<path data-line="' +
       i +

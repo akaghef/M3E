@@ -4381,6 +4381,7 @@ dialog.reading {
 .reading .chosen,.reading tr:hover { background:var(--tint); }
 .reading .legend { gap:1rem; padding-left:0; margin-bottom:.7rem; }
 .reading .results svg { display:block; max-width:none; }
+.reading .results.fit svg { width:100%; height:auto; max-height:60vh; }
 .reading .results .chosen > :is(rect,path),.reading .connected { stroke:var(--accent); stroke-width:3; }
 .reading .results .near > :is(rect,path) { stroke:var(--line); stroke-width:2; }
 .reading meter { margin:0 .85em; width:35%; }
