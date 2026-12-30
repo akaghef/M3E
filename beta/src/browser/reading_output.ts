@@ -1,5 +1,6 @@
 import { FileText, Link, BookOpen, ListChecks, FolderOpen, Code, UserRound, type IconNode } from "lucide";
 import { buildDirectScene, type DirectSceneRequest } from "../rendering/direct_scene";
+import { ellipsize } from "../rendering/node_fields";
 import { paintSvg } from "../rendering/paint_svg";
 import { pictureForTile } from "../rendering/image_bitmaps";
 import { branchColor, type Theme } from "../shared/design_tokens";
@@ -48,8 +49,10 @@ const terms = new Map([
   ["imports_from", "インポート"], ["inherits", "継承"], ["calls", "呼び出し"],
   ["uses", "使用"], ["contains", "包含"],
 ]);
-function relationName(type: string) {
-  const match = /^(theorem|definition)_(type|value)_to_(theorem|definition)$/.exec(type);
+// Reserve distinct palette positions for common dependency types, independently of filtering.
+const branchByType = new Map([...terms.keys()].map((key, i) => [key, i]));
+const leanRelation = /^(theorem|definition)_(type|value)_to_(theorem|definition)$/;
+function relationName(type: string, match = leanRelation.exec(type)) {
   if (!match) return terms.get(type) ?? type;
   const owner = match[1] === "theorem" ? "定理" : "定義";
   const part = match[2] === "type" ? "型" : match[1] === "theorem" ? "証明" : "本体";
@@ -58,9 +61,12 @@ function relationName(type: string) {
 export function relationStyle(e: Connection, theme: Theme) {
   let hash = 0;
   for (const ch of e.type) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  const lean = leanRelation.exec(e.type);
+  const index = lean ? (lean[2] === "type" ? 0 : 2) + (lean[3] === "definition" ? 0 : 1)
+    : branchByType.get(e.type) ?? hash;
   return {
-    name: relationName(e.type),
-    color: e.parent ? theme.groupLine : branchColor(theme, hash),
+    name: relationName(e.type, lean),
+    color: e.parent ? theme.groupLine : branchColor(theme, index),
     dash: e.inferred ? "5 5" : e.parent ? "2 3" : "none",
     arrow: e.direction === "forward" ? "→" : e.direction === "backward" ? "←" : e.direction === "both" ? "↔" : "—",
   };
@@ -261,7 +267,14 @@ export function diagram(view: Reading, theme: Theme, layout: Arrangement, graph:
         ? '<path d="M-99 0 -82 -31 H82 L99 0 82 31 H-82Z"'
         : '<rect x="-98" y="-31" width="196" height="62" rx="' + (n.kind === "group" ? 0 : n.kind === "file" ? 4 : 16) + '"';
     const summary = [change, n.attention ? "判断待ち" : n.state || n.kind, degree + " 本"].filter(Boolean).join(" · ");
-    const text = Array.from(caption(n.title));
+    const full = caption(n.title);
+    const text = ellipsize(full, 13, 156);
+    const declaration = ["definition", "def", "lemma", "theorem"].includes(n.kind);
+    const dot = declaration && text !== full ? full.lastIndexOf(".") : -1;
+    const prefix = dot > 0
+      ? `<text y="-13" fill="${theme.inkSoft}" text-anchor="middle" font-size="11">${escapeText(ellipsize(full.slice(0, dot), 11, 150))}</text>`
+      : "";
+    const visible = prefix ? ellipsize(full.slice(dot + 1), 13, 156) : text;
     return (
       '<g data-card="' +
       i +
@@ -280,16 +293,17 @@ export function diagram(view: Reading, theme: Theme, layout: Arrangement, graph:
       '" stroke-width="' +
       (degree >= 5 ? 3 : 1.5) +
       '"/>' +
-      '<text y="-4" fill="' +
+      prefix +
+      '<text y="' + (prefix ? 2 : -4) + '" fill="' +
       theme.ink +
       '" text-anchor="middle" font-size="13">' +
-      escapeText(text.slice(0, 12).join("") + (text.length > 12 ? "…" : "")) +
+      escapeText(visible) +
       "</text>" +
       symbol(n.kind, theme.inkSoft) +
       '<text y="17" fill="' +
       (tone?.ink || theme.inkSoft) +
       '" text-anchor="middle" font-size="11">' +
-      label(summary) +
+      escapeText(ellipsize(caption(summary), 11, 120)) +
       "</text></g>"
     );
   });
@@ -325,7 +339,7 @@ export function saveFile(blob: Blob, file: string) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
 }
 
-export async function exportDiagram(kind: string, svg: string, view: Reading, graph: ReturnType<typeof analyse>) {
+export async function exportDiagram(kind: string, svg: string, view: Reading, graph: ReturnType<typeof analyse>, theme: Theme) {
   if (kind === "html") {
     const { nodes, incident } = graph;
     const rows = view.nodes.map(n => {
@@ -337,7 +351,8 @@ export async function exportDiagram(kind: string, svg: string, view: Reading, gr
         const context = [relationName(edge.type), edge.inferred && "推定", edge.evidence].filter(Boolean).join(" · ");
         return "<li>" + arrow + " " + label(other?.title || "無題") + "<small>" + label(context) + "</small></li>";
       });
-      const info = [n.state, n.group, n.source && !n.source.includes("://") && n.source !== n.group && n.source]
+      const location = n.source && !n.source.includes("://") ? n.source : "";
+      const info = [n.state, location !== n.group && !location.startsWith(n.group + " · ") && n.group, location]
         .filter(Boolean).join(" · ");
       return "<tr><th scope='row'>" + label(n.title) + "<small>" + label(info) + "</small></th><td>" +
         label(n.body) + "</td><td><ul>" + relations.join("") + "</ul></td></tr>";
@@ -347,12 +362,12 @@ export async function exportDiagram(kind: string, svg: string, view: Reading, gr
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <title>M3E · 関係と履歴</title>
 <style>
-body{max-width:76rem;margin:2em auto;padding:0 4%;font:15px/1.6 system-ui;color:#17324d}
+body{max-width:76rem;margin:2em auto;padding:0 4%;font:15px/1.6 system-ui;color:${theme.ink};background:${theme.surface}}
 h1{font-size:1.4em;margin-bottom:0}svg{max-width:100%;height:auto;display:block;margin:1.5em auto}
 table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{text-align:left;vertical-align:top;overflow-wrap:anywhere;
-padding:.85em;border-bottom:1px solid #ccd7e0;white-space:pre-wrap}
-thead{background:#eff4f7}small{display:block;font-weight:400;color:#465f73}ul{list-style:none;margin:0;padding:0}
-li+li{margin-top:.65em}@media(max-width:600px){thead{display:none}td,th{display:block;border:none}tr{display:block;border-top:1px solid #ccd7e0}}
+padding:.85em;border-bottom:1px solid ${theme.nodeLine};white-space:pre-wrap}
+thead{background:${theme.ground}}small{display:block;font-weight:400;color:${theme.inkSoft}}ul{list-style:none;margin:0;padding:0}
+li+li{margin-top:.65em}@media(max-width:600px){thead{display:none}td,th{display:block;border:none}tr{display:block;border-top:1px solid ${theme.nodeLine}}}
 </style><h1>M3E · 関係と履歴</h1>
 <p>表示範囲に ${view.nodes.length} 件の項目と ${view.edges.length} 本の線があります。</p>${svg}
 <table><thead><tr><th>項目と出典</th><th>本文</th><th>つながりと根拠</th></tr></thead><tbody>${rows}</tbody></table></html>`;

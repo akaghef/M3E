@@ -649,7 +649,7 @@ export function openReading(actions: Actions) {
         );
       } else {
         const svg = source() ? actions.surface!(shown) : diagram(shown, theme, layout, projection);
-        await exportDiagram(kind, svg, shown, projection);
+        await exportDiagram(kind, svg, shown, projection, theme);
       }
     } catch (error) {
       notice.textContent = String(error);
