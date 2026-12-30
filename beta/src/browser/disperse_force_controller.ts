@@ -12,7 +12,7 @@ export class DisperseForceController {
   lastStepMs = 0;
   steps = 0;
   sync(key: string, graph: ForceGraph, collapsed: Set<string>, enabled: boolean, runInitial = true, parameters: Partial<ForceParameters> = {}): boolean {
-    const signature = JSON.stringify([graph.nodes.map(n => [n.id, n.parentId, n.label, n.w, n.h]), graph.links, [...collapsed]]);
+    const signature = JSON.stringify([graph.nodes.map(n => [n.id, n.parentId, n.label, n.w, n.h, n.rankX]), graph.links, [...collapsed]]);
     let changed = false;
     const created = key !== this.key || !this.simulation;
     if (key !== this.key || !this.simulation) {

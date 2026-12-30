@@ -10,6 +10,7 @@ export interface ForceNode {
   w: number;
   h: number;
   pinned?: boolean;
+  rankX?: number;
 }
 export interface ForceLink { id: string; source: string; target: string; weight?: number; }
 export interface ForceGraph { nodes: ForceNode[]; links: ForceLink[]; }

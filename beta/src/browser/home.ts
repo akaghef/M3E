@@ -610,7 +610,42 @@ function wireCreateCards(): void {
 }
 
 function wireSearch(): void {
+  const results = document.getElementById("home-content-results")!;
+  let run = 0;
+  async function searchNodes(offset = 0) {
+    const query = searchEl.value.trim();
+    if (!query) return;
+    const current = ++run;
+    const notice = document.createElement("p");
+    notice.textContent = "検索中…";
+    results.replaceChildren(notice);
+    try {
+      const response = await apiJson<{ items: {uri:string;name:string;kind:string;map_name:string}[];
+        total:number; next_offset:number|null }>("/api/mcp/call", {method:"POST",
+        body:JSON.stringify({name:"m3e_get",arguments:{kind:"search",query,offset,limit:30}})});
+      if (current !== run) return;
+      notice.textContent = response.total ? `検索結果 ${offset+1}–${offset+response.items.length} / ${response.total} 件` : "該当なし";
+      for (const item of response.items) {
+        const [map, ,node] = new URL(item.uri).pathname.slice(1).split("/").map(decodeURIComponent);
+        const a = document.createElement("a");
+        a.href = node ? withCanonicalQuery(viewerHref(map),new URLSearchParams({node})) : viewerHref(map);
+        a.textContent = item.kind === "map" ? item.name : item.map_name + " › " + (item.name || "無題");
+        a.className = "home-content-hit";
+        results.append(a);
+      }
+      const page = (label:string, start:number) => {
+        const b = document.createElement("button");
+        b.textContent = label; b.onclick = () => void searchNodes(start); results.append(b);
+      };
+      if (offset) page("前へ",Math.max(0,offset-30));
+      if (response.next_offset != null) page("次へ",response.next_offset);
+    } catch { if (current === run) notice.textContent = "マップの横断検索を利用できません。"; }
+  }
+  searchEl.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) void searchNodes();
+  });
   searchEl.addEventListener("input", () => {
+    ++run; results.replaceChildren();
     searchQuery = searchEl.value.trim();
     render();
   });

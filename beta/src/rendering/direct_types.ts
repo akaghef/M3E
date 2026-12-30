@@ -34,6 +34,8 @@ export interface DirectNode {
   opacity?: number;
   layoutHeight?: number;
   zoom?: number;
+  overview?: boolean;
+  diagram?: string;
   table?: TablePaintModel;
   agent?: AgentPaintPayload;
   preview?: FolderPreviewPayload;

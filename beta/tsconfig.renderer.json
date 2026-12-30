@@ -11,6 +11,7 @@
   },
   "include": [
     "src/browser/home.ts",
+    "src/browser/reading_*.ts",
     "src/browser/artifacts.ts",
     "src/browser/local_sync_toolbar.ts",
     "src/browser/flash_generation.ts",

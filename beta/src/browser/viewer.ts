@@ -1,3 +1,9 @@
+import { newGraphMap } from "../shared/graph_input";
+import { readMap } from "../shared/graph_reading";
+import { overviewBand, mermaidSource } from "../rendering/diagram_paint";
+import { prepareDiagram } from "./reading_mermaid";
+import { loadDefaultJapaneseParser } from "budoux";
+import { computeDagRank, rankTargets } from "../shared/dag_rank";
 import { browserUrlPath, detectBrowserBasePath, parseViewerLocation, buildViewerPath, buildHomePath, withCanonicalQuery } from "../shared/m3e_url";
 import { NetworkProjection } from "./orrery_projection";
 import type { OrrerySnapshot } from "../shared/orrery_seam_interface";
@@ -327,6 +333,7 @@ function sigmaContextFor(state: AppState): SigmaContext {
 /** Fixed card size of a node whose type draws a card (meeting-card, money); undefined otherwise. */
 function nodeCardSize(node: TreeNode | undefined): { w: number; h: number } | undefined {
   if (!node) return undefined;
+  if (node.nodeType === "text" && !node.extensions?.length && mermaidSource(node.details || "")) return { w: 276, h: 184 };
   const kind = parseNodeComponent(node)?.kind;
   if (kind === "meeting-card") return meetingCardSize;
   if (kind === "money") return MONEY_CARD_SIZE[moneyKindOf(node.attributes || {})];
@@ -1186,6 +1193,23 @@ let scatterAnimationEnabled = true;
 const disperseForce = new DisperseForceController();
 let disperseForceUndoPending = false;
 let disperseForceDirty = false;
+let rankFlow = false;
+let rankCycles = new Set<string>();
+window.addEventListener("m3e:rank-flow", () => {
+  if (!map || !currentSurfaceIsScatterMode() || isReadOnlyLink()) return;
+  stopScatterAnimation(!rankFlow);
+  rankFlow = !rankFlow;
+  scatterAnimationEnabled = true;
+  disperseForce.invalidate();
+
+  disperseFitAfterSettle = true;
+  render();
+  if (rankFlow) {
+    disperseForce.reheat();
+    startScatterAnimation();
+    setStatus(`Rank-flow · 閉路に含まれる線 ${rankCycles.size} 本`);
+  }
+});
 let disperseForceSurface: MapSurface | null = null;
 let disperseForceKey = "";
 let disperseFitAfterSettle = false;
@@ -1476,6 +1500,7 @@ function setSurfaceViewMode(mode: SurfaceViewMode): void {
   }
   if (viewState.surfaceViewMode === "scatter" && mode !== "scatter") {
     stopScatterAnimation(true);
+    if (rankFlow) { rankFlow = false; disperseForce.invalidate(); }
   }
   try { laneView.selectSurface(mode); } catch { setStatus("Lane の root node を指定し直してください。"); return; }
   viewState.surfaceViewMode = mode;
@@ -1559,10 +1584,16 @@ function currentDisperseOptions(): DisperseViewOptions {
 }
 
 function circularPlacement(): boolean {
-  return currentSurfaceIsScatterMode() && currentDisperseOptions().placement === "circular";
+  return !rankFlow && currentSurfaceIsScatterMode() && currentDisperseOptions().placement === "circular";
 }
 
 function setDisperseOptions(patch: Partial<DisperseViewOptions>): void {
+  if (patch.placement && rankFlow) {
+    rankFlow = false;
+    stopScatterAnimation(false);
+    disperseForce.invalidate();
+    render();
+  }
   if (liveNetwork) {
     if (patch.placement) stopScatterAnimation(false);
     networkLayout = { ...networkLayout, ...patch };
@@ -4115,18 +4146,26 @@ function measureNodeLabel(text: string, fontSize: number): { w: number; h: numbe
   };
 }
 
+const japaneseParser = loadDefaultJapaneseParser();
 function wrapLineToWidth(line: string, fontSize: number, maxWidth: number): string[] {
   if (!line) return [""];
   if (textWidth(line, fontSize) <= maxWidth) return [line];
   const parts: string[] = [];
   let current = "";
-  for (const char of Array.from(line)) {
-    const next = current + char;
-    if (current && textWidth(next, fontSize) > maxWidth) {
+  const chunks = /[ぁ-ヿ一-龯]/u.test(line) ? japaneseParser.parse(line) : [line];
+  for (const chunk of chunks) {
+    if (current && textWidth(current + chunk, fontSize) > maxWidth && textWidth(chunk, fontSize) <= maxWidth) {
       parts.push(current);
-      current = char;
-    } else {
-      current = next;
+      current = "";
+    }
+    for (const char of chunk) {
+      const next = current + char;
+      if (current && textWidth(next, fontSize) > maxWidth) {
+        parts.push(current);
+        current = char;
+      } else {
+        current = next;
+      }
     }
   }
   if (current) parts.push(current);
@@ -8111,7 +8150,7 @@ function scatterLabel(node: TreeNode): string {
 }
 
 function commitDispersePositions(): void {
-  if (!map || !disperseForceDirty || isReadOnlyLink()) return;
+  if (rankFlow || !map || !disperseForceDirty || isReadOnlyLink()) return;
   const snapshot = disperseForce.snapshot();
   if (!snapshot) return;
   if (disperseForceUndoPending) { pushUndoSnapshot(); disperseForceUndoPending = false; }
@@ -8527,8 +8566,15 @@ function buildLayout(state: AppState): LayoutResult {
     if (key !== disperseForceKey) { commitDispersePositions(); disperseForceKey = key; disperseFitAfterSettle = true; }
     disperseForceSurface = surface;
     const hasSavedPositions = ids.every(id => Number.isFinite(surface?.nodeViews?.[id]?.x) && Number.isFinite(surface?.nodeViews?.[id]?.y));
-    if (hasSavedPositions) disperseFitAfterSettle = false;
-    const changed = disperseForce.sync(key, { nodes, links }, new Set([...viewState.collapsedIds].filter(id => idSet.has(id))), scatterAnimationEnabled && !isReadOnlyLink(), !hasSavedPositions && !dispersePauseOnRestore, { repulsion: scatterRepulsion / 100, length: scatterEdgeLength });
+    if (hasSavedPositions && !rankFlow) disperseFitAfterSettle = false;
+    let forceNodes = nodes;
+    if (rankFlow) {
+      const dag = computeDagRank({ nodeIds: ids, links: Object.values(state.links ?? {}) });
+      const targets = rankTargets(nodes, dag.rank, viewState.collapsedIds);
+      forceNodes = nodes.map(n => ({ ...n, rankX: targets.get(n.id) }));
+      rankCycles = dag.cyclicLinkIds;
+    }
+    const changed = disperseForce.sync(key, { nodes: forceNodes, links }, new Set([...viewState.collapsedIds].filter(id => idSet.has(id))), scatterAnimationEnabled && !isReadOnlyLink(), !hasSavedPositions && !dispersePauseOnRestore, { repulsion: scatterRepulsion / 100, length: scatterEdgeLength });
     dispersePauseOnRestore = false;
     const snapshot = disperseForce.snapshot()!;
     activeLayoutCache.result.computed = changed ? 1 : 0;
@@ -8882,12 +8928,19 @@ function syncAgentLodBand(): void {
   repaintDirectIds(networkIds);
 }
 
+let ordinaryOverview = false;
 function syncDetailsIndicatorZoom(): void {
   const visible = detailsIndicatorVisible(viewState.zoom);
   const band = visible ? "visible" : "hidden";
   canvas.dataset.detailsIndicators = band;
   if (canvas.dataset.directPaint !== "1" || !directRequest) return;
-  repaintDirectIds(syncDetailsIndicatorNodes(directRequest.nodes, viewState.zoom));
+  const repaint = syncDetailsIndicatorNodes(directRequest.nodes, viewState.zoom);
+  const nextOverview = overviewBand(viewState.zoom, ordinaryOverview);
+  if (nextOverview !== ordinaryOverview) {
+    ordinaryOverview = nextOverview;
+    for (const n of directRequest.nodes) { n.overview = nextOverview; repaint.add(n.id); }
+  }
+  repaintDirectIds(repaint);
   const changed = new Set<string>();
   const commands: PaintCommand[] = [];
   for (const edge of directRequest.edges) {
@@ -9349,6 +9402,9 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     if (edge) edge.selected = true;
   }
   if (scatter) request.guide = lineSelection.guideLine();
+  if (scatter && rankFlow) for (const edge of request.edges) {
+    if (rankCycles.has(edge.id)) { edge.color = request.theme.accent; edge.dash = [5, 3]; }
+  }
   directSelection = scatter ? new DirectSelection(request, currentDisperseOptions().neighbourEmphasis) : null;
   directSelection?.update(viewState.selectedNodeId, navigationTarget, new Set());
   if (liveNetwork) {
@@ -9379,6 +9435,11 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   }
   const placements = placeEdgeDetailsIndicators(request.edges, request.nodes.flatMap(node => [node.hit, ...(node.hasDetails ? [indicatorRect(node.visual)] : [])]));
   for (const edge of request.edges) edge.indicator = placements.get(edge.id) ?? null;
+  ordinaryOverview = overviewBand(viewState.zoom, ordinaryOverview);
+  for (const n of request.nodes) {
+    n.overview = ordinaryOverview;
+    if (n.body) prepareDiagram(n, scheduleRender);
+  }
   request.extraCommands = orreryNetwork.paintChrome(request.theme);
   const built = buildDirectScene(request);
   const presentation = built.presentation;
@@ -18517,7 +18578,7 @@ function openCanvasContextMenu(event: MouseEvent): void {
     const items = nodeContextMenuItems(nodeId);
     if (!items.length) return;
     event.preventDefault();
-    setSingleSelection(nodeId);
+    if (!viewState.selectedNodeIds.has(nodeId) || viewState.selectedNodeIds.size < 2) setSingleSelection(nodeId);
     showContextMenu(x, y, items);
     return;
   }
@@ -18603,10 +18664,86 @@ function addScatterNodeAtAndEdit(clientX: number, clientY: number): void {
   if (viewState.selectedNodeId !== before) startInlineEdit(viewState.selectedNodeId, { nudgeIntoView: false });
 }
 
+async function openGraphReading(): Promise<void> {
+  const [{openReading},{surfaceSvg}] = await Promise.all([import("./reading_dialog"), import("./reading_output")]);
+  if (!map || !lastLayout) return;
+  const state = map.state, scope = currentScopeRootId();
+  const filter = viewerFilter.getSnapshot().result;
+  const ids = lastLayout.order.filter(id => state.nodes[id] && (!filter.active || filter.nodes.has(id)));
+  const current = readMap(JSON.stringify([WORKSPACE_ID,LOCAL_MAP_ID,scope]),state,lastLayout.pos,ids,
+    edge => !filter.active || filter.links.has(edge.id), liveNetwork?.observation());
+  const request = canvas.dataset.directPaint === "1" && directRequest ? { ...directRequest,
+    nodes:directRequest.nodes.map(n => ({...n,visual:{...n.visual}})),
+    edges:directRequest.edges.map(e => ({...e})), groups:directRequest.groups.map(g => ({...g})) } : null;
+  const focus = ids.includes(viewState.selectedNodeId) ? viewState.selectedNodeId : ids[0] || "";
+  const info = m3eRenderDiagnostics();
+  const stats = webglProjection?.getDebugState();
+  const frames = [...disperseFrameTimes].sort((a,b)=>a-b);
+  const diagnostics = [info.webglActive ? "WebGL" : "SVG",info.directPaint ? "直接描画" : "SVG 経由",
+    stats ? "タイル "+stats.tileCount+" 枚 · 表示文字列 "+stats.visibleTextCount+" 件 · テクスチャ転送 "+stats.textureUploads+" 回" : "",
+    "描画命令 "+(directSnapshot?.paintScene?.commands.length ?? 0)+" 件",
+    "倍率 "+viewState.zoom.toFixed(2), frames.length ? "配置フレーム中央値 "+frames[Math.floor(frames.length/2)].toFixed(1)+" ms" : "",
+    "WebGPU API "+("gpu" in navigator ? "あり":"なし"), "WebAssembly "+(typeof WebAssembly!=="undefined" ? "あり":"なし")].filter(Boolean).join(" · ");
+  openReading({ current,focus,selection:new Set(viewState.selectedNodeIds), theme:directTheme(),diagnostics,
+    create: isReadOnlyLink() || liveNetwork || LOCAL_FS_VIEW_MODE ? undefined : async (view,file) => {
+      const state=newGraphMap(view,file,()=>crypto.randomUUID());
+      const response=await fetch(browserUrlPath("/api/maps/import-file"),{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({filename:"map.json",content:JSON.stringify(state)})});
+      const result=await response.json();
+      if (!response.ok || !result.id) throw new Error("新規マップを保存できません。");
+      return buildViewerPath(detectBrowserBasePath(),{workspaceId:WORKSPACE_ID,mapId:result.id});
+    },
+    trail:scopePathIds(scope).map(id=>({name:state.nodes[id]?.text || "マップ",enter:()=>EnterScopeCommand(id)})),
+    enter:id=>state.nodes[id] && isScopePortalNode(state.nodes[id]) ? ()=>EnterScopeCommand(id) : undefined,
+    surface: request ? view => surfaceSvg(request,view) : undefined,
+    reveal: id => { if (map?.state.nodes[id]) revealNode(id); },
+    revealEdge: revealRelationEdge,
+    apply: isReadOnlyLink() || liveNetwork || LOCAL_FS_VIEW_MODE ? undefined : (before,title) => {
+      const node = map?.state.nodes[before.id];
+      if (!node || !map || map.state !== state || currentScopeRootId() !== scope || isReadOnlyLink() ||
+        isAliasNode(node) || node.text !== before.title || !isNodeInScope(node.id) || isScopePortalNode(node) ||
+        node.nodeType !== "text" || title.trim() === "" || title.trim() !== title) return false;
+      return applyNodeTextEdit(node.id,title);
+    },
+  });
+}
+window.addEventListener("m3e:reading",openGraphReading);
+
+function alignDisperse(ids: string[], anchor: string, axis: "x" | "y"): void {
+  if (!map || !currentSurfaceIsScatterMode() || rankFlow || circularPlacement() || isReadOnlyLink()) return;
+  const positions = disperseForce.snapshot()?.nodes;
+  const target = positions?.find(n => n.id === anchor);
+  if (!target || !positions) return;
+  const selected = new Set(ids);
+  stopScatterAnimation(true);
+  const surface = disperseForceSurface;
+  if (!surface) return;
+  const touches = {surfaces:[surface.id]};
+  pushUndoSnapshot(touches);
+  for (const n of positions) {
+    if (!selected.has(n.id)) continue;
+    const view = surface.nodeViews[n.id] ??= {};
+    view.x = (axis==="x" ? target.x : n.x) - n.w/2;
+    view.y = axis==="y" ? target.y : n.y;
+  }
+  scatterAnimationEnabled=false;
+  disperseForce.invalidate();
+  viewState.selectedNodeIds = selected;
+  render();
+  touchDocument(false,touches,true);
+}
+
 function nodeContextMenuItems(nodeId: string): ContextMenuItem[] {
   const node = map?.state.nodes[nodeId];
   if (!node) return [];
   const items: ContextMenuItem[] = [];
+  const selected = [...viewState.selectedNodeIds];
+  if (!isReadOnlyLink() && currentSurfaceIsScatterMode() && !rankFlow && !circularPlacement() &&
+      selected.length > 1 && selected.includes(nodeId)) {
+    items.push({ label:"選択を横にそろえる", action:()=>alignDisperse(selected,nodeId,"y") },
+      { label:"選択を縦にそろえる", action:()=>alignDisperse(selected,nodeId,"x") });
+  }
+  items.push({label:"関係と履歴", action:openGraphReading});
   // Naming a new node keeps the focus in its editor.
   const act = (action: () => void) => () => { setSingleSelection(nodeId, false); action(); if (!inlineEditor) focusBoard(board); };
   if (!isReadOnlyLink()) {
@@ -19973,11 +20110,6 @@ void initializeDocument().then(async () => {
     updateScopeInUrl(map.state.rootId);
   }
   const requestedNodeId = queryParams.get("node");
-  if (requestedNodeId && map.state.nodes[requestedNodeId]) {
-    setSingleSelection(requestedNodeId, false);
-    normalizeSelectionState();
-    render();
-  }
   const requestedSurface = requestedSurfaceViewMode();
   if (requestedSurface) {
     viewState.surfaceViewMode = requestedSurface;
@@ -19987,6 +20119,7 @@ void initializeDocument().then(async () => {
     render();
   }
   fitDocument({ animate: false }) || applyZoom();
+  if (requestedNodeId && map.state.nodes[requestedNodeId]) revealNode(requestedNodeId);
 
   const savedReturn = sessionStorage.getItem(networkReturn);
   if (savedReturn && JSON.parse(savedReturn).url === location.href) {

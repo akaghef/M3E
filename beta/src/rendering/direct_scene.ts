@@ -1,3 +1,4 @@
+import { diagramPaint } from "./diagram_paint";
 import { edgeLabelBox, detailsIndicatorPaint, detailsIndicatorVisible } from "./details_indicator";
 import { AUTHORED_COLORS } from "../shared/design_tokens";
 import { prepareNodePresentation, type NodePresentation } from "./node_presentation";
@@ -127,7 +128,7 @@ export function paintInputFor(node: DirectNode): NodePaintInput {
 
 export function nodePaintCommands(node: DirectNode): PaintCommand[] {
   const painter = resolvePainter(node);
-  const local = painter.draw(paintInput(node)).map((command) => ({ ...command, editorBody: command.editorBody !== false }));
+  const local = (diagramPaint(node) ?? painter.draw(paintInput(node))).map((command) => ({ ...command, editorBody: command.editorBody !== false }));
   const placed = placeCommands(local, node.visual.x, node.visual.y, node.id);
   const common = commonNodePaint(node).commands;
   const table = tableExtras(node).commands;
