@@ -174,6 +174,7 @@ interface AliasPlan {
 const ALIAS_RECORD_RK: Record<Exclude<AliasKind, "surface">, string> = { node: "node", graphlink: "connection", annotation: "annotation" };
 
 interface CommandEntry {
+  issuer?: string;
   seq: number;
   hash: string;
   canonicalHash?: string;
@@ -485,6 +486,7 @@ export class RecordWorkspaceStore {
   private storedCommand(entry: CommandEntry): StoredCommand {
     const stored: StoredCommand = { seq: entry.seq, hash: entry.hash, mapIds: [...entry.mapIds] };
     if (entry.canonicalHash !== undefined) stored.canonicalHash = entry.canonicalHash;
+    if (entry.issuer !== undefined) stored.issuer = entry.issuer;
     if (entry.syncHash !== undefined) stored.syncHash = entry.syncHash;
     if (entry.result !== undefined) stored.result = withoutState(entry.result);
     return stored;
@@ -1038,7 +1040,7 @@ export class RecordWorkspaceStore {
     if (entry.seq < prior.seq) this.commands.set(id, entry);
   }
 
-  private rememberResult(id: string, content: Pick<CommandEntry, "hash" | "syncHash" | "mapIds">, result: CommitResult): void {
+  private rememberResult(id: string, content: Pick<CommandEntry, "hash" | "syncHash" | "mapIds" | "issuer">, result: CommitResult): void {
     if (!id.trim() || this.commands.has(id)) return;
     if (result.ok ? !result.noOp : !REMEMBERED_REJECTIONS.has(result.code)) return;
     const entry: StoredCommandEntry = { ...content, mapIds: [...content.mapIds], seq: this.currentSeq, result: withoutState(result) };
@@ -1076,7 +1078,7 @@ export class RecordWorkspaceStore {
       return this.failure("SAME_ID_DIFFERENT_CONTENT", entry ? this.currentOf(entry) : null, "The Command ID was already used with different content.");
     }
     const result = this.commitNewMapCommand(mapId, command, issuer, expectedRevision, sync);
-    this.rememberResult(command.commandId, { hash, syncHash: sync?.hash, mapIds: new Set([mapId]) }, result);
+    this.rememberResult(command.commandId, { hash, issuer, syncHash: sync?.hash, mapIds: new Set([mapId]) }, result);
     return result;
   }
 
@@ -1284,10 +1286,22 @@ export class RecordWorkspaceStore {
     return this.undoEvidence.get(mapId)?.referencedIds(target, issuer) ?? [];
   }
 
-  syncReceipt(payload: SyncCommand): CommitResult | undefined {
+  /** Read-only lookup needs positive evidence. Legacy hashes alone do not identify an issuer. */
+  originalReceipt(payload: SyncCommand, issuer: string): CommitResult | undefined {
+    const known = this.commands.get(payload.command.commandId);
+    if (!known?.issuer || !known.syncHash) return undefined;
+    if (known.issuer !== issuer || known.syncHash !== syncHash(payload))
+      return this.failure("SAME_ID_DIFFERENT_CONTENT", null, "The original Command does not match.");
+    // No state read or recomputation on a remembered refusal.
+    return known.result ? jsonClone(known.result) : this.commandResult(known);
+  }
+
+  syncReceipt(payload: SyncCommand, issuer?: string): CommitResult | undefined {
     const { command } = payload;
     const known = this.commands.get(command.commandId);
     if (known === undefined) return undefined;
+    if (issuer !== undefined && known.issuer !== undefined && issuer !== known.issuer)
+      return this.failure("SAME_ID_DIFFERENT_CONTENT", null, "The original issuer does not match.");
     const same = known.syncHash !== undefined ? known.syncHash === syncHash(payload)
       : command.undoOf === undefined && payload.mapOp === undefined && (known.hash === hashChanges(command.changes) || known.canonicalHash === hashChanges(command.changes));
     if (!same) {
@@ -1299,12 +1313,12 @@ export class RecordWorkspaceStore {
   /** Validates a pending Command against the current state, for push and working-store replay. */
   commitSyncCommand(payload: SyncCommand, issuer: string): CommitResult {
     this.assertOpen();
-    const prior = this.syncReceipt(payload);
+    const prior = this.syncReceipt(payload, issuer);
     if (prior !== undefined) return prior;
     const result = this.commitNewSyncCommand(payload, issuer);
     this.rememberResult(payload.command.commandId, {
       hash: payload.mapOp === undefined || payload.mapOp === "create" ? hashChanges(payload.command.changes) : syncHash(payload),
-      syncHash: syncHash(payload), mapIds: new Set(payload.mapOp === "rename" ? [payload.mapId, payload.newMapId] : [payload.mapId]),
+      issuer, syncHash: syncHash(payload), mapIds: new Set(payload.mapOp === "rename" ? [payload.mapId, payload.newMapId] : [payload.mapId]),
     }, result);
     return result;
   }
@@ -2375,7 +2389,7 @@ export class RecordWorkspaceStore {
         seq: line.seq,
         hash: line.changesHash ?? (line.mapOp && line.mapOp !== "create" ? line.syncHash : undefined) ?? hashChanges(line.changes),
         canonicalHash: line.changesHash && line.changesHash !== hashChanges(line.changes) ? hashChanges(line.changes) : undefined,
-        syncHash: line.syncHash, mapIds,
+        syncHash: line.syncHash, issuer: line.issuer, mapIds,
       });
     }
   }

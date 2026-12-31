@@ -6,20 +6,22 @@
  *                         -> {lines, throughSeq} | {reclone:true, snapshotSeq}
  *   GET  /api/sync/clone  -> {snapshotSeq, records}
  *
- * `scope` is accepted. Disclosure rights are not modelled, so the answer is the
- * whole workspace. The issuer is taken from the connection headers, never from
+ * Full replicas pull the workspace. Restricted readers use /api/sync/scopes
+ * behind the roster gate. The issuer is taken from the connection headers, never from
  * the Command:
  *   x-m3e-connection: mcp | viewer   (default viewer)
  * The system account is server-internal; a request cannot name it.
  *   x-m3e-actor-instance: <Actor Instance id>  (mcp only)
  */
 import type http from "http";
-import { activeRecordStore, localModeStore, recordStoreDir } from "../record_store/active";
+import { requireSyncTuple } from "./fence";
+import { activeRemoteRetired, activeTupleRequired, activeRecordStore, localModeStore, recordStoreDir } from "../record_store/active";
 import type { RecordWorkspaceStore } from "../record_store/store";
 import { sameSyncIdentity, type SyncIdentity } from "../record_store/sync_types";
 import type { ConnectionIdentity } from "./issuer";
 import { awaitDurableCommit } from "../map_commit";
-import { issuerForConnection, pushCommands } from "./push";
+import { authorize, sealed } from "./cohort";
+import { issuerForConnection, lookupResults, pushCommands } from "./push";
 import { allowedLogin } from "../remote_access";
 
 /** Ids named by the keys of the pushed Commands' changes: the records their checks read. */
@@ -106,6 +108,10 @@ export interface SyncSession {
 
 /** What every route between a device and its remote starts with. Null: the refusal is sent. */
 export function openSyncSession(res: http.ServerResponse): SyncSession | null {
+  if (activeRemoteRetired()) {
+    sendSyncJson(res, 409, { ok: false, code: "FENCED", error: "This remote is retired." });
+    return null;
+  }
   if (localModeStore()) {
     sendSyncJson(res, 409, { ok: false, code: "LOCAL_MODE", error: "Only the remote confirms Commands." });
     return null;
@@ -117,6 +123,10 @@ export function openSyncSession(res: http.ServerResponse): SyncSession | null {
   }
   const identity = store.syncIdentity();
   const fence = (provided: Partial<SyncIdentity>): boolean | undefined => {
+    if (!requireSyncTuple(activeTupleRequired(), provided).ok) {
+      sendSyncJson(res, 409, { ok: false, code: "FENCED", error: "The promoted remote requires workspace, history and epoch." });
+      return undefined;
+    }
     const scoped = Object.keys(identity).some((key) => Object.prototype.hasOwnProperty.call(provided, key));
     if (!scoped || sameSyncIdentity(identity, provided)) return scoped;
     sendSyncJson(res, 409, { ...identity, ok: false, code: "FENCED", error: "Workspace or history does not match." });
@@ -135,13 +145,16 @@ export function identityFromQuery(params: URLSearchParams): Partial<SyncIdentity
 
 export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.pathname !== "/api/sync/push" && url.pathname !== "/api/sync/pull" && url.pathname !== "/api/sync/clone") return false;
+  const lookup = url.pathname === "/api/sync/results";
+  if (!lookup && url.pathname !== "/api/sync/push" && url.pathname !== "/api/sync/pull" && url.pathname !== "/api/sync/clone") return false;
   try {
     const session = openSyncSession(res);
     if (!session) return true;
     const { store, identity, fence } = session;
     const storeDir = recordStoreDir() ?? "";
-    if (url.pathname === "/api/sync/push") {
+    const current = () => process.env.M3E_SYNC_ROSTER_FILE ? authorize(req, identity).member : undefined;
+    const publish = (payload: object) => sendSyncJson(res, 200, current() ? sealed(payload) : payload);
+    if (lookup || url.pathname === "/api/sync/push") {
       if (req.method !== "POST") {
         sendSyncJson(res, 405, { ok: false, error: "Method not allowed." });
         return true;
@@ -159,15 +172,26 @@ export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.
       const fenced = fence(body ?? {});
       if (fenced === undefined) return true;
       const issuer = issuerForConnection(connectionFromRequest(req), store);
+      if (lookup) {
+        if (!fenced) return sendSyncJson(res, 409, { ok: false, code: "FENCED" }), true;
+        const held = await awaitDurableCommit(store);
+        if (!held.ok) return sendSyncJson(res, 503, { ok: false, code: held.code }), true;
+        current();
+        sendSyncJson(res, 200, { ...identity, ...lookupResults(store, body?.commands, issuer) });
+        return true;
+      }
       // The checks compare with what Neo4j holds now for the records these Commands touch.
       await store.reconcileIds(idsOfPushedCommands(body?.commands, store, issuer));
+      const sender = current();
+      if (sender && !fenced) return sendSyncJson(res, 409, { ok: false, code: "FENCED" }), true;
       const pushed = pushCommands(store, storeDir, body?.commands, issuer, fenced);
       const held = await awaitDurableCommit(store);
       if (!held.ok) {
         sendSyncJson(res, 503, { ok: false, code: held.code, error: held.error });
         return true;
       }
-      sendSyncJson(res, 200, { ...identity, ...pushed });
+      current();
+      sendSyncJson(res, 200, { ...identity, ...pushed, ...(sender ? { sender: sender.device, issuer } : {}) });
       return true;
     }
     const params = url.searchParams;
@@ -182,7 +206,7 @@ export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.
       const records = store.records();
       const headerRecord = records.find((record) => record.kind === "snapshot");
       const snapshotSeq = headerRecord && headerRecord.kind === "snapshot" ? headerRecord.seq : store.seq();
-      sendSyncJson(res, 200, { ...identity, snapshotSeq, records, ...(url.searchParams.has("index") ? { index: store.snapshotIndex(records) } : {}) });
+      publish({ ...identity, snapshotSeq, records, ...(url.searchParams.has("index") ? { index: store.snapshotIndex(records) } : {}) });
       return true;
     }
     if (req.method !== "GET") {
@@ -202,7 +226,7 @@ export async function handleRecordSyncHttp(req: http.IncomingMessage, res: http.
     // `scope` selects nothing yet: disclosure rights are not modelled.
     const currentSeq = store.seq();
     const lines = after > currentSeq ? null : await store.readJournalAfter(after);
-    sendSyncJson(res, 200, { ...identity, ...(lines === null
+    publish({ ...identity, ...(lines === null
       ? { reclone: true, snapshotSeq: currentSeq }
       : { lines, throughSeq: currentSeq }) });
   } catch (error) {

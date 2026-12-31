@@ -9,9 +9,9 @@ export async function handleLocalSyncHttp(
   notify: (mapIds: string[]) => void,
 ): Promise<boolean> {
   const route = new URL(req.url ?? "/", "http://localhost").pathname;
-  const action = /^\/api\/sync\/local\/(status|conflicts|push|pull)$/.exec(route)?.[1];
+  const action = /^\/api\/sync\/local\/(status|conflicts|push|pull|pending|reconcile)$/.exec(route)?.[1];
   if (action === undefined) return false;
-  const method = action === "status" || action === "conflicts" ? "GET" : "POST";
+  const method = action === "status" || action === "conflicts" || action === "pending" ? "GET" : "POST";
   if (req.method !== method) {
     sendSyncJson(res, 405, { ok: false, error: "Method not allowed." });
     return true;
@@ -24,6 +24,8 @@ export async function handleLocalSyncHttp(
   }
   try {
     if (action === "status") sendSyncJson(res, 200, await local.status());
+    else if (action === "pending") sendSyncJson(res, 200, local.inspection(new URL(req.url!, "http://localhost").searchParams.get("commandId") ?? undefined));
+    else if (action === "reconcile") sendSyncJson(res, 200, await local.reconcile(notify));
     else if (action === "conflicts") sendSyncJson(res, 200, { conflicts: local.conflictList() });
     else sendSyncJson(res, 200, await (action === "push" ? local.push(notify) : local.pull(notify)));
   } catch (error) {

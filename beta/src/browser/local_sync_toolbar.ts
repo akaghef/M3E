@@ -6,12 +6,17 @@ interface LocalSyncStatus {
   outcomeUnknown?: number;
   waitingForResult?: number;
   conflicts: number;
+  coverage?: null | { goal: number; state: string; devices: Array<{
+    name: string; state: string; reason?: string; confirmedSeq?: number;
+    unsent?: number; conflicts?: number; outcomeUnknown?: number; viewer?: { through: number; map: string };
+  }> };
 }
 
 const connectionText = { ok: "Online", unreachable: "Remote unreachable", refused: "Sync refused" };
 // One line on the header: connection state, then the unsent and conflict counts (sync-requirements R1.1).
 
-export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => Promise<boolean>): Promise<void> {
+export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => Promise<boolean>,
+  displayed?: () => Promise<{ map: string; savedAt: string; refresh: () => Promise<void> } | null>): Promise<void> {
   const statusUrl = browserUrlPath("/api/sync/local/status");
   async function readStatus(): Promise<LocalSyncStatus | null> {
     const response = await fetch(statusUrl, { cache: "no-store" });
@@ -51,7 +56,16 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
     const unknown = latest.outcomeUnknown ?? 0;
     const waiting = latest.waitingForResult ?? 0;
     const details = (unknown ? ` · ${unknown} outcome unknown` : "") + (waiting ? ` · ${waiting} waiting` : "");
-    state.textContent = `${connectionText[latest.remote.state]} · ${latest.unsent - unknown - waiting} unsent${details} · ${latest.conflicts} conflicts${message}`;
+    const coverage = latest.coverage;
+    const summary = coverage ? " · " + coverage.devices.filter(d => d.state === "reached").length
+      + "/" + coverage.devices.length + " at " + coverage.goal : coverage === null ? " · Unconfirmed" : "";
+    state.title = coverage ? coverage.devices.map(device => {
+      if (device.state === "unknown") return device.name + " · " + device.reason;
+      return device.name + " · stored " + device.confirmedSeq + " · viewer " + (device.viewer?.through ?? "unconfirmed")
+        + " · " + ((device.unsent ?? 0) - (device.outcomeUnknown ?? 0)) + " unsent · " + device.outcomeUnknown
+        + " outcome unknown · " + device.conflicts + " conflicts";
+    }).join("\n") : "";
+    state.textContent = `${connectionText[latest.remote.state]} · ${latest.unsent - unknown - waiting} unsent${details} · ${latest.conflicts} conflicts${summary}${message}`;
   };
   let checking = false;
   const refresh = async (message?: string) => {
@@ -63,6 +77,14 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
       if (request !== revision) return;
       latest = status ?? latest;
       render(message);
+      if (latest.coverage && displayed) {
+        const draw = await displayed();
+        if (draw && request === revision) {
+          const result = await fetch(browserUrlPath("/api/sync/local/display"), { method: "POST",
+            headers: { "content-type": "application/json" }, body: JSON.stringify({ map: draw.map, savedAt: draw.savedAt }) });
+          if (result.ok && (await result.json()).match === false && request === revision) await draw.refresh();
+        }
+      }
     } catch {
       if (request === revision) render(" · Status unavailable");
     } finally {

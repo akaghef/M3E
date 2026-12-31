@@ -1,5 +1,7 @@
 /** Public, provider-neutral observation contract. Runtime data never owns authoring content. */
 export const ORRERY_SCHEMA = "m3e.orrery.v1" as const;
+/** Facts an execution owner reports. M3E reconciles them and does not run the effect. */
+export const ORRERY_REQUEST_OBSERVATION_SCHEMA = "m3e.orrery.request-observation.v1" as const;
 
 export type OrreryAgentKind = "ai" | "human";
 export type OrrerySourceState = "connected" | "stale" | "unobservable" | "disabled";
@@ -53,6 +55,53 @@ export interface OrreryActor {
   provenance: OrreryProvenance;
   /** Retained focus reported by M3E for this observed AI agent. */
   focus?: OrreryActorFocus;
+  /** Registration generation of this binding. A previous generation is not a target. */
+  registrationGeneration?: string;
+  /** Editor may be an operation target. Reader and mail-only stay observable and are not targets. */
+  participation?: "editor" | "reader" | "mail-only";
+  /** Current permission. Revoked or unknown is not a target. Disconnect is not this field. */
+  authority?: "current" | "revoked" | "unknown";
+}
+
+export type OrreryRequestStatus = "unresolved" | "resolved" | "unknown";
+export type OrreryRequestDelivery = "undelivered" | "delivered" | "unknown";
+export type OrreryRequestAcceptance = "unaccepted" | "accepted" | "rejected" | "unknown";
+export type OrreryRequestTermination = "open" | "closed" | "unknown";
+export type OrreryRequestVerification = "unverified" | "verified" | "unknown";
+export type OrreryRequestApplication = "shown" | "hidden" | "unknown";
+/** Named observations. None of these values means approval, completion, or verification. */
+export type OrreryRequestEffect = "reply" | "dismiss" | "display" | "close" | "unknown" | "unsupported";
+export type OrreryRequestNotice = "report" | "snapshot" | "reconnect";
+
+/**
+ * One source report about one shared request on one screen.
+ * status, version, delivery, acceptance, termination, verification and application
+ * are independent. version is a decimal integer; observedAt is not a version.
+ * once is true only when the execution owner states that the effect happens at most once.
+ */
+export interface OrreryRequestObservation {
+  schema: typeof ORRERY_REQUEST_OBSERVATION_SCHEMA;
+  id: string;
+  requestId: string;
+  version: string;
+  sourceId: string;
+  hostId: string;
+  externalId: string;
+  screenActorId: string;
+  status: OrreryRequestStatus;
+  delivery: OrreryRequestDelivery;
+  acceptance: OrreryRequestAcceptance;
+  termination: OrreryRequestTermination;
+  verification: OrreryRequestVerification;
+  application: OrreryRequestApplication;
+  effect: OrreryRequestEffect;
+  once: boolean;
+  notice: OrreryRequestNotice;
+  text: string;
+  observedAt: string;
+  operationId?: string;
+  registrationGeneration?: string;
+  provenance: OrreryProvenance;
 }
 
 export interface OrreryTransportEvidence {
@@ -101,6 +150,8 @@ export interface OrrerySnapshot {
   relations: OrreryRelation[];
   evidence: OrreryTransportEvidence[];
   attention: OrreryAttentionRequest[];
+  /** Present only when a source reports shared-request observations. */
+  requests?: OrreryRequestObservation[];
 }
 
 /** Human-owned binding to existing authoring nodes. Display names are never identity keys. */
@@ -121,6 +172,8 @@ export interface OrreryCommand {
   requestedAt: string;
   /** The adapter must advertise the action and own execution/authorization. */
   expectedIncarnation?: string;
+  /** Binding generation the caller is addressing. A mismatch is not a target. */
+  expectedRegistrationGeneration?: string;
   payload?: Record<string, unknown>;
 }
 

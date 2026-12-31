@@ -18,6 +18,7 @@ import {
   type PropertyMap,
   type RelationshipType,
 } from "./encoding";
+import { rejectIfWriteFenced, WRITE_FENCE } from "./write_fence";
 
 export const MARKER_LABEL = "RecordStoreMarker";
 /** Marker name of the single store a database held before stores were named. */
@@ -62,6 +63,9 @@ export async function ensureSchema(session: Session): Promise<void> {
   for (const property of REFERENCE_PROPERTIES) {
     await session.run(`CREATE INDEX rec_store_${property} IF NOT EXISTS FOR (r:${COMMON_LABEL}) ON (r.store, r.${property})`);
   }
+  await session.run(`CREATE CONSTRAINT write_fence_store IF NOT EXISTS FOR (f:${WRITE_FENCE}) REQUIRE f.store IS UNIQUE`);
+  await session.run("CREATE CONSTRAINT remote_promotion_store IF NOT EXISTS FOR (p:RemotePromotion) REQUIRE p.store IS UNIQUE");
+  await session.run("CREATE CONSTRAINT writer_lease_store IF NOT EXISTS FOR (w:WriterLease) REQUIRE w.store IS UNIQUE");
   await session.run("CALL db.awaitIndexes(600)");
 }
 
@@ -79,6 +83,7 @@ export async function readEngineState(runner: Runner, store: string = DEFAULT_MA
 }
 
 export async function writeMarker(runner: Runner, marker: StoreMarker, store: string = DEFAULT_MARKER): Promise<void> {
+  await rejectIfWriteFenced(runner, store);
   await runner.run(
     `MERGE (m:${MARKER_LABEL} {name: $store}) SET m.workspaceId = $workspaceId, m.appliedSeq = $appliedSeq`,
     { store, workspaceId: marker.workspaceId, appliedSeq: neo4j.int(marker.appliedSeq) },
@@ -99,6 +104,7 @@ function idOf(record: SnapshotRecord): string | undefined {
  * of `delete`, creates or replaces those of `put`, and brings the derived relationships in line.
  */
 export async function applyOps(tx: Runner, ops: RecordOp[], store: string): Promise<void> {
+  await rejectIfWriteFenced(tx, store);
   const L = storeLabel(store);
   // The last operation on a key wins.
   const last = new Map<string, RecordOp>();

@@ -3,7 +3,7 @@ import type { Theme } from "../shared/design_tokens";
 import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
-import { formatOrreryDisplayTime, formatOrreryRelationEvidence, orreryMessageText, validateOrrerySnapshot } from "../shared/orrery_observation";
+import { formatOrreryDisplayTime, formatOrreryRelationEvidence, formatOrreryRequestLine, orreryActorHasOpenRequest, orreryMessageText, selectOrreryRequestDisplay, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrrerySnapshot, OrreryTransportEvidence } from "../shared/orrery_seam_interface";
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
@@ -343,7 +343,7 @@ export class OrreryNetwork {
       id, agentKind: actor.kind, icon: "", realm: actor.provenance.hostId, name: actor.name,
       title: actor.title ?? "", message, model: actor.model ?? actor.backend,
       lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
-      lastActiveAt: actor.lastActiveAt, attention: Boolean(this.snapshot?.attention.some(a => a.actorId === actor.id && a.state === "open")), actorCount: 1,
+      lastActiveAt: actor.lastActiveAt, attention: Boolean(this.snapshot && orreryActorHasOpenRequest(this.snapshot, actor.id)), actorCount: 1,
     }, width: position.w, lod: "near", displayAt: this.snapshot!.generatedAt });
     const originX = position.x;
     const originY = position.y - position.h / 2;
@@ -373,7 +373,7 @@ export class OrreryNetwork {
         model: actor.model ?? actor.backend,
         lifecycleState: actor.observationState === "unobservable" ? "unobservable" : actor.lifecycleState,
         lastActiveAt: actor.lastActiveAt,
-        attention: Boolean(this.snapshot.attention.some((item) => item.actorId === actor.id && item.state === "open")),
+        attention: orreryActorHasOpenRequest(this.snapshot, actor.id),
         actorCount: 1,
       },
     };
@@ -609,8 +609,13 @@ export class OrreryNetwork {
     const relation = this.projection?.relationByLinkId[this.selected ?? ""];
     if (actor) {
       const attention = this.snapshot?.attention.filter(a => a.actorId === actor.id && a.state === "open") ?? [];
+      const requests = this.snapshot ? selectOrreryRequestDisplay(this.snapshot) : { shown: [], denied: [] };
+      const requestLines = [
+        ...requests.shown.filter(item => item.screenActorId === actor.id).map(formatOrreryRequestLine),
+        ...requests.denied.filter(item => item.screenActorId === actor.id).map(item => `Actor identity denied (${item.reason}).`),
+      ];
       const observed = formatOrreryDisplayTime(actor.provenance.observedAt);
-      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, orreryMessageText(actor.message ?? ""), `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, observed ? `Observed: ${observed}` : "", ...attention.map(a => `Attention: ${a.text}`), "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
+      this.detail.textContent = [`${actor.name} (${actor.kind === "human" ? "human" : "AI agent"})`, actor.title, orreryMessageText(actor.message ?? ""), `State: ${actor.lifecycleState ?? "unknown"} · raw: ${actor.rawState}`, `Observation: ${actor.observationState}`, `Device: ${actor.provenance.hostId}`, observed ? `Observed: ${observed}` : "", ...attention.map(a => `Attention: ${a.text}`), ...requestLines, "Runtime observation — read only. Drag pins this runtime card for this page session."].filter(Boolean).join("\n\n");
     } else if (relation && this.snapshot) {
       const evidence = formatOrreryRelationEvidence(this.snapshot, relation);
       this.detail.textContent = [`Relation: ${relation.type}`, evidence, evidence === "No transport evidence is available." ? "" : "Delivery evidence is not verified completion."].filter(Boolean).join("\n\n");

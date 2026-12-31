@@ -28,8 +28,9 @@ export type OutboxEntry = SyncCommand & {
   createdAt: string;
   mapName?: string;
   issuer?: string;
-  /** false is durable proof of never being sent; absent legacy values are unknown. */
+  /** A frozen selection cannot be squashed. For a delivery decision use deliveryQueue(). */
   attempted?: boolean;
+  attemptedAt?: number;
 };
 
 export interface OutboxRejection {
@@ -172,6 +173,8 @@ function ensureSchema(connection: Neo4jConnection): void {
   // transaction never finishes: the index stays offline until that transaction commits.
   for (const cypher of [
     "CREATE CONSTRAINT outbox_store_seq IF NOT EXISTS FOR (o:Outbox) REQUIRE (o.store, o.seq) IS UNIQUE",
+    "CREATE INDEX outbox_command IF NOT EXISTS FOR (o:Outbox) ON (o.store, o.commandId)",
+    "CREATE CONSTRAINT sync_result IF NOT EXISTS FOR (o:DeviceResult) REQUIRE (o.store, o.commandId) IS UNIQUE",
     "CREATE CONSTRAINT conflict_store_command IF NOT EXISTS FOR (c:Conflict) REQUIRE (c.store, c.commandId) IS UNIQUE",
   ]) {
     outboxIO.run(connection, true, [{ cypher }]);
@@ -213,14 +216,23 @@ export class DeviceOutbox {
   }
 
   /** Entries still waiting, oldest first. */
-  list(): OutboxEntry[] {
+  list(): OutboxEntry[] { return this.read(false); }
+
+  /** Original attempt evidence, independent of the legacy selection/squash lock. */
+  deliveryQueue(): OutboxEntry[] { return this.read(true); }
+
+  private read(delivery: boolean): OutboxEntry[] {
     const [rows] = this.run(false, [{
-      cypher: "MATCH (o:Outbox {store: $store}) RETURN o.entry AS entry ORDER BY o.seq",
+      cypher: "MATCH (o:Outbox {store: $store}) RETURN o.entry AS entry, o.frozen AS frozen, o.attemptedAt AS attemptedAt ORDER BY o.seq",
       params: { store: this.store },
     }]);
-    return ((rows ?? []) as Array<{ entry?: unknown }>).map((row) => {
+    return ((rows ?? []) as Array<{ entry?: unknown; frozen?: boolean; attemptedAt?: number }>).map((row) => {
       const value = JSON.parse(String(row.entry)) as unknown;
       if (!isEntry(value)) throw new Error("Invalid outbox entry.");
+      if (row.attemptedAt != null) {
+        value.attempted = true;
+        if (delivery) value.attemptedAt = Number(row.attemptedAt);
+      } else if (!delivery && row.frozen) value.attempted = true;
       return value;
     });
   }
@@ -238,19 +250,55 @@ export class DeviceOutbox {
     const before = this.list();
     const after = squashUnsent(before, protectedIds);
     if (before.length === after.length && before.every((entry, i) => entry === after[i])) return false;
-    this.replace(after);
+    // Compose preserves order, but a new Command may have a new id. Use the
+    // existing replace path with the transport evidence carried separately.
+    const transport = new Map(this.deliveryQueue().map(e => [e.commandId, e]));
+    const replacements = after.map((e, seq) => {
+      const actual = e.attempted === false ? e : transport.get(e.commandId)!;
+      const { attemptedAt, ...entry } = actual;
+      return { seq, commandId: e.commandId, entry: JSON.stringify(entry), frozen: e.attempted === true, attemptedAt: attemptedAt ?? null };
+    });
+    this.run(true, [
+      { cypher: "MATCH (o:Outbox {store:$store}) DELETE o", params: { store: this.store } },
+      { cypher: "UNWIND $rows AS r CREATE (n:Outbox {store:$store}) SET n += r", params: { store: this.store, rows: replacements } },
+    ]);
     return true;
   }
 
-  /** Freeze the complete push selection before any network I/O, once per push (O(pending)). */
-  markAttempted(commandIds: ReadonlySet<string>): void {
-    const entries = this.list();
-    let changed = false;
-    for (const entry of entries) if (commandIds.has(entry.commandId) && entry.attempted === false) {
-      entry.attempted = true;
-      changed = true;
-    }
-    if (changed) this.replace(entries);
+  freezeSelection(commandIds: string[]): void {
+    if (!commandIds.length) return;
+    this.run(true, [{
+      cypher: "UNWIND $ids AS id MATCH (o:Outbox {store:$store,commandId:id}) SET o.frozen=true",
+      params: { store: this.store, ids: commandIds },
+    }]);
+  }
+
+  /** Freeze only the batch being handed to fetch. Bind the first attempt across retries. */
+  markAttempted(commandIds: ReadonlySet<string>, now = Date.now()): void {
+    if (!commandIds.size) return;
+    this.run(true, [{
+      cypher: "UNWIND $ids AS id MATCH (o:Outbox {store:$store,commandId:id}) SET o.attemptedAt=coalesce(o.attemptedAt,$now)",
+      params: { store: this.store, ids: [...commandIds], now },
+    }]);
+  }
+
+  /** Write the original result and consume its pending row in the same Neo4j transaction. */
+  resolve(entries: OutboxEntry[], results: PushResultItem[], done: Set<string>): void {
+    const rows = entries.flatMap((entry, i) => done.has(entry.commandId)
+      ? [{ id: entry.commandId, body: JSON.stringify({ entry, result: results[i] }) }] : []);
+    if (!rows.length) return;
+    this.run(true, [{
+      cypher: `UNWIND $rows AS row MATCH (o:Outbox {store:$store,commandId:row.id})
+        MERGE (r:DeviceResult {store:$store,commandId:row.id}) ON CREATE SET r.body=row.body DELETE o`,
+      params: { store: this.store, rows },
+    }]);
+  }
+
+  result(id: string): unknown {
+    const [rows] = this.run(false, [{ cypher: "MATCH (r:DeviceResult {store:$store,commandId:$id}) RETURN r.body AS body",
+      params: { store: this.store, id } }]);
+    const row = rows?.[0] as { body: string } | undefined;
+    return row && JSON.parse(row.body);
   }
 
   /**
@@ -271,7 +319,8 @@ export class DeviceOutbox {
 
   remove(commandIds: ReadonlySet<string>): void {
     if (commandIds.size === 0) return;
-    this.replace(this.list().filter((entry) => !commandIds.has(entry.commandId)));
+    this.run(true, [{ cypher: "UNWIND $ids AS id MATCH (o:Outbox {store:$store,commandId:id}) DELETE o",
+      params: { store: this.store, ids: [...commandIds] } }]);
   }
 
   private run(write: boolean, statements: Statement[]): unknown[][] {
@@ -327,6 +376,7 @@ export function readConflicts<T>(connection: Neo4jConnection, store: string): T[
 export function deleteSyncNodes(connection: Neo4jConnection, store: string): void {
   outboxIO.run(connection, true, [
     { cypher: "MATCH (o:Outbox {store: $store}) DETACH DELETE o", params: { store } },
+    { cypher: "MATCH (r:DeviceResult {store: $store}) DETACH DELETE r", params: { store } },
     { cypher: "MATCH (c:Conflict {store: $store}) DETACH DELETE c", params: { store } },
   ]);
 }
@@ -400,7 +450,7 @@ export function appendJsonLine(file: string, value: unknown): void {
   fsyncDir(path.dirname(file));
 }
 
-export function pushEnvelope({ commandId, baseSeq, createdAt: _at, issuer: _issuer, mapName: _name, attempted: _attempted, ...payload }: OutboxEntry) {
+export function pushEnvelope({ commandId, baseSeq, createdAt: _at, issuer: _issuer, mapName: _name, attempted: _attempted, attemptedAt: _attemptedAt, ...payload }: OutboxEntry) {
   return { commandId, baseSeq, ...payload };
 }
 

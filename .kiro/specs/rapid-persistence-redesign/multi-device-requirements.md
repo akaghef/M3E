@@ -1,6 +1,6 @@
 # 多数端末の連携と同期の完了条件
 
-2026-12-31　仕様案・Beta 検証結果。[同期の思想](sync-principles.md)と[同期の要件](sync-requirements.md)を前提に、ORRERY Telemetry（OT）と agmsg の本家実装から取り込める条件を示す。
+2027-01-01　仕様案・Beta 検証結果。[同期の思想](sync-principles.md)と[同期の要件](sync-requirements.md)を前提に、ORRERY Telemetry（OT）と agmsg の本家実装から取り込める条件を示す。
 
 **一つの workspace に、確定順を決める remote が一つ、編集できる local が複数ある。** 「自分の編集がどう処理されたか」「各端末がどこまで取り込んだか」「画面に何が出ているか」は別々に判定する。
 
@@ -357,17 +357,43 @@ node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts test
 
 | 要件案 | Beta で確認した範囲 | まだ製品として検証できていない範囲 |
 | --- | --- | --- |
-| UA1・UA2 | 個別の応答処理、結果不明と依存分の保留、状態表示、同一 ID の再送。第6章の不具合を修正 | 送信開始前の後続を常に特定すること、保留した本文の個別表示、構造操作間の任意の依存 |
-| UA3・UA4 | 同じ履歴での既知結果、再起動・再 clone での保持 | 読取り専用の結果照会、期限証拠、媒体喪失をまたぐ照合、永続化途中の実機停止 |
-| UB1〜UB4 | workspace・履歴・世代を照合する既存の同期経路 | 判定時点の対象登録、登録の失効、端末別の到達報告、可視範囲の断片検証を一連で扱う機能 |
-| [UB5](#coverage) | [同期表示の試験](../../../beta/tests/unit/local_sync_toolbar.test.ts)で古い応答の遅着と保留数を確認 | 他の端末の保存地点・実際の描画地点の一覧と表示更新の保証 |
-| UC1・UC2 | 要求先の世代照合。失効は下記の二方式をモデルで比較 | 分断した旧機の確定権限を奪う仕組み、旧クライアントを含む実運用 |
-| [UC3](#switch) | 履歴の連続性を検査する通常の pull | 複数の local と backup から管理記録を含めて復旧し、不明範囲を表示する機能 |
-| UD1〜UD3 | 依頼の終了・効果・表示を分けて Alloy で検査 | 実行先での排他、外部効果の照合、複数画面への閉鎖。OT 本家の動作変更は含めない |
+| UA1・UA2 | 送信候補の固定と batch ごとの通信開始を Neo4j で分離。応答消失後は元の本文と依存分を保留し、別端末の確定を取り込む。[再起動・未送信末尾の試験](../../../beta/tests/unit/local_sync_store.test.ts) | 任意の拡張機能が内部に持つ参照の推論 |
+| UA3・UA4 | 発行者・履歴・世代と元の内容を照合。読取り専用照会の結果保存と outbox からの削除は同じトランザクション。[実装](../../../beta/src/node/sync/outbox.ts) | 媒体そのものを失った場合の照合、物理的な電源断 |
+| UB1〜UB4 | [対象集合を固定](../../../beta/src/node/sync/cohort.ts)し、世代、失効、期限、範囲ごとの遅延を判定。閲覧専用の [scope 取得](../../../beta/src/node/sync/scope_read_cli.ts) は本文と木だけを取り出す | 制限した scope 内での部分書込みは扱わない。編集用 local は全体の連続した prefix を保持する |
+| UB5 | [同期表示](../../../beta/src/browser/local_sync_toolbar.ts)は端末別の保存、未送信、結果不明、競合、viewer の反映を別々に示す | viewer は表示中の map ごとの申告。全タブが同時に同じ内容を表示していることは保証しない |
+| UC1・UC2 | [計画切替](../../../beta/src/node/sync/fence.ts)。停止後の失効、再起動、同じ Neo4j 内の別 store への昇格、旧世代の拒否を[検査](../../../beta/tests/unit/remote_recovery.test.ts) | 別の物理データベースとの分断中の自動切替 |
+| UC3 | [復旧報告](../../../beta/src/node/sync/remote_recovery_cli.ts)が管理記録と全必要範囲の連続性、欠番、結果不明の Command を返す | 証拠は入力 manifest に依存する。失われた媒体からの自動復元は行わない |
+| UD1〜UD3 | OT の既存の実行先で同一操作の再照会、二重返信、返信と却下の競合を隔離試験。PJ08 で版・受付・配送・終了・検証・表示を[照合](../../../beta/tests/unit/orrery_request_observation.test.ts) | OT の実アカウントへの送信や、任意の外部実行先での一回性は検証対象外。版を提供しない観測元の結果は推測しない |
+
+#### 2027-01-01 の実機検証
+
+同じ Beta を macOS 2 台と Windows 1 台で動かし、各端末の試験用 Neo4j へ保存した。remote は最初の Mac の別プロセスと別 store。端末間は SSH 転送。各端末で Chromium の描画内容を読み、API の保存結果と照合した。通常の workspace は変更していない。
+
+| 条件 | 実際に観測した結果 |
+| --- | --- |
+| VA1〜VA4、初回は A が X を確定し、応答をテストで破棄 | B の Y を取り込むと全画面が Y になり、A は結果不明を維持。照会は元の committed を返し、追加の確定なし |
+| B が X を先に確定し、A の結果は実差分なし。B が Root に戻す | C も A も Root を描画。照会は元の no-op を返し、X は復活しなかった |
+| Windows から子 node を更新し、取り込み前に目標を固定 | 報告前は未確認、古い local の報告後は未到達。pull 後に全画面で更新を確認。目標到達後も B の未送信分は独立して残った |
+| Windows の登録を外してから再接続 | Windows は拒否され、残りの端末は到達済みのまま。登録を戻して B が push し、A と C が pull すると全画面が B の本文になった |
+
+#### 運用時の入口
+
+既存の単独運用はそのまま使える。端末登録を有効にする場合は専用の同期用 remote で `M3E_SYNC_ROSTER_FILE` に非公開の JSON ファイルを指定する。内容は `workspaceId`、`historyId`、`epoch`、`members`。[型と検証](../../../beta/src/node/sync/cohort.ts)のとおり、端末ごとに `device`、`generation`、表示名 `name`、`role`（editor または reader）、十分な乱数から作った端末固有トークンの SHA-256 を小文字の16進数で `tokenHash` に入れる。再登録時は世代とトークンを両方更新する。設定はリクエストごとに読まれる。登録を有効にした remote は同期経路以外の直接操作を拒否する。
+
+local では `M3E_SYNC_REMOTE` と `M3E_SYNC_DEVICE_TOKEN` を設定する。昇格後の初回 clone は `M3E_SYNC_EXPECTED` に期待する3項目の JSON を渡す。接続先は HTTPS かループバックに限定する。閲覧範囲を絞る場合は reader の `scopes` に map と root の組を列挙する。編集用 local の `required` は判定に必要な範囲の名前で、既定は workspace 全体。全体の連続した確定地点を各範囲の下限に使う。
+
+| 入口 | 効果 |
+| --- | --- |
+| `POST /api/sync/local/assessment` | 現時点の remote の目標と編集用 local を固定する。remote 再起動後は新規判定。申告は30秒を超えると未確認 |
+| `GET /api/sync/local/status` | 保存後の到達地点を報告し、端末別の結果を取得する。viewer の同期表示にポインタを置くと詳細を読める |
+| `GET /api/sync/local/pending` | 元の Command と保留理由を取得。`?commandId=…` で個別の確定結果も読める |
+| `POST /api/sync/local/reconcile` | 元の内容で結果を照会し、取得した結果だけを整理して pull する。push は行わない。手動再送は初回の送信開始から7日間に限定し、過去の記録に開始時刻がなければ作成時刻を使う |
+| `node beta/dist/node/sync/remote_recovery_cli.js report <manifest.json>` | リポジトリ直下で実行。[入力例](../../../beta/tests/unit/remote_recovery.test.ts)の requiredScopes、trustedHead、copies を使い、0 から連続した範囲、管理記録、照会不能の操作を返す |
+| 同 CLI の `retire <旧store>` と `promote <旧store> <新store>` | 旧プロセス停止後に失効を記録する。停止中の新 store に同じ履歴・世代・内容のコピーがある場合にだけ昇格し、世代を一つ上げる。失効した store への書込みは再起動しても拒否する |
 
 ### 11.3 remote 切替の二つの実装案
 
-停止許容時間と独立した権限管理の運用条件が未指定である。計画切替だけで運用を満たせるという設計上の見積もりは likely 65%。実測値ではない。どちらも[実行できるモデル](remote_fence.als)にした。製品の保存形式や権限を変更する判断は含めない。
+停止許容時間と独立した権限管理の運用条件が未指定である。計画切替だけで運用を満たせるという設計上の見積もりは likely 65%。実測値ではない。どちらも[実行できるモデル](remote_fence.als)にした。今回の実装では OE1 を選択した。OE2 を必要とする独立したデータベースの分断は扱わない。
 
 | 案 | 実装と採用条件 | 失敗時の扱い |
 | --- | --- | --- |
@@ -376,7 +402,7 @@ node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts test
 
 todo: K1〜K3 に沿い、期限、結果の同一性、許可された可視範囲と復旧完了の証拠を保存契約に定める。モデルでは期限をイベントとして与え、媒体喪失前の最終地点の証拠がある場合だけ全量の復旧を認める。
 
-todo: 別々の物理端末 A・B・C と一つの remote で VA1〜VA4 を再現し、再接続後に本文・各 Command の元の結果・各端末の到達地点・viewer の反映を読んで判定する。UD1〜UD3 は実行先の処理記録と各画面の反映を別に照合する。いずれも未実施。
+todo[done]: 2027-01-01 物理端末3台での VA1〜VA4 と OT の隔離試験の結果を[実装範囲](#remaining)に記録した。
 
 <a id="glossary"></a>
 

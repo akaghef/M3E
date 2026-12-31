@@ -20073,6 +20073,17 @@ if (toolbarEl && !LOCAL_FS_VIEW_MODE) {
     clearTimeout(autosaveTimer);
     autosaveTimer = null;
     return saveDocToLocalDb();
+  }, async () => {
+    if (!startupSequenceDone || !map || fatalLoadError || liveNetwork || document.hidden || grabSession || autosaveTimer !== null) return null;
+    const current = map;
+    const revision = localSaveRevision;
+    const savedAt = current.savedAt;
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    if (!savedAt || map !== current || map.savedAt !== savedAt || localSaveRevision !== revision || document.hidden) return null;
+    return { map: LOCAL_MAP_ID, savedAt, refresh: async () => {
+      if (map === current && localSaveRevision === revision && !grabSession && autosaveTimer === null)
+        await applyExternalUpdate("", true);
+    } };
   });
 }
 

@@ -107,9 +107,16 @@ export class OrreryCommandController {
     } else if (!text(command.expectedIncarnation) || !text(actor.incarnation)
       || command.expectedIncarnation !== actor.incarnation) {
       problem = "incarnation-mismatch";
-    } else if (!actor.capabilities.includes(command.action)) {
+    } else if (actor.participation && actor.participation !== "editor") {
+      problem = "actor-not-target";
+    } else if (actor.authority && actor.authority !== "current") {
+      problem = "actor-not-target";
+    } else if (actor.registrationGeneration !== undefined || command.expectedRegistrationGeneration !== undefined) {
+      if (!command.expectedRegistrationGeneration || command.expectedRegistrationGeneration !== actor.registrationGeneration) problem = "stale-registration";
+    }
+    if (!problem && !actor!.capabilities.includes(command.action)) {
       problem = "actor-capability-unavailable";
-    } else if (!this.options.adapter.capabilities.includes(command.action)) {
+    } else if (!problem && !this.options.adapter.capabilities.includes(command.action)) {
       problem = "adapter-capability-unavailable";
     }
     if (problem) return this.record(entry, "rejected", problem);
