@@ -1,10 +1,10 @@
 # 多数端末の連携と同期の完了条件
 
-2026-12-31　仕様案。[同期の思想](sync-principles.md)と[同期の要件](sync-requirements.md)を前提に、ORRERY Telemetry（OT）から抽出した条件を足す。製品の保存形式、通信方式、権限をここで決定しない。
+2026-12-31　仕様案・Beta 検証結果。[同期の思想](sync-principles.md)と[同期の要件](sync-requirements.md)を前提に、ORRERY Telemetry（OT）と agmsg の本家実装から取り込める条件を示す。
 
 **一つの workspace に、確定順を決める remote が一つ、編集できる local が複数ある。** 「自分の編集がどう処理されたか」「各端末がどこまで取り込んだか」「画面に何が出ているか」は別々に判定する。
 
-[応答消失で起きた不具合](#reproduce) · [追加要件と受入条件](#concepts) · [Alloy の検査範囲](#alloy) · [モデルに残る12項目](#gaps)
+[3システムの比較](#compare) · [応答消失の修正](#reproduce) · [追加要件と受入条件](#concepts) · [Alloy の検査範囲](#alloy) · [12項目の検査結果](#gaps) · [実装の範囲](#remaining)
 
 | 目的と境界 | 構成と動作 | 判断と検証 |
 | --- | --- | --- |
@@ -52,9 +52,21 @@
 
 <a id="ot"></a>
 
+<a id="compare"></a>
+
+### 三つのシステムは何を確定するか
+
+| 対象 | 順序と同一性 | 応答消失後に照合するもの | なお別に観測するもの |
+| --- | --- | --- | --- |
+| [ORRERY Telemetry Mail 本家](ot-mail-arc42.md) | 宛先ごとの配送。受信側では送信元と配送 ID | 当該 peer の受領。POST 後に不明なら再送を促さない | 閲読、付箋への返信、他画面での閉鎖 |
+| M3E | workspace ごとの確定順と Command ID | 元の処理結果。実差分なしも含む | 各 local の永続化、各 viewer の表示 |
+| [agmsg 本家](agmsg-arc42.md) | チーム内の連番とメッセージ ID | サーバーが受理した内容と元の連番 | 端末別の取り込み、メンバー別の既読 |
+
+agmsg の連続した取り込み位置と個別の既読を分ける考え方は、M3E の確定地点と各 viewer の反映を区別するのに役立つ。M3E では一つの Command が複数の scope に及ぶので、その端末に必要な断片の検証も要る。
+
 ### OT から何を取り入れるか
 
-OT の参照版は各リンクに固定した。文書、実装、試験のソースを読んだ。OT の実機間送信は実施していない。
+OT の参照版は各リンクに固定した。[Mail 本家の配送試験](ot-mail-arc42.md#quality)と [agmsg 本家の同期クライアント試験](agmsg-arc42.md#quality)を隔離環境で実行した。物理端末間の送受信は実施していない。
 
 | 根拠 | OT で起きること | M3E への適用 |
 | --- | --- | --- |
@@ -71,7 +83,7 @@ OT の参照版は各リンクに固定した。文書、実装、試験のソ�
 | 守りたいこと | 採る方針 | 位置付け |
 | --- | --- | --- |
 | 切断しても編集を失わない | local の working store と outbox を一緒に保存し、remote が確定順を付ける | [現行設計](local-mode-design.md) |
-| 応答が失われても結果を誤認しない | 元の結果が分かるまで、結果不明の Command を通常の再適用から外す | [追加案 UA2](#command)。[現行処理で未達](#reproduce) |
+| 応答が失われても結果を誤認しない | 元の結果が分かるまで、結果不明の Command を通常の再適用から外す | [追加案 UA2](#command)。[修正と残る範囲](#reproduce) |
 | 一部の応答で全台完了としない | 対象端末、範囲、目標地点を先に固定し、不明な端末も残す | [追加案 UB1〜UB5](#coverage) |
 | 切替後に確定先が二つ生じない | 新 remote を有効にする前に旧側の確定権限の失効を確認する | [既存の要求と追加試験 UC1〜UC3](#switch)。失効手段は未決 |
 | 外部操作を重複させない | 一回性が必要な操作だけは、実行前の排他と実行先の重複排除を組み合わせる | [追加案 UD1〜UD3](#action)。OT の現行保証には含めない |
@@ -111,7 +123,7 @@ sequenceDiagram
     R-->>A: 処理結果と確定地点
     A->>R: push に続く pull
     R-->>A: 確定順の差分
-    A->>A: 確定分を取り込み、残る編集を再適用
+    A->>A: 確定分を取り込み、保留分を除き再適用
     B->>R: 手動 pull
     R-->>B: B が未取得の差分
     B->>B: 保存と検証を終えて viewer に通知
@@ -123,7 +135,7 @@ A が確定応答を受けた時点では、B の取り込みは未確認であ�
 
 ### 6.2 応答を失った A が、B の更新を先に取り込む
 
-**本文が全台で一致しても、編集の処理結果が誤っていることがある。** A の編集を remote が処理した直後に応答が失われ、B が同じ欄を更新した。C も A も B の値を取り込めたが、A は処理済みの編集を競合と判定した。B が元の値に戻した場合は A だけに古い編集が再び現れた。どちらも Beta の同期処理と試験用 Neo4j で再現した。
+**本文が全台で一致しても、編集の処理結果が誤っていることがある。** 修正前は A の編集を remote が処理した直後に応答が失われ、B が同じ欄を更新した。C も A も B の値を取り込めたが、A は処理済みの編集を競合と判定した。B が元の値に戻した場合は A だけに古い編集が再び現れた。どちらも Beta の同期処理と試験用 Neo4j で再現した。
 
 [操作の分子の一覧と対応表](tree-edits.md)の OPA1、本文の `SetField` を使った。試験用 Neo4j の一つの remote と独立した三つの local を同一 Mac に用意した。実際の [push 処理](../../../beta/src/node/sync/http.ts#L157-L171)が永続化を待って返した Command ID と結果を試験側で読み、A にだけ応答を渡さなかった。通信はプロセス内。観測したのは working store の本文と競合一覧である。
 
@@ -134,15 +146,19 @@ A が確定応答を受けた時点では、B の取り込みは未確認であ�
 | VA3 | まだ結果不明 | B による変更を確定。初期地点からの増分は計 2 件 | B が X を Y または Root に変更。C も pull する |
 | VA4 | 先に pull する | B の確定値を維持 | B と C は一致 |
 
-| VA4 の前後で変えた条件 | 観測結果 | 判定 |
+| VA4 の前後で変えた条件 | 修正前の観測 | 修正後の観測 |
 | --- | --- | --- |
-| Y へ変更し、A が pull を先に実行 | A の本文も Y。A の確定済み／実差分なしの Command が conflict になり outbox から外れ、続く push は送信 0 件 | UA2 未達 |
-| Root に戻し、A が pull を先に実行 | A だけに X が再出現。remote・B・C は Root。確定済み／実差分なしの両方で発生 | UA2 未達 |
-| Y へ変更し、A が元の ID で push を先に実行 | 元の結果を回収し、全端末は Y。競合なし。A の変更行は確定なら 1 件、実差分なしなら 0 件 | この順序では成立 |
+| Y へ変更し、A が pull を先に実行 | A の本文も Y。A の確定済み／実差分なしの Command が conflict になり outbox から外れ、続く push は送信 0 件 | A は Y を維持し、同じ ID で元の結果を回収 |
+| Root に戻し、A が pull を先に実行 | A だけに X が再出現。remote・B・C は Root。確定済み／実差分なしの両方で発生 | A も Root を維持。再起動後にも X は現れない |
+| Y へ変更し、A が元の ID で push を先に実行 | 元の結果を回収し、全端末は Y。競合なし。A の変更行は確定なら 1 件、実差分なしなら 0 件 | 従来どおり成立 |
 
-**原因。** [local の rebase](../../../beta/src/node/sync/local.ts#L442-L464) が確定値を取り込んだ後、結果不明の Command も一律に [replay](../../../beta/src/node/sync/local.ts#L373-L382) する。Y では現在値が前後どちらにも一致せず競合扱いになり、Root では前提が再び成立して X を載せ直す。[remote の既知結果の照合](../../../beta/src/node/record_store/store.ts#L1288-L1308)を先に通ると、初回の結果が優先される。実差分なしは journal に変更行がないため、変更行の検索だけでは直らない。
+**原因。** 修正前の [local の rebase](../../../beta/src/node/sync/local.ts#L485-L505) は確定値を取り込んだ後、結果不明の Command も一律に再適用していた。Y では現在値が前後どちらにも一致せず競合扱いになり、Root では前提が再び成立して X を載せ直す。[remote の既知結果の照合](../../../beta/src/node/record_store/store.ts#L1288-L1308)を先に通ると、初回の結果が優先される。実差分なしは journal に変更行がないため、変更行の検索だけでは直らない。
 
-[送信対象の記録](../../../beta/src/node/sync/local.ts#L655-L667)は最初の batch の前に後続分にも `attempted` を立てる。集約の禁止には使えるが、実際の送信の証拠にはならない。[現行の状態表示](local-mode-design.md#L79-L85)の `unsent` だけでは未送信と結果不明の内訳や他端末の取り込み状況を判定できない。
+**Beta で実装した処理。** confirmed が作成時の基点を越えたら、[結果不明と依存する後続](../../../beta/src/node/sync/local.ts#L20-L57)を [replay から外す](../../../beta/src/node/sync/local.ts#L411-L423)。同じ欄、作成・削除対象、map 操作、Undo の依存をたどる。無関係な欄は引き続き反映する。基点が進む前の編集中の状態を維持し、元の ID は outbox に残す。解決には同じ remote に対する手動 push を使う。
+
+[ストアの回帰試験](../../../beta/tests/unit/local_sync_store.test.ts#L992-L1087)では確定・実差分なしについて、pull 先行、再起動、再 clone、同一 ID の再送を確認した。[別プロセスの HTTP 試験](../../../beta/tests/unit/local_sync.test.ts#L361-L393)では、同じ Mac 上の remote と三つの local に対して MCP から編集し、確定応答だけを中継で失わせた。B が元に戻した後、A・B・C の map API と remote の値は一致し、再送で確定地点は進まなかった。物理端末や画面の描画結果はこの観測に含まない。
+
+[送信対象の記録](../../../beta/src/node/sync/local.ts#L700-L714)は最初の batch の前に後続分にも `attempted` を立てる。集約の禁止には使えるが、実際の送信の証拠にはならない。[状態表示](local-mode-design.md#L81-L91)は未送信、送信対象だが結果不明、依存による保留、競合に分けた。旧 API の `unsent` は従来どおり競合を除く合計。別端末の取り込みや保留した本文そのものを表示する機能は含まない。
 
 ### 6.3 分断・再接続時の判定
 
@@ -264,17 +280,17 @@ R9.1〜R9.4 は、旧 remote の確定を止めることと復旧範囲の確認
 
 | 品質目標 | 条件と刺激 | 合格を判定する観測 | 現時点の証拠 |
 | --- | --- | --- | --- |
-| 結果の正確性 | A の応答を失い、B の後続変更を A が先に pull | A の誤った競合と古い編集の再適用がともに 0 件。元の結果を追跡できる | [UA2 の実装は未達](#reproduce)。提案モデルで検査 |
-| 到達判定の正確性 | 3 台のうち 1 台が応答しない | 到達 2 台、未確認 1 台。全台完了を報告しない | [UB1〜UB3](#coverage) の静的な判定をモデルで検査 |
+| 結果の正確性 | A の応答を失い、B の後続変更を A が先に pull | A の誤った競合と古い編集の再適用がともに 0 件。元の結果を追跡できる | [Beta で修正・回帰確認](#reproduce)。本文の個別表示は未実装 |
+| 到達判定の正確性 | 3 台のうち 1 台が応答しない | 到達 2 台、未確認 1 台。全台完了を報告しない | [UB1〜UB3](#coverage) の端末集合と失効・断片到着をモデルで検査 |
 | 確定権限の一意性 | 新 remote の有効化後に旧機が再起動 | 旧機が受け付けて確定した変更が 0 件 | [UC1](#switch) の失効が永続する仮定で検査 |
 | 外部効果の一回性 | 同一依頼に 2 画面から同時に返信 | 一回性を要求する場合、実行先で効果が高々 1 回。証拠がないときは不明 | [UD2](#action) の排他を仮定。外部実行先は未検証 |
-| 復旧範囲の正確性 | 媒体喪失後に一部の scope が欠けたコピーを集める | 復旧地点と欠落の可能性を表示し、完全復旧と判定しない | [UC3](#switch) の復旧処理は未モデル化 |
+| 復旧範囲の正確性 | 媒体喪失後に一部の scope が欠けたコピーを集める | 復旧地点と欠落の可能性を表示し、完全復旧と判定しない | [UC3](#switch) を[復旧モデル](history_recovery.als)で検査。製品の復旧画面は対象外 |
 
 <a id="alloy"></a>
 
 ### 10.2 Alloy の検査範囲
 
-pstack の形式検証手順に沿って、反例となる動作を先に置き、弱い規則で反例が現れることと、提案する条件でも正常な実行例が存在することを検査した。[検査コード](../../../beta/tests/unit/tree_edits_alloy.test.ts)は、反例が必要な check、反例を許さない check、具体例を要求する run を分ける。各モデルは独立している。
+pstack の形式検証手順に沿って、反例となる動作を先に置き、弱い規則で反例が現れることと、提案する条件でも正常な実行例が存在することを検査した。[検査コード](../../../beta/tests/unit/tree_edits_alloy.test.ts)は、反例が必要な check、反例を許さない check、具体例を要求する run を分ける。複数の条件を同じ履歴に載せた範囲は第11章に示す。
 
 | モデル | 反例が出た条件 | 提案条件で反例なしの範囲 |
 | --- | --- | --- |
@@ -282,61 +298,79 @@ pstack の形式検証手順に沿って、反例となる動作を先に置き�
 | [端末と観測](device_observation.als) | `VisibleIsEnough` は未応答端末を除外。`SameNameIsEnough` は同名の再登録を誤認 | 1 時点、各集合最大 5。現行の登録と有効な報告を照合し、対象を到達・未到達・未確認に分割。端末と範囲が揃わない限り全台到達にならない |
 | [remote の切替](remote_fence.als) | `MatchingTuple` は分断後の二重確定、`OneStop` は旧機の停止後の再起動 | 2 世代、最大 4 local、8 状態。失効を確定時に強制し、再起動後も維持する仮定で旧側の新規確定なし。異世代宛ての要求は成立しない |
 | [複数画面での操作](shared_action.als) | `LedgerAlone` は台帳の勝者が一人でも返信が二つ届き得る。`twoReplies` はその具体例 | 1 依頼・1 版、最大 4 画面、8 状態。実行前の排他と各画面一度までの送信を仮定すると外部効果は高々一度。閉鎖後の遅延通知で再表示しない |
+| [配送・障害・切替](batch_transport.als) | 一括成功の仮定、重複処理、旧世代・失効済み許可の受理 | 最大3端末、3 Command、8状態。実行例は最大4 Command、9状態。受領の逆転と重複、依存解決、切替と失効を含む |
+| [操作の分子の配送](operation_sync.als) | 再送時の再評価、他者の変更も戻す Undo | 3 node、5状態。全14種に個別の配送例。1 Command と他端末からの干渉1回。複数選択と原子の展開は既存の一覧を参照 |
+| [参加・権限・部分複製](membership_sync.als) | 同名の報告流用、旧権限、一断片で公開、異なる版の混用 | 登録2件、2 scope、2版、検査6状態。切断中の失効と再接続は7状態の実行例 |
+| [保持・復旧・停止](history_recovery.als) | 証拠欠落で新規発行、最大番号の採用、早すぎる outbox 整理 | 2 local と backup、2 scope、基点と次の確定、最大7状態。最終地点の証拠がない場合を区別 |
+| [workspace と表示](workspace_view.als) | 共通キャッシュ、取り込み即描画と解釈、古い通知で巻き戻し | 1端末、2 workspace、8状態。通知喪失、逆順、照合による追いつき、片側だけの拒否 |
 
 `multi_device` は、送信前失敗、未到達だが結果不明、処理後の応答消失、再送、pull、再起動を区別する。push の応答と後続の pull は別ステップ。結果記録は検査中保持され、再起動では永続状態を失わない。実装試験では B が二度書く場合がある。モデルの実差分なしの例では、先に X を書く端末と後で Y を書く端末を分けて同じ順序条件を作った。
 
-**限界。** 各 check は表の有限範囲に限る。モデル間の全組合せ、任意台数・任意長の収束、媒体喪失、期限や時計、複数 Command の依存・部分応答、実際の失効方式、全操作の分子での再送、画面描画、物理端末間の通信はこの結果から保証できない。観測モデルは報告の検証と永続化を前提とする。外部操作の排他は追加案で、現行 OT で成立すると主張しない。
+**限界。** 各 check は表の有限範囲に限る。モデル間の全組合せ、任意台数・任意長の収束、実時間の期限、故障した媒体の読出し、実際の失効機構、画面のピクセル、物理端末間の通信はこの結果から保証できない。観測モデルは報告の検証と永続化を前提とする。外部操作の排他は追加案で、現行 OT で成立すると主張しない。
 
 ### 10.3 再実行
 
-M3E リポジトリのルートから、専用の試験用 Neo4j を使用する。[実装試験](../../../beta/tests/unit/local_sync_store.test.ts)の通常の対照例と、未達を検出する診断を分けた。診断は修正前には失敗する。正式な受入には診断の成功も必要である。
+M3E リポジトリのルートから、専用の試験用 Neo4j を使用する。[実装試験](../../../beta/tests/unit/local_sync_store.test.ts)に pull 先行の再現ケースを常設し、先に再送する対照例と一緒に検査する。
 
 ```sh
 node scripts/ops/pstack-alloy.mjs check
 cd beta
 export M3E_TEST_NEO4J_BOLT=bolt://127.0.0.1:7688
-node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts -t 'three locals: retry'
-M3E_DIAGNOSE_PULL_FIRST=1 node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts -t 'three locals: pull'
+npm run build:test
+node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts tests/unit/local_sync_toolbar.test.ts tests/unit/local_sync.test.ts
 ```
 
 <a id="risks"></a>
 
 ## 11. リスクと技術的負債
 
-**実装で確認した不具合。** 応答を失った Command を未送信と同じように再評価するため、[第6章の条件](#reproduce)で誤った競合と古い編集の再表示が起きる。[実装ログ](implementation-log.md#L52-L56)に記録済み。
-
-**検証上のリスク。** 編集、端末観測、remote 切替、外部操作は独立したモデルである。例えば、A が応答を失った直後に remote が切り替わると、元の結果を照会できるかはどのモデルからも判断できない。
+**残るリスク。** remote に結果が残る場合は同じ ID で照合できる。喪失した媒体だけに記録されていた結果は再現できない。切替時は、移せた証拠と現在の許可を両方確認する。応答がなければ新規に再発行せず、結果不明とする。
 
 <a id="gaps"></a>
 
-### 11.1 モデルに残る12項目
+### 11.1 追加した12項目と反例
 
-表の対象は各項目のうち、まだ状態や遷移として表していない部分である。実装の有無とは区別する。R は[既存の同期要件](sync-requirements.md)、U は[第8章の追加要件](#concepts)を指す。
+実行例と意図的に弱い規則の反例を分けて確認した。以下は有限モデルの結果であり、製品への反映範囲は[11.2](#remaining)に示す。R は[既存の同期要件](sync-requirements.md)、U は[第8章の追加要件](#concepts)を指す。
 
-| 項目 | 既存モデルが扱う範囲 | 次にモデル化して探す反例 | 関係する要件 |
+| 項目 | 実行例・検査 | 避けたい動作 | 関係する要件 |
 | --- | --- | --- | --- |
-| FC1 複数 Command | 1 local に 1 件 | 同じ push で成功・応答消失・未送信が混在し、依存しない後続まで止まる | [UA1・UA2](#command)、R4.4・R6.3 |
-| FC2 操作の分子と同期 | [14 種の操作](tree-edits.md)と [Undo](undo.als) は別に検査。同期は本文だけ | 移動・削除・複数選択を再送し、Undo で他端末の変更まで戻す | [UA2・UA3](#command)、R7.1〜R7.7 |
-| FC3 通信障害 | 送信前失敗、応答消失、同じ編集の再送 | 長い分断と断続的な再接続で応答が重複・逆転し、古い結果が新しい状態を戻す | [UA1〜UA3](#command)、R6.4 |
-| FC4 端末の参加・離脱 | 登録と報告を一時点で比較 | 判定中に端末を紛失・交換・再登録し、旧機の報告で新機が到達済みになる | [UB1・UB4](#coverage)、R9.4 |
-| FC5 権限の変更 | 現在の許可を入力として扱う | offline 中に権限が失効した端末から、再接続時に旧権限で取得や確定ができる | [UB4](#coverage)、R3.1・R3.5 |
-| FC6 部分複製 | scope ごとの報告を比較 | 一つの確定の可視部分が一部しか届かず、必要な範囲をすべて取り込んだと判定する | [UB2・UB3](#coverage)、R6.5〜R6.8 |
-| FC7 履歴の保持と期限 | 結果記録が残り続ける | log compaction・再送期限切れ・再 clone の後、結果不明の編集を新 ID で再発行する | [UA3](#command)、R4.5・R4.6・R6.9 |
-| FC8 媒体喪失からの復旧 | 旧世代と新世代の確定権限を比較 | 複数の local と backup から最大番号だけを選び、欠落した確定や管理記録を見逃す | [UC3](#switch)、R5.1・R9.2 |
-| FC9 永続化途中の停止 | 再起動で永続状態が保たれる | 結果保存と outbox 整理の間で停止し、再起動後に意図を失うか二重適用する | [UA4](#command)、R4.1・R6.4 |
-| FC10 viewer への反映 | 依頼の閉鎖と遅延通知は検査。map の表示は範囲外 | local 保存後の更新通知を失い、古い本文のまま画面に反映済みと判定する | [UB5](#coverage)・[UD3](#action)、R10.3 |
-| FC11 複数 workspace | 1 workspace の履歴を扱う | 一方の接続拒否や未送信分を別の workspace の状態に混ぜる | [UB1](#coverage)、R1.1 |
-| FC12 複合障害 | 4 モデルを個別に検査 | 応答消失と remote 切替・権限変更が重なり、別世代に同じ変更を重ねて確定する | [UA3](#command)・[UB4](#coverage)・[UC1〜UC3](#switch) |
+| FC1 複数 Command | [partialBatch / dependentReleased](batch_transport.als) | 一部の応答を全件の成功とみなす。独立した未送信分と依存する後続を区別できない | [UA1・UA2](#command)、R4.4・R6.3 |
+| FC2 操作の分子と同期 | [14種の reach / NaiveReplay / BlindUndo](operation_sync.als) | 移動・削除・複数選択を再送し、Undo で他端末の変更まで戻す | [UA2・UA3](#command)、R7.1〜R7.7 |
+| FC3 通信障害 | [reordered / duplicateReply / WithoutDedup](batch_transport.als) | 再接続後の遅延・逆順・重複で同じ Command を再確定する | [UA1〜UA3](#command)、R6.4 |
+| FC4 端末の参加・離脱 | [sameNameReplacement / rejoinSame](membership_sync.als) | 判定中に端末を紛失・交換・再登録し、旧機の報告で新機が到達済みになる | [UB1・UB4](#coverage)、R9.4 |
+| FC5 権限の変更 | [revokedReconnect / StalePermission](membership_sync.als) | offline 中に権限が失効した端末から、再接続時に旧権限で取得や確定ができる | [UB4](#coverage)、R3.1・R3.5 |
+| FC6 部分複製 | [restrictedScope / CrossVersion / PartialPublication](membership_sync.als) | 可視範囲の一部だけ、または異なる版の断片を合わせて同じ確定を公開する | [UB2・UB3](#coverage)、R6.5〜R6.8 |
+| FC7 履歴の保持と期限 | [keptAfterReclone / reissuedUnknown](history_recovery.als) | 確定記録の削減や再送期限切れで結果が見つからず、新 ID で再発行する | [UA3](#command)、R4.5・R4.6・R6.9 |
+| FC8 媒体喪失からの復旧 | [coveredUnion / missingAdmin / unprovenHead](history_recovery.als) | 複数の local と backup から最大番号だけを選び、欠落した確定や管理記録を見逃す | [UC3](#switch)、R5.1・R9.2 |
+| FC9 永続化途中の停止 | [crashBeforeDurable / crashAfterDurable / earlyCleanup](history_recovery.als) | 結果保存と outbox 整理の間で停止し、再起動後に意図を失うか二重適用する | [UA4](#command)、R4.1・R6.4 |
+| FC10 viewer への反映 | [missingNotice / reverseNotices](workspace_view.als) | local 保存後の更新通知を失い、古い本文のまま画面に反映済みと判定する | [UB5](#coverage)・[UD3](#action)、R10.3 |
+| FC11 複数 workspace | [isolatedRefusal / GlobalCache](workspace_view.als) | 一方の接続拒否や未送信分を別の workspace の状態に混ぜる | [UB1](#coverage)、R1.1 |
+| FC12 複合障害 | [lostRevokedAndSwitched / lostAcrossSwitch / recoveredProof](batch_transport.als) | 応答消失と remote 切替・権限変更が重なり、別世代に同じ変更を重ねて確定する | [UA3](#command)・[UB4](#coverage)・[UC1〜UC3](#switch) |
 
 <a id="remaining"></a>
 
-### 11.2 次の検証と未決事項
+### 11.2 実装の範囲と残る要件
 
-**モデル化の推奨順。** FC1 と FC3 で同一端末の複数の変更と配送順を表現し、FC2 で既存の操作の分子を流す。FC12 では、その途中に remote の切替と権限失効を挿入する。最初に、切替をまたいだ元の Command の結果が追跡できるかを検査する。
+| 要件案 | Beta で確認した範囲 | まだ製品として検証できていない範囲 |
+| --- | --- | --- |
+| UA1・UA2 | 個別の応答処理、結果不明と依存分の保留、状態表示、同一 ID の再送。第6章の不具合を修正 | 送信開始前の後続を常に特定すること、保留した本文の個別表示、構造操作間の任意の依存 |
+| UA3・UA4 | 同じ履歴での既知結果、再起動・再 clone での保持 | 読取り専用の結果照会、期限証拠、媒体喪失をまたぐ照合、永続化途中の実機停止 |
+| UB1〜UB4 | workspace・履歴・世代を照合する既存の同期経路 | 判定時点の対象登録、登録の失効、端末別の到達報告、可視範囲の断片検証を一連で扱う機能 |
+| [UB5](#coverage) | [同期表示の試験](../../../beta/tests/unit/local_sync_toolbar.test.ts)で古い応答の遅着と保留数を確認 | 他の端末の保存地点・実際の描画地点の一覧と表示更新の保証 |
+| UC1・UC2 | 要求先の世代照合。失効は下記の二方式をモデルで比較 | 分断した旧機の確定権限を奪う仕組み、旧クライアントを含む実運用 |
+| [UC3](#switch) | 履歴の連続性を検査する通常の pull | 複数の local と backup から管理記録を含めて復旧し、不明範囲を表示する機能 |
+| UD1〜UD3 | 依頼の終了・効果・表示を分けて Alloy で検査 | 実行先での排他、外部効果の照合、複数画面への閉鎖。OT 本家の動作変更は含めない |
 
-todo: 最初に UA2 を直し、[第10章の pull 先行の診断](#alloy)を通常の回帰試験へ移す。確定と実差分なしの双方について、再起動・再 clone・結果保持期限の境界でも確認する。結果照会の保存契約と期限証拠は既存 K2 に従って詰める。
+### 11.3 remote 切替の二つの実装案
 
-todo: UB1〜UB5 の対象登録と取り込み報告について、古い報告を区別する根拠、報告の有効期間、権限別の検証単位を決める。既存 K3・K5 に接続する。UC1〜UC3 の失効を強制する手段と、復旧可能範囲の証拠を既存 K1・K8 に接続する。
+停止許容時間と独立した権限管理の運用条件が未指定である。計画切替だけで運用を満たせるという設計上の見積もりは likely 65%。実測値ではない。どちらも[実行できるモデル](remote_fence.als)にした。製品の保存形式や権限を変更する判断は含めない。
+
+| 案 | 実装と採用条件 | 失敗時の扱い |
+| --- | --- | --- |
+| OE1 計画切替 | 旧機を停止し、以前のプロセス・再起動経路の双方から書込み先を永続的に切り離した証拠を取得してから新側を有効化する。停止できる運用ならこれを推奨。`retireThenPromote` で検査 | 旧機の隔離を証明できなければ切替を待つ。単なる停止では `OneStop` の反例がある |
+| OE2 分断中の切替 | 共通の権限管理で世代を更新し、永続化先が確定と同じ境界で古い fencing token を拒む。旧機を直接操作できない状況で切替が必要な場合に使う。`restartAfterFence` で検査 | 現行権限の検証ができない間、remote での確定を止める。local の保存と outbox は維持する |
+
+todo: K1〜K3 に沿い、期限、結果の同一性、許可された可視範囲と復旧完了の証拠を保存契約に定める。モデルでは期限をイベントとして与え、媒体喪失前の最終地点の証拠がある場合だけ全量の復旧を認める。
 
 todo: 別々の物理端末 A・B・C と一つの remote で VA1〜VA4 を再現し、再接続後に本文・各 Command の元の結果・各端末の到達地点・viewer の反映を読んで判定する。UD1〜UD3 は実行先の処理記録と各画面の反映を別に照合する。いずれも未実施。
 
@@ -356,14 +390,14 @@ todo: 別々の物理端末 A・B・C と一つの remote で VA1〜VA4 を再�
 
 用語の正本は [M3E の用語集](../../../docs/00_Home/Glossary.md)と[同期の要件](sync-requirements.md)。章構成は Gernot Starke、Peter Hruschka の [arc42](https://arc42.org/overview/) に沿い、見出しを日本語にして M3E の同期に合わせた。テンプレートのライセンスは [CC BY-SA 4.0](https://arc42.org/license/)。
 
-[join]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/peer-mail.md#L214-L222
-[peer]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/peer-mail.md#L34-L40
-[binding]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/mobile.md#L86-L92
-[fresh]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/dashboard/server.py#L20550-L20558
-[roster]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/dashboard/server.py#L20863-L20910
-[partial]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/dashboard/worktree_peers.py#L213-L231
-[mail]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/peer-mail.md#L438-L455
-[deadline]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/tests/test_peer_mail.py#L2078-L2122
-[shown]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/peer-mail.md#L389-L395
-[close]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/peer-mail.md#L401-L403
-[reply]: https://github.com/gyroid-eth/orrery-telemetry/blob/f94120d5719c751961c635d6b3ebb690ef964e64/docs/mobile.md#L62-L82
+[join]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/peer-mail.md#L214-L222
+[peer]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/peer-mail.md#L34-L40
+[binding]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/mobile.md#L86-L92
+[fresh]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/dashboard/server.py#L20592-L20600
+[roster]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/dashboard/server.py#L20905-L20952
+[partial]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/dashboard/worktree_peers.py#L224-L242
+[mail]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/peer-mail.md#L438-L455
+[deadline]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/tests/test_peer_mail.py#L2078-L2122
+[shown]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/peer-mail.md#L389-L395
+[close]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/peer-mail.md#L401-L403
+[reply]: https://github.com/gyroid-eth/orrery-telemetry/blob/33e37c53a99fea628174f2142cb567a63cecc437/docs/mobile.md#L62-L82
