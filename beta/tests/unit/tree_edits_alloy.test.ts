@@ -228,8 +228,8 @@ test("Alloy: a fixed set of devices with partial, stale and ambiguous observatio
 });
 
 test("Alloy: remote replacement across a partition and a restart", () => {
-  properties("remote_fence", ["NoOldWriter", "Misrouted"],
-    ["splitBrain", "restartAfterFence"], ["MatchingTuple", "OneStop"]);
+  properties("remote_fence", ["NoOldWriter", "Misrouted", "RetiredCannotReturn"],
+    ["splitBrain", "restartAfterFence", "retireThenPromote"], ["MatchingTuple", "OneStop"]);
 });
 
 test("Alloy: closing a shared request and sending its reply are distinct effects", () => {
@@ -239,7 +239,7 @@ test("Alloy: closing a shared request and sending its reply are distinct effects
 
 test("Alloy: batches, delivery failures, revocation and remote replacement", () => {
   properties("batch_transport", ["SafeTransport"],
-    ["partialBatch", "dependentReleased", "lostRevokedAndSwitched", "reordered",
+    ["partialBatch", "dependentReleased", "lostRevokedAndSwitched", "duplicateReply", "reordered",
       "lostAcrossSwitch", "otherDeviceProgress", "recoveredProof"],
     ["BatchAck", "WithoutDedup", "OldPacket", "OldPermission"]);
 });
@@ -262,6 +262,13 @@ test("Alloy: each gallery Command keeps its result on redelivery and Undo respec
   properties("operation_sync", ["SafeReceipt", "SafeUndo", "WholeCommandConflict", "GroupedAtomicity"],
     [...examples, "validUndo", "competingMove", "undoAfterMove", "redeliverAfterDelete", "peerNoOp", "abaRefusesUndo"],
     ["NaiveReplay", "BlindUndo"]);
+}, 90000);
+
+test("Alloy: retained evidence, partial media recovery and crash boundaries", () => {
+  properties("history_recovery", ["SafeCommand", "SafeCoverage"],
+    ["keptAfterReclone", "reissuedUnknown", "crashBeforeDurable", "crashAfterDurable", "crashAfterCleanup",
+      "earlyCleanup", "coveredUnion", "missingFragment", "gappedFragment", "maxSeqClaim", "unprovenHead", "missingAdmin"],
+    ["AbsenceIsNotUnprocessed", "CleanupBeforeEvidence", "MaxSeqIsCoverage"]);
 }, 90000);
 
 const selections = ["nestedSelection", "twoRoots", "mixedParents", "wouldCycle", "selectAllFields", "multiScope"];

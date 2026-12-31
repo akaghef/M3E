@@ -68,8 +68,10 @@ pred nextTick[s,t: Tick] {
           (e = Lookup and d in s.permitted and
            (no s.switched => c in book[s] else c in s.transferred)) {
       t.executed = (respond and first => s.executed + t else s.executed)
-      t.replies = (respond => s.replies + c else
-        e in Ack + LoseReply => s.replies - c else s.replies)
+      // One observed copy does not exclude another reply in transit.
+      e = Ack implies (t.replies = s.replies or t.replies = s.replies - c)
+      e != Ack implies t.replies = (respond => s.replies + c else
+        e = LoseReply => s.replies - c else s.replies)
       t.known = (confirmed => s.known + (Policy.rule = AssumeBatch => d.~by else c) else s.known)
     }
   }
@@ -135,6 +137,17 @@ lostRevokedAndSwitched: run { Policy.rule = Retain and
     time/lt[i,j] and time/lt[j,k] and time/lt[k,l] and time/lt[l,m]
   }
 } for exactly 2 Device, exactly 2 Cmd, exactly 8 Tick
+duplicateReply: run { Policy.rule = Retain and
+  some disj a,b: Cmd, i,j,k: Tick {
+    a.kind = Group and b.kind = Dissolve and a in b.needs
+    a.outcome = WriteOK and b.outcome = WriteOK
+    i.event = Ack and i.item = a
+    j.event = Ack and j.item = b
+    k.event = Ack and k.item = a
+    time/lt[i,j] and time/lt[j,k]
+    j.known = k.known and j.executed = k.executed
+  }
+} for exactly 1 Device, exactly 2 Cmd, exactly 8 Tick
 reordered: run { Policy.rule = Retain and
   some disj a,b: Cmd, i,j,k,l: Tick {
     i.item = a and j.item = b and i.device = j.device

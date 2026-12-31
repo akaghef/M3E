@@ -9,7 +9,7 @@ sig Local { bound: one Generation }
 abstract sig Event {}
 one sig Init, Stop, Boot, Fence, Promote, Request extends Event {}
 abstract sig Rule {}
-one sig TupleOnly, StoppedOnce, DurableFence extends Rule {}
+one sig TupleOnly, StoppedOnce, DurableFence, RetiredStorage extends Rule {}
 one sig Switch { rule: one Rule }
 sig Step {
   event: one Event, live, granted: set Generation,
@@ -27,13 +27,19 @@ fact Steps {
     t.event != Init
     t.event = Stop implies Old in s.live
     t.event = Boot implies Old not in s.live
+    // Alternative for a planned transfer: irrevocably detach the old
+    // writer from its storage while stopped. This is stronger than a stop.
+    Switch.rule = RetiredStorage implies {
+      t.event = Fence implies Old not in s.live
+      t.event = Boot implies Old in s.granted
+    }
     // Fence abstracts an independently enforced, durable loss of write
     // authority at the commit boundary. It is not a timeout or an observation.
     t.event = Fence implies Old in s.granted
     t.event = Promote implies {
       New not in s.granted
       Switch.rule = StoppedOnce implies Old not in s.live
-      Switch.rule = DurableFence implies Old not in s.granted
+      Switch.rule in DurableFence + RetiredStorage implies Old not in s.granted
     }
     t.live = (t.event = Stop => s.live - Old else
       t.event = Boot => s.live + Old else
@@ -56,6 +62,17 @@ assert NoOldWriter {
     all s: Step | lone s.granted
   }
 }
+assert RetiredCannotReturn {
+  Switch.rule = RetiredStorage implies {
+    exclusive
+    all s: Step | New in s.granted implies Old not in s.live
+  }
+}
+retireThenPromote: run { Switch.rule = RetiredStorage and
+  some s: Step | s.event = Promote and Old in (tick/prevs[s]).committed and
+    New in (tick/nexts[s]).committed
+} for exactly 3 Local, exactly 6 Step
+check RetiredCannotReturn for 4 Local, exactly 8 Step
 assert Misrouted {
   all s: Step | s.event = Request and s.destination != s.sender.bound implies no s.committed
 }

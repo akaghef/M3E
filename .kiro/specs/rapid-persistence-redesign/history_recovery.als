@@ -25,7 +25,9 @@ one sig Init, Commit, Verify, Seal, Export, Tear, Compact, Expire, Reclone,
         Durable, Cleanup, Crash, Restart, Lose, Reconstruct extends Event {}
 abstract sig Rule {}
 one sig TrustMax, AbsentUnprocessed, CleanupFirst, Retain extends Rule {}
-one sig Protocol { rule: one Rule }
+// Optional independent evidence of the last commit, valid only upon loss.
+// Without it, even the best surviving prefix is only a lower bound.
+one sig Protocol { rule: one Rule, finalPoint: lone Seq }
 abstract sig Mode {}
 one sig Live, Halted extends Mode {}
 
@@ -44,7 +46,7 @@ sig Step {
   backup: Scope -> Seq,
   localAdmin: Local -> Seq,
   backupAdmin: set Seq,
-  // point is copy-only. complete is the judgment against the ghost head.
+  // The recovery decision cannot read the ghost head.
   point, complete: lone Seq
 }
 
@@ -188,6 +190,7 @@ pred reclone[s, t: Step] {
   replayed[s] implies mint[s, t] else keep[s, t]
 }
 pred durable[s, t: Step] {
+  some s.retained and some s.media
   live[s, t] and quiet[t] and sameHead[s, t] and sameCopies[s, t] and sameFlags[s, t]
   Author in s.applied and Author not in s.receipt
   t.retry = s.retry and t.retained = s.retained
@@ -215,6 +218,7 @@ pred restart[s, t: Step] {
     else sameCmd[s, t]
 }
 pred lose[s, t: Step] {
+  Protocol.finalPoint in s.head
   live[s, t] and quiet[t] and sameCmd[s, t] and sameCopies[s, t] and sameFlags[s, t]
   some s.media and no t.media and t.head = s.head
 }
@@ -225,11 +229,12 @@ pred reconstruct[s, t: Step] {
   no s.media and no t.media and t.head = s.head
   t.point = (Protocol.rule = TrustMax implies rawMax[everySeq[s]] else safePoint[s])
   t.complete = (Protocol.rule = TrustMax implies rawMax[everySeq[s]]
-    else (covered[s] implies s.head else none))
+    else (Protocol.finalPoint & t.point))
 }
 
 pred transition[s, t: Step] {
   t.event != Init
+  no s.media implies t.event not in Verify + Seal + Compact + Durable
   t.event = Commit implies commit[s, t]
   t.event = Verify implies verify[s, t]
   t.event = Seal implies seal[s, t]
@@ -292,7 +297,12 @@ assert SafeCoverage {
         (some s.point implies s.point in fit and no ord/nexts[s.point] & fit)
         (no s.point implies no fit)
       }
-      covered[s] iff s.complete = s.head
+      (covered[s] and some Protocol.finalPoint) iff s.complete = s.head
+      no Protocol.finalPoint implies no s.complete
+      // Independent of the implementation's highest-prefix function.
+      all q: Seq | q in s.point + ord/prevs[s.point] iff
+        (q + ord/prevs[q] in adminSeen[s] and
+          all sc: Scope | q + ord/prevs[q] in unionSeen[s, sc])
     }
   }
 }
@@ -405,6 +415,16 @@ pred maxSeqClaim {
   tick/last.complete = ord/last and tick/last.head = ord/last and not covered[tick/last]
 }
 
+unprovenHead: run {
+  Protocol.rule = Retain and no Protocol.finalPoint
+  let s = tick/last | s.event = Reconstruct and s.point = ord/last and no s.complete
+} for exactly 2 Local, exactly 2 Scope, exactly 2 Seq, exactly 7 Step
+missingAdmin: run {
+  Protocol.rule = Retain and some Protocol.finalPoint
+  let s = tick/last | s.event = Reconstruct and s.head = ord/last and
+    (all sc: Scope | Seq in unionSeen[s, sc]) and s.head not in adminSeen[s] and
+    s.point = ord/first and no s.complete
+} for exactly 2 Local, exactly 2 Scope, exactly 2 Seq, exactly 6 Step
 run keptAfterReclone for exactly 2 Local, exactly 2 Scope, exactly 2 Seq, exactly 7 Step
 run reissuedUnknown for exactly 2 Local, exactly 2 Scope, exactly 2 Seq, exactly 7 Step
 run crashBeforeDurable for exactly 2 Local, exactly 2 Scope, exactly 2 Seq, exactly 4 Step
