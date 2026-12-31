@@ -25,7 +25,7 @@ Akaghef の単独開発を前提とする。複数の AI が作業しても、Pu
 - 通常の checkout は `$HOME/dev/M3E`、本流は `dev-beta`。
 - コード変更は `$HOME/dev/M3E-worktrees/<task>`、`codex/<task>` で行う。小さなコード変更は例外で、下の項目に従う。
 - **小さなコード変更は、worktree を作らず `$HOME/dev/M3E` の `dev-beta` で直接直す**（2026-12-27）。小さな変更とは、一つの指摘への数行の直しで、そのセッションの中で検査・commit・push・通常 Beta の確認まで終わるものを指す（例: Inspector を最初は閉じておく）。編集したら、その場で対象ファイルだけを commit して push する。未コミットのまま離れない。同じファイルに他者の未コミット変更がある時、または途中で大きくなると分かった時は、worktree に切り替えて issue を立てる。
-- **文書だけの変更では worktree も作業枝も作らない**（2026-12-27 あかげふ）。既存文書、正典、規則の改定を含め、`$HOME/dev/M3E` の `dev-beta` で直接編集し、対象ファイルだけをその場で commit して push する。同じファイルに他者の未コミット変更がある時は、worktree を作らず、その変更の commit を待つか担当と調整する。コード変更に伴う文書は、そのコードの worktree で一緒に直す。
+- **文書だけの変更では worktree も作業枝も作らない**（2026-12-27 あかげふ）。既存文書、正典、規則の改定を含め、`$HOME/dev/M3E` の `dev-beta` で直接編集し、対象ファイルだけをその場で commit する。push は、あかげふが頼んだときだけ行う（2026-12-31 あかげふ）。同じファイルに他者の未コミット変更がある時は、worktree を作らず、その変更の commit を待つか担当と調整する。コード変更に伴う文書は、そのコードの worktree で一緒に直す。
 - `scripts/ops/worktree.sh new/list/clean/rm` を使う。既存の適切な作業ツリーは再利用できる。
 - 書く前に `pwd`、`git branch --show-current`、`git worktree list --porcelain` と既存差分を確認する。各書き込みに作業ディレクトリを明示する。
 - 統合・通常 Beta の build/restart は一担当だけが行い、下記のタスク有効化条件に従って直列化する。
