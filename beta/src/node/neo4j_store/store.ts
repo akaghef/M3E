@@ -15,6 +15,7 @@ import neo4j from "neo4j-driver";
 import { sortRecords } from "../../shared/record_model/jsonl";
 import type { RecordKind, SnapshotRecord } from "../../shared/record_model/types";
 import { ensureSchema } from "./apply";
+import { rejectIfWriteFenced } from "./write_fence";
 import {
   COMMON_LABEL,
   storeLabel,
@@ -131,7 +132,10 @@ export async function load(driver: Driver, records: SnapshotRecord[], options: S
     for (const [clause, propsList] of propsByLabels) {
       const query = `UNWIND $rows AS row CREATE (r:${clause}) SET r = row, r.store = $store`;
       for (const rows of chunks(propsList, batchSize)) {
-        await session.executeWrite((tx) => tx.run(query, { rows, store }));
+        await session.executeWrite(async (tx) => {
+          await rejectIfWriteFenced(tx, store);
+          await tx.run(query, { rows, store });
+        });
       }
     }
     for (const type of RELATIONSHIP_TYPES) {
@@ -139,7 +143,10 @@ export async function load(driver: Driver, records: SnapshotRecord[], options: S
         `UNWIND $rows AS row MATCH (a:${COMMON_LABEL} {store: $store, rk: row.a}) MATCH (b:${COMMON_LABEL} {store: $store, rk: row.b}) ` +
         `CREATE (a)-[:${type}]->(b)`;
       for (const rows of chunks(pairsByType.get(type) ?? [], batchSize)) {
-        await session.executeWrite((tx) => tx.run(query, { rows, store }));
+        await session.executeWrite(async (tx) => {
+          await rejectIfWriteFenced(tx, store);
+          await tx.run(query, { rows, store });
+        });
       }
     }
 
@@ -193,12 +200,13 @@ export async function deleteAllRecords(driver: Driver, options: StoreOptions = {
   try {
     let total = 0;
     for (;;) {
-      const result = await session.executeWrite((tx) =>
-        tx.run(`MATCH (r:${COMMON_LABEL} {store: $store}) WITH r LIMIT $limit DETACH DELETE r RETURN count(*) AS n`, {
+      const result = await session.executeWrite(async (tx) => {
+        await rejectIfWriteFenced(tx, store);
+        return tx.run(`MATCH (r:${COMMON_LABEL} {store: $store}) WITH r LIMIT $limit DETACH DELETE r RETURN count(*) AS n`, {
           store,
           limit: neo4j.int(batchSize),
-        }),
-      );
+        });
+      });
       const deleted = toNumber(result.records[0].get("n"));
       total += deleted;
       if (deleted === 0) return total;

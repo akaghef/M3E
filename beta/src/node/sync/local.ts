@@ -28,21 +28,35 @@ import { LocalSyncError, request } from "./remote_request";
  */
 function heldForReplay(entries: OutboxEntry[], through: number): Set<string> {
   const held = new Set<string>();
+  const entities = new Set<string>();
+  const references = (entry: OutboxEntry) => entry.command.changes.flatMap(change => {
+    const ids = [...change.key];
+    for (const row of [change.before, change.after]) {
+      for (const field of ["id", "parentId", "source", "target", "nodeId", "scopeId", "rootNodeId"]) {
+        const id = (row as Record<string, unknown> | undefined)?.[field];
+        if (typeof id === "string") ids.push(id);
+      }
+    }
+    return ids.map(id => JSON.stringify([entry.mapId, id]));
+  });
   const maps = new Set<string>(), touchedMaps = new Set<string>();
   const records = new Set<string>(), touchedRecords = new Set<string>(), fields = new Set<string>();
   for (const entry of entries) {
-    if (entry.baseSeq >= through || (entry.attempted === false && held.size === 0)) continue;
+    if (entry.attempted === false && held.size === 0) continue;
     const ids = entry.mapOp === "rename" ? [entry.mapId, entry.newMapId] : [entry.mapId];
     const changes = entry.command.changes.map(c => ({
       key: JSON.stringify([entry.mapId, c.kind, c.key]),
       names: c.op === "update" ? Object.keys({ ...c.before, ...c.after }) : null,
     }));
-    const depends = ids.some(id => maps.has(id) || (entry.mapOp && touchedMaps.has(id)))
+    const depends = references(entry).some(id => entities.has(id)) || ids.some(id => maps.has(id) || (entry.mapOp && touchedMaps.has(id)))
       || (entry.command.undoOf && held.has(entry.command.undoOf))
       || changes.some(({ key, names }) => records.has(key)
         || (names ? names.some(name => fields.has(JSON.stringify([key, name]))) : touchedRecords.has(key)));
     if (entry.attempted === false && !depends) continue;
+    if (entry.attempted !== false && entry.baseSeq >= through && !depends) continue;
     held.add(entry.commandId);
+    if (entry.command.changes.some(change => change.op !== "update"))
+      for (const id of references(entry)) entities.add(id);
     for (const id of ids) {
       touchedMaps.add(id);
       if (entry.mapOp) maps.add(id);
@@ -146,12 +160,12 @@ async function applyCloneIndex(connection: Neo4jConnection, store: string, index
   const body = JSON.parse(index) as {
     mapSeq?: Record<string, number>;
     retired?: Record<string, string>;
-    commandResults?: Array<[string, { seq: number; hash: string; canonicalHash?: string; syncHash?: string; mapIds: string[]; result?: unknown }]>;
+    commandResults?: Array<[string, { seq: number; issuer?: string; hash: string; canonicalHash?: string; syncHash?: string; mapIds: string[]; result?: unknown }]>;
   };
   const mapSeq = Object.entries(body.mapSeq ?? {}).map(([mapId, seq]) => ({ mapId, seq: neo4j.int(seq) }));
   const retired = Object.entries(body.retired ?? {}).map(([id, retiredBody]) => ({ id, body: retiredBody }));
   const commands = (body.commandResults ?? []).map(([commandId, entry]) => ({
-    commandId, seq: neo4j.int(entry.seq), hash: entry.hash,
+    commandId, issuer: entry.issuer ?? null, seq: neo4j.int(entry.seq), hash: entry.hash,
     canonicalHash: entry.canonicalHash ?? null, syncHash: entry.syncHash ?? null,
     mapIds: entry.mapIds, result: entry.result === undefined ? null : JSON.stringify(entry.result),
   }));
@@ -234,6 +248,16 @@ export class LocalSync {
   private pendingChanged = false;
   private readonly blobs: RemoteBlobs;
 
+  private static async clone(url: URL, recorded?: SyncIdentity) {
+    const target = new URL("/api/sync/clone?index=1", url);
+    const expected = recorded ?? (process.env.M3E_SYNC_EXPECTED
+      ? identityOf(JSON.parse(process.env.M3E_SYNC_EXPECTED)) : undefined);
+    if (expected) for (const [key, value] of Object.entries(identityOf(expected))) target.searchParams.set(key, String(value));
+    const clone = await request<Clone>(target);
+    if (expected && !sameSyncIdentity(expected, clone)) throw new LocalSyncError(409, "FENCED", "Unexpected clone history.");
+    return clone;
+  }
+
   private constructor(private readonly dataDir: string, private readonly origin: string, private readonly connection: Neo4jConnection) {
     this.syncDir = path.join(dataDir, "sync");
     this.metadataFile = path.join(this.syncDir, "remote.json");
@@ -272,7 +296,7 @@ export class LocalSync {
           // A device bound to the remote whose confirmed store is not in its Neo4j yet (the store moved
           // into Neo4j, or the device's Neo4j was rebuilt): clone again, but only the same history.
           if (!/^No record store named /.test((error as Error).message)) throw error;
-          const clone = await request<Clone>(new URL("/api/sync/clone?index=1", url));
+          const clone = await LocalSync.clone(url, local.metadata);
           if (!sameSyncIdentity(local.metadata, identityOf(clone))) throw new Error("The remote holds a different history than this device was bound to.");
           await local.installClone(clone);
           local.metadata = { ...local.metadata, ...identityOf(clone), confirmedSeq: clone.snapshotSeq };
@@ -282,7 +306,7 @@ export class LocalSync {
         if (!sameSyncIdentity(local.metadata, local.confirmed.syncIdentity())) throw new Error("The confirmed store is from a different history.");
         if (local.confirmed.seq() < local.metadata.confirmedSeq) throw new Error("The confirmed store moved backwards.");
       } else {
-        const clone = await request<Clone>(new URL("/api/sync/clone?index=1", url));
+        const clone = await LocalSync.clone(url);
         await local.installClone(clone);
         local.metadata = { ...identityOf(clone), origin: url.origin, confirmedSeq: clone.snapshotSeq, lastPushAt: null, lastPullAt: null };
         local.remoteState = "ok";
@@ -404,7 +428,9 @@ export class LocalSync {
 
   private captureInto(store: RecordWorkspaceStore): void {
     store.setCapture((payload, issuer, at, mapName) => {
-      this.outbox.append({ ...payload, commandId: payload.command.commandId, baseSeq: this.metadata.confirmedSeq, createdAt: at, issuer, mapName });
+      const originDevice = process.env.M3E_SYNC_DEVICE_TOKEN
+        ? createHash("sha256").update(process.env.M3E_SYNC_DEVICE_TOKEN).digest("hex").slice(0, 24) : undefined;
+      this.outbox.append({ ...payload, ...(originDevice ? { originDevice } : {}), commandId: payload.command.commandId, baseSeq: this.metadata.confirmedSeq, createdAt: at, issuer, mapName });
     });
   }
 
@@ -423,7 +449,7 @@ export class LocalSync {
   }
 
   private pending(): OutboxEntry[] {
-    return this.outbox.list().filter((entry) => !this.conflicts.has(entry.commandId));
+    return this.outbox.deliveryQueue().filter((entry) => !this.conflicts.has(entry.commandId));
   }
 
   private setBase(workingSeq: number): void {
@@ -608,6 +634,50 @@ export class LocalSync {
     throw this.fenced;
   }
 
+  inspection(id?: string) {
+    const pending = this.pending();
+    const held = heldForReplay(pending, this.confirmed.seq());
+    return { pending: pending.filter(e => !id || e.commandId === id).map(entry => ({
+      entry, state: entry.attempted !== false ? "unknown" : held.has(entry.commandId) ? "waiting" : "unsent",
+    })), ...(id ? { resolved: this.outbox.result(id) } : {}) };
+  }
+
+  /** An explicit result-only operation: a lookup miss never triggers a push. */
+  reconcile(notify: (mapIds: string[]) => void) {
+    return this.ordered(async () => {
+      const groups = new Map<string, OutboxEntry[]>();
+      for (const entry of this.pending()) if (entry.attempted !== false) {
+        const key = JSON.stringify(pushHeaders(entry));
+        const group = groups.get(key) ?? [];
+        group.push(entry);
+        groups.set(key, group);
+      }
+      let resolved = 0;
+      for (const group of groups.values()) {
+        for (let i = 0; i < group.length;) {
+          const entries: OutboxEntry[] = [];
+          let bytes = 0;
+          while (i < group.length && bytes < PUSH_BATCH_BYTES) {
+            const entry = group[i++]!;
+            bytes += Buffer.byteLength(JSON.stringify(entry));
+            entries.push(entry);
+          }
+          const response = await this.remote<SyncIdentity & { results: PushResultItem[] }>(
+            new URL("/api/sync/results", this.origin), { method: "POST", headers: pushHeaders(entries[0]!),
+              body: JSON.stringify({ ...identityOf(this.metadata), commands: entries.map(pushEnvelope) }) });
+          const results = response.results.map(item => item.code === "SAME_ID_DIFFERENT_CONTENT" || item.code === "INVALID_COMMAND"
+            ? { ...item, commandId: "" } : item);
+          const settled = settlePushResults(entries, results);
+          this.preserve(settled.rejected);
+          this.outbox.resolve(entries, results, settled.done);
+          if (settled.done.size) this.pendingChanged = true;
+          resolved += settled.done.size;
+        }
+      }
+      return { resolved, ...await this.pullNow(notify) };
+    });
+  }
+
   status() {
     return this.ordered(async () => {
       try { await this.probe(); } catch { /* reflected in remoteState */ }
@@ -706,8 +776,14 @@ export class LocalSync {
     return this.ordered(async () => {
       await this.probe();
       if (this.outbox.squash(this.keptApart(nowhere))) this.pendingChanged = true;
-      const pending = this.outbox.list().filter((entry) => !this.conflicts.has(entry.commandId));
-      this.outbox.markAttempted(new Set(pending.map((entry) => entry.commandId)));
+      const selected = this.pending();
+      const earliest = Date.now() - 7 * 86400_000;
+      const expired = new Set(selected.filter(e => e.attempted !== false && (e.attemptedAt ?? Date.parse(e.createdAt)) < earliest));
+      // Keep an expired operation and only its dependants out of the manual push.
+      const blocked = expired.size ? heldForReplay(selected.map(e => expired.has(e) ? e : { ...e, attempted: false }), Infinity) : new Set<string>();
+      const pending = selected.filter(e => !blocked.has(e.commandId));
+      if (!pending.length && expired.size) throw new LocalSyncError(409, "REPLAY_EXPIRED", "Retry window closed. Use result lookup.");
+      this.outbox.freezeSelection(pending.filter(e => e.attempted === false).map(e => e.commandId));
       let sent = 0;
       let committed = 0;
       let noOp = 0;
@@ -750,6 +826,7 @@ export class LocalSync {
           }
           let response: SyncIdentity & { results: PushResultItem[] };
           try {
+            this.outbox.markAttempted(new Set(batch.filter(e => e.attempted === false).map(e => e.commandId)));
             response = await this.remote(new URL("/api/sync/push", this.origin), {
               method: "POST", headers, body: prefix + envelopes.join(",") + "]}",
             });
@@ -784,6 +861,7 @@ export class LocalSync {
           const result = settlePushResults(batch, results);
           if (this.metadata.pushBlocked && result.done.has(this.metadata.pushBlocked.commandId)) this.metadata.pushBlocked = undefined;
           this.preserve(result.rejected);
+          this.outbox.resolve(batch, results, result.done);
           for (const id of result.done) done.add(id);
           sent = Math.max(sent, start + batch.length);
           committed += result.committed;
@@ -794,8 +872,7 @@ export class LocalSync {
           start += result.done.size;
         }
       } finally {
-        // Re-read on removal so a local commit made during an HTTP request is retained.
-        this.outbox.remove(done);
+        // The durable receipt and removal are atomic per answered batch.
         if (done.size > 0) this.pendingChanged = true;
         this.persistMetadata();
       }

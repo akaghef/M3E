@@ -48,7 +48,9 @@ function parseItem(value: unknown): PushItem | PushResultItem {
   if (!isRecord(value.command)) return fail("command must be an object.");
   const command = value.command as unknown as MapCommand;
   if (command.commandId !== commandId) return fail("command.commandId must match commandId.");
-  const core = { mapId: value.mapId, command };
+  if (value.originDevice !== undefined && (typeof value.originDevice !== "string" || !value.originDevice || value.originDevice.length > 256))
+    return fail("Invalid origin device.");
+  const core = { mapId: value.mapId, command, ...(value.originDevice ? { originDevice: value.originDevice } : {}) };
   const mapOp = value.mapOp;
   let operation: SyncMapOperation | { mapOp?: undefined } = {};
   if (mapOp !== undefined && mapOp !== "create" && command.changes?.length !== 0) return fail("Map operations require empty changes.");
@@ -93,6 +95,17 @@ function fromStore(commandId: string, result: { ok: true; seq: number; replayed:
   if (item.status === "conflict") item.message = "The current value differs from both the expected and proposed values.";
   if (result.message !== undefined) item.message = result.message;
   return item;
+}
+
+export function lookupResults(store: RecordWorkspaceStore, commands: unknown, issuer: string) {
+  if (!Array.isArray(commands)) throw new Error("A list of Commands is required.");
+  return { results: commands.map(raw => {
+    const parsed = parseItem(raw);
+    if (!isItem(parsed)) return parsed;
+    const receipt = store.originalReceipt(parsed.payload, issuer);
+    if (!receipt) return { commandId: parsed.commandId, status: "unknown" };
+    return fromStore(parsed.commandId, receipt.ok ? { ...receipt, replayed: false } : receipt, true);
+  }) };
 }
 
 export function pushCommands(store: RecordWorkspaceStore, _storeDir: string, commands: unknown, issuer: string, fenced = false): PushResponse {

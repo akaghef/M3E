@@ -18,6 +18,7 @@ export type SyncMapOperation =
   | { mapOp: "columns"; columns: MapColumns; before?: MapColumns };
 
 export type SyncCommand = {
+  originDevice?: string;
   mapId: string;
   command: MapCommand;
 } & (SyncMapOperation | { mapOp?: undefined });

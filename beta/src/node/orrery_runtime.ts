@@ -137,6 +137,8 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
         else if ((error as NodeJS.ErrnoException).code === "ENOENT") problem = "source_missing";
         else if (["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) problem = "source_unavailable";
         value = previous ? markOrrerySourceUnavailable(previous, problem) : { ...emptyOrrerySnapshot(timestamp), sources: [{ id: config.id, hostId: config.hostId, state: "unobservable", observedAt: null, revision: null, problem }] };
+        // The outage is the observation the next successful read reconciles against.
+        lastGood.set(key, value);
       }
       if (value.sources.some((source) => source.state === "connected" && now() - Date.parse(source.observedAt ?? value.generatedAt) > staleMs)) {
         value = { ...markOrrerySourceUnavailable(value, "source_stale"), sources: value.sources.map((source) => ({ ...source, state: "stale", problem: "source_stale" })) };

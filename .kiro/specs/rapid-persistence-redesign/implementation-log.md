@@ -1037,3 +1037,19 @@ R5 checkpoint のローカル検証: `npm run test:unit` の build:test / 全typ
 - 扱い: R6の2回帰中、最初の右矢印でrootが残る件は原因未確定。正規化fixture/Workbench付きのjsdomでも再現しなかった。Directorのtrace/pageerrorが必要。browserは未実行（Director 依頼）、元Playwrightの通過は未確認。寸法変更・巨大部分木のlazy offset、挿入時の全正規化/全Layout/全配信、残る構造Undoは未達。server通知はstore worker待ち。goalは完了していない。
 
 R6 checkpoint の検証: 最終 `npm run build` は成功。`npm run test:unit` の build:test / 全typecheckは成功、unitは1,682通過・27 skipped・2失敗（既存vault-watchのEMFILE、2 unhandled error）。Concreteness/異なるstateの挿入を従来履歴へ戻すguardの追加後、関連30試験を再実行して通過。最終のnegative controlでもcamera確定を外した場合だけroot欠落で失敗し、修正を戻した試験は通過した。`git diff --check` 成功。ブラウザー受入は未実行（Director 依頼）。
+
+## 2026-12-31 多数端末の追加要件を製品で検証する
+
+[追加要件第8章](multi-device-requirements.md)の範囲で、既存の手動同期、Neo4j の確定順、PJ08 の観測境界を維持する。pstack feature / architect。単一の同期済みフラグは、応答消失後の別端末の確定や遅延した画面を区別できないため採用しない。remote は Command の結果・有効な登録と目標、local は永続化した到達地点と outbox、viewer は実際に反映した地点、外部の実行先は依頼の結果をそれぞれ管理する。計画切替を先に実装し、旧機を隔離できない場合は切替を止める。
+
+todo[done]: TA1 UA1〜4。途中失敗時の結果照会、依存関係と再起動。VA1〜4 の反例を実機で再現する。
+todo[done]: TA2 UB1〜5。対象固定、現在の認可、端末報告と画面反映。未応答・旧世代・権限外を到達に数えたら棄却する。
+todo[done]: TA3 UC1〜3。計画切替、再起動後の書込み拒否、連続性の証拠。旧機でも確定できたら棄却する。
+todo[done]: TA4 UD1〜3。実行先での競合・効果、PJ08 での版照合。画面更新で二重実行または map 編集が起きたら棄却する。
+
+
+2027-01-01　[判定と実機の結果](multi-device-requirements.md#remaining)。送信対象の固定は既存の squash 制約を保ち、実際に送信を始めた事実とは別に記録する。旧 remote の隔離と同じデータベースで検証できる計画切替を採用した。OT の実行先は変更していない。
+
+bug[fixed 2027-01-01]: 失効の検査で snapshot を kind だけで絞ると、通常の書込みごとに走査が発生した。既存の (store, rk) 複合インデックスで snapshot の接頭辞を検索し、同じトランザクションの marker 更新での重複検査を除いた。[既存の EXPLAIN 回帰試験](../../../beta/tests/unit/record_store_on_neo4j.test.ts)で変更前の走査と変更後の解消を確認した。
+
+todo: 同じデータベースを共有しない remote の切替、外部操作の一回性を証明できない送信先、端末の媒体を失ったときの管理記録は別に扱う。

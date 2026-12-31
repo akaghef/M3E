@@ -1085,3 +1085,53 @@ test("an interrupted push is not committed by pull; a dependent edit waits and a
   expect(entries("local")[0].commandId).toBe(id);
   expect(await a.status()).toMatchObject({ outcomeUnknown: 1, waitingForResult: 1 });
 });
+
+test("lookup after restart consumes the original receipt atomically without a new remote commit", async () => {
+  const a = await client("a");
+  change(a.store(), "X");
+  const [entry] = entries("a");
+  transform = (url, body) => url.pathname === "/api/sync/push" ? { ...body, results: [] } : body;
+  await a.push(() => {});
+  const committed = remote().seq();
+  expect(mapText(remote())).toBe("X");
+  expect(a.inspection().pending[0]).toMatchObject({ state: "unknown", entry: { commandId: entry.commandId } });
+  await a.close();
+  devices.splice(devices.indexOf(a), 1);
+  transform = (_url, body) => body;
+  const resumed = await client("a");
+  const envelope = pushEnvelope(entry);
+  async function lookup(body: unknown, headers: Record<string, string> = {}) {
+    return serve(new URL("/api/sync/results", ORIGIN), {
+      method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body),
+    });
+  }
+  const id = remote().syncIdentity();
+  expect((await lookup({ ...id, epoch: id.epoch + 1, commands: [envelope] })).status).toBe(409);
+  const other = await lookup({ ...id, commands: [envelope] }, { "x-m3e-connection": "mcp", "x-m3e-actor-instance": "different" });
+  expect((await other.json()).results[0]).toMatchObject({ code: "SAME_ID_DIFFERENT_CONTENT" });
+  const changed = await lookup({ ...id, commands: [{ ...envelope, command: { ...entry.command, intent: "another" } }] });
+  expect((await changed.json()).results[0].code).toBe("SAME_ID_DIFFERENT_CONTENT");
+  expect(await resumed.reconcile(() => {})).toMatchObject({ resolved: 1 });
+  await resumed.close();
+  devices.splice(devices.indexOf(resumed), 1);
+  const reopened = await client("a");
+  expect(reopened.inspection(entry.commandId)).toMatchObject({ pending: [],
+    resolved: { result: { commandId: entry.commandId, status: "committed", seq: committed } } });
+  expect(remote().seq()).toBe(committed);
+});
+
+test("a frozen but untransmitted tail is unsent across a cold restart", async () => {
+  const a = await client("a");
+  change(a.store(), "X");
+  a.store().setMapColumns("map", { tags: ["tail"] }, "human");
+  const box = DeviceOutbox.open(deviceStoreNames(WORKSPACE, path.join(temp, "a")).outbox, TEST_NEO4J);
+  const [first, tail] = box.list();
+  box.freezeSelection([first.commandId, tail.commandId]);
+  box.markAttempted(new Set([first.commandId]));
+  await a.close();
+  devices.splice(devices.indexOf(a), 1);
+  const next = await client("a");
+  expect(next.inspection().pending.map(row => row.state)).toEqual(["unknown", "unsent"]);
+  expect(await next.reconcile(() => {})).toMatchObject({ resolved: 0 });
+  expect(mapText(remote())).toBe("Root");
+});

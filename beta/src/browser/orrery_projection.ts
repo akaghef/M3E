@@ -1,6 +1,6 @@
 import type { AppState, TreeNode, GraphLink } from "../shared/types";
 import { AGENT_ICON_REF, AGENT_ICON_EXTENSION_NAME as key } from "../shared/record_model/agent_icon";
-import { formatOrreryDisplayTime, isOrreryActorWorking, orreryMessageText } from "../shared/orrery_observation";
+import { formatOrreryDisplayTime, isOrreryActorWorking, orreryMessageText, selectOrreryRequestDisplay } from "../shared/orrery_observation";
 import type { OrreryActor, OrrerySnapshot, OrreryTransportEvidence as Message } from "../shared/orrery_seam_interface";
 
 const portraits = [
@@ -44,7 +44,10 @@ export class NetworkProjection {
     if (!available.length && !snapshot.evidence.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
     const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
-    const attention = new Set(snapshot.attention.filter(r => r.state==="open").map(r => r.actorId));
+    const attention = new Set([
+      ...snapshot.attention.filter(r => r.state==="open").map(r => r.actorId),
+      ...selectOrreryRequestDisplay(snapshot).shown.map(r => r.screenActorId),
+    ]);
     const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id) || attention.has(a.id));
     for (const a of actors) if (!this.slots.has(a.id)) this.slots.set(a.id, this.slots.size);
     actors.sort((a, b) => this.slots.get(a.id)! - this.slots.get(b.id)!);

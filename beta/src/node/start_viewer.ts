@@ -1,6 +1,8 @@
 import { resolveBasePath, stripBasePath, parseViewerLocation, buildLegacyRedirectLocation, buildHomePath, buildViewerPath } from "../shared/m3e_url";
 "use strict";
 
+import { authorize, cohortRequest } from "./sync/cohort";
+import { deviceStatus } from "./sync/device_status";
 import { handleMapRecordsHttp, mapRecordChangeFrame } from "./record_store/map_changes_http";
 import { FlashJobs, InstalledFlashProvider, flashPublicError } from "./flash_jobs";
 
@@ -17,7 +19,7 @@ import Database from "better-sqlite3";
 import { RapidMvpModel } from "./rapid_mvp";
 import { awaitDurableCommit, commitMapCommand } from "./map_commit";
 import { nodeAttribution } from "./attribution";
-import { activeRecordStore, closeActiveRecordStoreOnSignal, localModeStore, openActiveRecordStore } from "./record_store/active";
+import { activeRemoteRetired, activeRecordStore, closeActiveRecordStoreOnSignal, localModeStore, openActiveRecordStore } from "./record_store/active";
 import { handleBlobSyncHttp } from "./sync/blob_sync_http";
 import { connectionFromRequest, handleRecordSyncHttp } from "./sync/http";
 import { handleLocalSyncHttp } from "./sync/local_http";
@@ -4500,6 +4502,15 @@ export function createAppServer(): http.Server {
       return;
     }
     const incoming = new URL(req.url ?? "/", "http://localhost");
+    // A server with a device roster is a dedicated sync origin. An omitted
+    // credential must not reopen direct map/MCP/legacy writes or blob reads.
+    if (process.env.M3E_SYNC_ROSTER_FILE) {
+      try {
+        const store = activeRecordStore();
+        if (!store || localModeStore()) throw new Error();
+        authorize(req, store.syncIdentity());
+      } catch { return sendJson(res, 403, { ok: false, code: "FORBIDDEN" }); }
+    }
     const relative = stripBasePath(incoming.pathname, basePath);
     if (["GET", "HEAD"].includes(req.method ?? "GET")) {
       const redirect = buildLegacyRedirectLocation(incoming, basePath);
@@ -4527,6 +4538,9 @@ export function createAppServer(): http.Server {
     // Every existing handler sees its original route, including SSE and blob/sync handlers.
     if (relative !== null) req.url = (relative || "/") + incoming.search;
     // On Neo4j nothing is served or accepted while the database does not answer: one round trip first.
+    if (activeRemoteRetired() && (req.url ?? "").startsWith("/api/")) {
+      return sendJson(res, 409, { ok: false, code: "FENCED" });
+    }
     const databaseStore = activeRecordStore();
     if (databaseStore && (req.url ?? "").startsWith("/api/")) {
       try {
@@ -4538,6 +4552,17 @@ export function createAppServer(): http.Server {
     }
     // A device brings the blobs it lacks from its remote when they are read.
     const device = localModeStore();
+    if (device && process.env.M3E_SYNC_DEVICE_TOKEN && /^\/api\/sync\/local\/(display|status|assessment)$/.test(relative ?? incoming.pathname)) {
+      return deviceStatus(req, res, device);
+    }
+    if (databaseStore && process.env.M3E_SYNC_ROSTER_FILE && /^\/api\/sync\/(report|assessment|scopes)$/.test(relative ?? incoming.pathname)) {
+      try {
+        const result = await cohortRequest(req, databaseStore);
+        authorize(req, databaseStore.syncIdentity());
+        res.setHeader("Cache-Control", "no-store");
+        return sendJson(res, 200, result);
+      } catch { return sendJson(res, 409, { ok: false, code: "REPORT_REFUSED" }); }
+    }
     if (await handleBlobHttp(req, res, { store: blobStoreFor(currentDataDir()), fetchMissing: device ? (ref) => device.fetchBlob(ref) : undefined })) return;
     if (await handleMcpApi(req, res, tailscaleGateEnabled, focusBindings)) return;
     if (await handleLocalSyncHttp(req, res, (mapIds) => {

@@ -8,6 +8,7 @@ import type { FetchMissingResult } from "../blob/blob_http";
 import type { BlobStore } from "../blob/blob_store";
 import { inParallel } from "../../shared/in_parallel";
 import type { SyncIdentity } from "../record_store/sync_types";
+import { deviceHeaders } from "./cohort";
 import { LocalSyncError } from "./remote_request";
 
 const UPLOADS_AT_ONCE = 3;
@@ -72,7 +73,7 @@ export class RemoteBlobs {
   async fetch(ref: BlobRef): Promise<FetchMissingResult> {
     try {
       const response = await fetch(this.remote.url(`/api/sync/blobs/${blobHex(ref)}`), {
-        redirect: "manual", signal: AbortSignal.timeout(BLOB_TIMEOUT_MS),
+        headers: deviceHeaders(), redirect: "manual", signal: AbortSignal.timeout(BLOB_TIMEOUT_MS),
       });
       if (response.status === 404) {
         // An older remote answers 404 to the route itself: that says nothing about the blob.

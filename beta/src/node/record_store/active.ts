@@ -11,10 +11,11 @@ import fs from "fs";
 import path from "path";
 import { blobStoreFor } from "../blob/blob_store";
 import { currentDataDir } from "../data_dir";
+import { prepareActiveRemote, releaseActiveRemote } from "../sync/fence";
 import { LocalSync } from "../sync/local";
 import { RecordWorkspaceStore } from "./store";
 import { SNAPSHOT_FORMAT, type SnapshotRecord } from "../../shared/record_model/types";
-import { neo4jConnectionFromEnv } from "./neo4j_durability";
+import { neo4jConnectionFromEnv, type Neo4jConnection } from "./neo4j_durability";
 
 let local: LocalSync | null = null;
 
@@ -50,6 +51,19 @@ export function localModeStore(): LocalSync | null {
 
 let active: RecordWorkspaceStore | null = null;
 let shutdownRegistered = false;
+let tupleRequired = false;
+let retired = false;
+export function activeRemoteRetired(): boolean { return retired; }
+let writerLease: { connection: Neo4jConnection; store: string; token: string } | null = null;
+
+/**
+ * True after this process opened a promoted remote. The sync HTTP entry calls
+ * `requireSyncTuple(activeTupleRequired(), provided)` before accepting a request
+ * that omits the workspace, history and epoch tuple.
+ */
+export function activeTupleRequired(): boolean {
+  return tupleRequired;
+}
 
 /** Settings file in a data directory whose workspace lives in Neo4j: it names the Neo4j store. Configuration, not data. */
 export const NEO4J_STORE_FILE = "neo4j-store.json";
@@ -117,6 +131,19 @@ export async function openActiveRecordStore(log: (message: string) => void = (me
           log(`created the empty store ${name} in Neo4j`);
           active = withBlobCheck(await RecordWorkspaceStore.openNeo4j(connection, name as string));
         }
+        try {
+          const gate = await prepareActiveRemote(connection, name as string, process.pid);
+          tupleRequired = gate.tupleRequired;
+          retired = gate.leaseToken === null;
+          writerLease = gate.leaseToken === null ? null : { connection, store: name as string, token: gate.leaseToken };
+        } catch (error) {
+          const opened = active;
+          active = null;
+          tupleRequired = false;
+          writerLease = null;
+          if (opened) await opened.close().catch(() => undefined);
+          throw error;
+        }
       }
       if (attempt > 0) log("Neo4j answers; the store is open.");
       return;
@@ -146,10 +173,18 @@ export function activeRecordStore(): RecordWorkspaceStore | null {
 export async function closeActiveRecordStore(): Promise<void> {
   const store = active;
   active = null;
-  if (store) await store.close();
-  if (local) {
-    await local.close();
-    local = null;
+  try {
+    if (store) await store.close();
+    if (local) {
+      await local.close();
+      local = null;
+    }
+  } finally {
+    const lease = writerLease;
+    retired = false;
+    writerLease = null;
+    tupleRequired = false;
+    if (lease) await releaseActiveRemote(lease.connection, lease.store, lease.token).catch(() => undefined);
   }
 }
 

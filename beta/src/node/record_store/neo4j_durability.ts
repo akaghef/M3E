@@ -23,6 +23,7 @@ import { encodeRecord, storeLabel } from "../neo4j_store/encoding";
 function recordKeyOf(record: SnapshotRecord): string {
   return encodeRecord(record).rk;
 }
+import { rejectIfWriteFenced } from "../neo4j_store/write_fence";
 import { dump } from "../neo4j_store/store";
 
 import { runMcpCypher, type CypherRead } from "../neo4j_store/mcp_cypher";
@@ -36,6 +37,7 @@ export interface Neo4jConnection {
 
 /** A remembered Command result as stored: `mapIds` as a list, `result` without the map state. */
 export interface StoredCommand {
+  issuer?: string;
   seq: number;
   hash: string;
   canonicalHash?: string;
@@ -114,6 +116,7 @@ function encodeCommand(commandId: string, entry: StoredCommand): Record<string, 
     seq: neo4j.int(entry.seq),
     hash: entry.hash,
     canonicalHash: entry.canonicalHash ?? null,
+    issuer: entry.issuer ?? null,
     syncHash: entry.syncHash ?? null,
     mapIds: entry.mapIds,
     result: entry.result === undefined ? null : JSON.stringify(entry.result),
@@ -127,6 +130,7 @@ function decodeCommand(row: Record<string, unknown>): [string, StoredCommand] {
     mapIds: Array.isArray(row.mapIds) ? row.mapIds.map(String) : [],
   };
   if (typeof row.canonicalHash === "string") entry.canonicalHash = row.canonicalHash;
+  if (typeof row.issuer === "string") entry.issuer = row.issuer;
   if (typeof row.syncHash === "string") entry.syncHash = row.syncHash;
   if (typeof row.result === "string") entry.result = JSON.parse(row.result);
   return [String(row.commandId), entry];
@@ -407,6 +411,7 @@ export class Neo4jDurability {
       const session = this.session(true);
       try {
         await session.executeWrite(async (tx) => {
+          if (batch.some(unit => unit.kind !== "commit")) await rejectIfWriteFenced(tx, this.store);
           for (const unit of batch) await this.write(tx, unit);
         });
       } catch (error) {
