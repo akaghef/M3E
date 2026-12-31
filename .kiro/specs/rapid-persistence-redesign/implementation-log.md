@@ -51,9 +51,9 @@
 
 ### 2026-12-31 応答を失った編集を pull で競合扱いするか再適用する
 
-bug: Codex が試験用 Neo4j の remote と三つの local で確認。A の確定または実差分なしの応答を失い、B が同じ欄を変更してから A が pull すると、別値なら A の処理済み Command が conflicts に移り、元の値なら A の古い編集が再び working store に現れる。C は B と同じ値を取り込む。A が同じ ID で先に push すると元の結果が返る。
+bug[fixed 2026-12-31]: Codex が試験用 Neo4j の remote と三つの local で確認。A の確定または実差分なしの応答を失い、B が同じ欄を変更してから A が pull すると、別値なら A の処理済み Command が conflicts に移り、元の値なら A の古い編集が再び working store に現れる。C は B と同じ値を取り込む。A が同じ ID で先に push すると元の結果が返る。
 
-[local.ts の rebase](../../../beta/src/node/sync/local.ts#L442-L464)が結果不明を未送信と同じく再評価するため。[再現手順と受入条件](multi-device-requirements.md#reproduce)へ反映。製品は未対応。
+[local.ts の rebase](../../../beta/src/node/sync/local.ts#L485-L505)で処理済みか不明な編集を再評価していた。基点が進んだら当該編集と依存する後続を保留し、元の ID を維持して手動 push で解決する。別欄への編集は反映する。pull 先行、再起動、再 clone、同一 ID の再送を[通常の回帰試験](../../../beta/tests/unit/local_sync_store.test.ts#L992-L1064)で確認。[再現手順と受入条件](multi-device-requirements.md#reproduce)
 
 ### 2026-12-30 複数選択の二重処理と Undo の競合
 

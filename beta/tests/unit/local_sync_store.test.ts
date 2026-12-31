@@ -991,8 +991,9 @@ test("fenced Undo rechecks its remote keys against Neo4j even though the request
 
 // One real remote and three independent stores. Only the transport drops the
 // response. Capture the remote's actual decision before the simulated loss.
-async function lostPushReply(result: "committed" | "no-op", first: "push" | "pull", next = "Y") {
-  const a = await client("a"), b = await client("b"), c = await client("c");
+async function lostPushReply(result: "committed" | "no-op", first: "push" | "pull" | "reclone", next = "Y") {
+  let a = await client("a");
+  const b = await client("b"), c = await client("c");
   const base = remote().seq();
   change(a.store(), "X");
   const id = entries("a")[0].commandId;
@@ -1018,15 +1019,26 @@ async function lostPushReply(result: "committed" | "no-op", first: "push" | "pul
   await b.push(() => {});
   await c.pull(() => {});
   expect([remote(), b.store(), c.store()].map(s => mapText(s))).toEqual([next, next, next]);
-  if (first === "pull") {
-    await a.pull(() => {});
+  if (first !== "push") {
+    if (first === "reclone") {
+      transform = (url, body) => url.pathname === "/api/sync/pull"
+        ? { ...remote().syncIdentity(), reclone: true, snapshotSeq: remote().seq() } : body;
+    }
+    expect(await a.pull(() => {})).toMatchObject({ recloned: first === "reclone" });
+    transform = (_url, body) => body;
     expect.soft(a.conflictList().map(row => row.entry.commandId)).not.toContain(id);
     expect.soft(mapText(a.store())).toBe(next);
+    expect(entries("a").map(e => e.commandId)).toEqual([id]);
+    expect(await a.status()).toMatchObject({ outcomeUnknown: 1, conflicts: 0 });
+    await a.close();
+    devices.splice(devices.indexOf(a), 1);
+    a = await client("a");
+    expect(mapText(a.store())).toBe(next);
+    expect(entries("a").map(e => e.commandId)).toEqual([id]);
   }
   const retry = await a.push(() => {});
-  if (first === "push") {
-    expect(retry).toMatchObject({ sent: 1, committed: result === "committed" ? 1 : 0, noOp: result === "no-op" ? 1 : 0 });
-  }
+  expect(retry).toMatchObject({ sent: 1, committed: result === "committed" ? 1 : 0, noOp: result === "no-op" ? 1 : 0 });
+  expect(await a.status()).toMatchObject({ outcomeUnknown: 0 });
   expect(a.conflictList()).toHaveLength(0);
   expect(entries("a")).toHaveLength(0);
   expect(mapText(a.store())).toBe(next);
@@ -1039,13 +1051,37 @@ test.each(remoteResults)("three locals: retry after lost %s reply and another wr
   await lostPushReply(result, "push");
 });
 
-// Open failures from multi-device-requirements.md. Run separately from the
-// retry-first controls. Move into the regular suite when fixing pull/rebase.
-if (process.env.M3E_DIAGNOSE_PULL_FIRST === "1") {
-  test.each(remoteResults)("three locals: pull after lost %s reply and another write", async result => {
-    await lostPushReply(result, "pull");
+test.each(remoteResults)("three locals: pull after lost %s reply and another write", async result => {
+  await lostPushReply(result, "pull");
+});
+test.each(remoteResults)("three locals: pull after lost %s reply and restoration of the old value", async result => {
+  await lostPushReply(result, "pull", "Root");
+});
+
+test.each(remoteResults)("three locals: reclone after lost %s reply and another write", async result => {
+  await lostPushReply(result, "reclone");
+});
+
+test("an interrupted push is not committed by pull; a dependent edit waits and an unrelated field survives", async () => {
+  const a = await client();
+  change(a.store(), "X");
+  const id = entries("local")[0].commandId;
+  vi.stubGlobal("fetch", async (url: URL, options: RequestInit = {}) => {
+    if (url.pathname === "/api/sync/push") throw new TypeError("unconfirmed delivery");
+    return serve(url, options);
   });
-  test.each(remoteResults)("three locals: pull after lost %s reply and restoration of the old value", async result => {
-    await lostPushReply(result, "pull", "Root");
-  });
-}
+  await expect(a.push(() => {})).rejects.toMatchObject({ code: "REMOTE_UNREACHABLE" });
+  change(a.store(), "Y");
+  const state = a.store().getMapRow("map").state;
+  state.nodes.root.collapsed = true;
+  expect(a.store().saveWholeMap("map", state, "human")).toMatchObject({ ok: true });
+  vi.stubGlobal("fetch", serve);
+  change(remote(), "other");
+  await a.pull(() => {});
+  expect(mapText(remote())).toBe("other");
+  expect(mapText(a.store())).toBe("other");
+  expect(a.store().getMapRow("map").state.nodes.root.collapsed).toBe(true);
+  expect(a.conflictList()).toEqual([]);
+  expect(entries("local")[0].commandId).toBe(id);
+  expect(await a.status()).toMatchObject({ outcomeUnknown: 1, waitingForResult: 1 });
+});

@@ -358,6 +358,39 @@ describe("local sync with isolated viewer processes", () => {
     expect(outbox(dir)).toEqual(waiting);
   });
 
+  test("an acknowledged edit with a lost response stays out of the viewer after another client restores the value", async () => {
+    const remote = await viewer(await seed("remote"));
+    let lost = false;
+    const proxied = await relay(remote.origin, (url, body) => {
+      if (!lost && url.pathname === "/api/sync/push" && body.results[0]?.status === "committed") {
+        lost = true;
+        throw new Error("drop after remote commit");
+      }
+      return body;
+    });
+    const dir = path.join(temp, "a");
+    const a = (await viewer(dir, proxied)).origin;
+    const b = (await viewer(path.join(temp, "b"), remote.origin)).origin;
+    const c = (await viewer(path.join(temp, "c"), remote.origin)).origin;
+    const start = (await status(a)).confirmedSeq;
+    await edit(a, "main-root", "X");
+    const id = outbox(dir)[0].commandId;
+    expect((await call(a, "/api/sync/local/push", "POST")).status).toBeGreaterThanOrEqual(400);
+    expect(lost).toBe(true);
+    await pull(b);
+    expect(await mapText(b)).toBe("X");
+    await edit(b, "main-root", "Root");
+    await push(b);
+    await pull(c);
+    await pull(a);
+    for (const origin of [remote.origin, a, b, c]) expect(await mapText(origin)).toBe("Root");
+    expect(await status(a)).toMatchObject({ outcomeUnknown: 1, conflicts: 0 });
+    expect(outbox(dir).map(e => e.commandId)).toEqual([id]);
+    expect(await push(a)).toMatchObject({ committed: 1, confirmedSeq: start + 2 });
+    expect(await mapText(a)).toBe("Root");
+    expect(outbox(dir)).toEqual([]);
+  }, 90000);
+
   test("leaves an unacknowledged push pending, retries with its Command ID, and handles a durable no-op", async () => {
     const remote = await viewer(await seed("remote"));
     let hideResult = true;

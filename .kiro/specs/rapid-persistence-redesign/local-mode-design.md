@@ -64,11 +64,13 @@ proxy などが batch を 413 で拒否したときは、同じ push 内の batc
 
 1. `GET /api/sync/pull?after=<confirmedSeq>` に `workspaceId`・`historyId`・`epoch` を付けて要求する。応答も同じ三つを返し、local は食い違えば取り込まない。
 2. 返った journal の行を seq の連続を確かめてから Neo4j の confirmed 用 store に transaction で保存・適用する（R5.4：確定時の変更をそのまま再生し、merge 規則で再判定しない）。
-3. working store をその場で rebase する（[同期の思想](sync-principles.md)の「手間は変化分に比例させる」）。基点より後に pending が変えた record と、届いた行が変えた record だけを confirmed の値に戻し（`local-rebase` の変更を working store の Neo4j の transaction で保存する）、pending を順に commit し直す。載らない pending（前提が崩れたもの）は conflicts に移す。手間は届いた行と pending に比例し、workspace の大きさに依らない。届いた行が無く、pending も変わっていなければ何もしない。途中で失敗したら基点を消し、次の pull か起動で全体を作り直す。
+3. working store をその場で rebase する（[同期の思想](sync-principles.md)の「手間は変化分に比例させる」）。基点より後に pending が変えた record と、届いた行が変えた record だけを confirmed の値に戻し（`local-rebase` の変更を working store の Neo4j の transaction で保存する）、下記の保留分を除いて pending を順に commit し直す。再評価したうち前提が崩れたものを conflicts に移す。手間は届いた行と pending に比例し、workspace の大きさに依らない。届いた行が無く、pending も変わっていなければ何もしない。途中で失敗したら基点を消し、次の pull か起動で全体を作り直す。
 4. viewer に map の更新を通知する（既存の watch / SSE）。
 5. remote が `reclone` を返した場合（保持期間切れ）：outbox と conflicts を保ったまま clone し直し、Neo4j の別の `ws` に working store を全体から作り直して入れ替える（Δ が全体なので全体に比例してよい）。
 
 起動時は、基点が working store の journal と outbox に合っていれば、working store をそのまま開き、止まっている間に届いた行だけを 3 と同じく rebase する。合わなければ（初回、作り直しの途中で止まった、など）全体から作り直す。
+
+confirmed が Command 作成時の基点を越えた場合、結果不明の Command を通常の replay から外す。旧形式で送信歴が分からない場合も同様。後続は同じ欄、作成・削除対象、map 操作、Undo の対象に依存するものを推移的に保留する。起動と再 clone でも同じ判定を使う。元の ID と本文を outbox に残し、明示的な push で remote の結果を回収する。基点が進む前の編集中の表示は維持する。[障害例](multi-device-requirements.md#reproduce)
 
 ## 6. workspace と世代の照合（fencing）
 
@@ -78,11 +80,13 @@ proxy などが batch を 413 で拒否したときは、同じ push 内の batc
 
 ## 7. 同期状態（viewer）
 
-- `GET /api/sync/local/status` → `{mode: "local", remote: {origin, state: "ok" | "unreachable" | "refused"}, push: {state: "idle"} | {state: "blocked", code, commandId, mapName, intent, reason, bytes, limitBytes?}, unsent, conflicts, confirmedSeq, lastPushAt, lastPullAt}`。remote モードの server は `{mode: "remote"}`。`push` は transport の状態で、接続状態と独立する。`commandId` は診断用であり GUI の通常表示には使わない。
+- `GET /api/sync/local/status` → `{mode: "local", remote: {origin, state: "ok" | "unreachable" | "refused"}, push: {state: "idle"} | {state: "blocked", code, commandId, mapName, intent, reason, bytes, limitBytes?}, unsent, outcomeUnknown, waitingForResult, conflicts, confirmedSeq, lastPushAt, lastPullAt}`。remote モードの server は `{mode: "remote"}`。`push` は transport の状態で、接続状態と独立する。`commandId` は診断用であり GUI の通常表示には使わない。
 - `POST /api/sync/local/push`・`POST /api/sync/local/pull` → 上の手順を実行し、結果の要約（送った件数、確定、conflict、取り込んだ行数）を返す。
 - `GET /api/sync/local/conflicts` → 保全した entry の一覧（map 名・intent・理由・時刻）。
 - viewer：toolbar に同期状態（接続状態・未送信件数・競合件数）と Push / Pull のボタン。表示に ID を出さない。
 - 接続状態と未送信件数は独立に表示する（R1.1）。
+
+互換性のため API の `unsent` は競合を除く pending の総数を返す。内数の `outcomeUnknown` は処理結果が不明な送信対象、`waitingForResult` は結果待ちで保留した未送信分。viewer は両方を引いた未送信数と二つの内訳を示す。送信対象に選んだことは POST が始まった証明にならない。手動同期の前に始めた状態取得の応答で新しい表示を上書きしない。
 
 ## 8. 受入条件（判定は orchestrator が持つ）
 

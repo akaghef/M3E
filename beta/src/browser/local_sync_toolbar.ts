@@ -3,6 +3,8 @@ interface LocalSyncStatus {
   mode: "local";
   remote: { state: "ok" | "unreachable" | "refused" };
   unsent: number;
+  outcomeUnknown?: number;
+  waitingForResult?: number;
   conflicts: number;
 }
 
@@ -41,27 +43,35 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
   mount();
 
   let busy = false;
-  let refreshing = false;
+  let revision = 0;
   let latest = initial;
   // Why the last push or pull failed. It stays until the next one, so that it can be read.
   let failure = "";
   const render = (message = failure) => {
-    state.textContent = `${connectionText[latest.remote.state]} · ${latest.unsent} unsent · ${latest.conflicts} conflicts${message}`;
+    const unknown = latest.outcomeUnknown ?? 0;
+    const waiting = latest.waitingForResult ?? 0;
+    const details = (unknown ? ` · ${unknown} outcome unknown` : "") + (waiting ? ` · ${waiting} waiting` : "");
+    state.textContent = `${connectionText[latest.remote.state]} · ${latest.unsent - unknown - waiting} unsent${details} · ${latest.conflicts} conflicts${message}`;
   };
+  let checking = false;
   const refresh = async (message?: string) => {
-    if (refreshing) return;
-    refreshing = true;
+    // A status request predating a manual sync must not overwrite its result.
+    const request = ++revision;
+    checking = true;
     try {
-      latest = await readStatus() ?? latest;
+      const status = await readStatus();
+      if (request !== revision) return;
+      latest = status ?? latest;
       render(message);
     } catch {
-      render(" · Status unavailable");
+      if (request === revision) render(" · Status unavailable");
     } finally {
-      refreshing = false;
+      if (request === revision) checking = false;
     }
   };
   const run = async (action: "push" | "pull") => {
     if (busy) return;
+    ++revision;
     busy = push.disabled = pull.disabled = true;
     failure = "";
     let message: string | undefined;
@@ -86,7 +96,7 @@ export async function addLocalSyncToolbar(toolbar: HTMLElement, prepare: () => P
   pull.addEventListener("click", () => void run("pull"));
   render();
   const timer = window.setInterval(() => {
-    if (!busy && !document.hidden) void refresh();
+    if (!busy && !checking && !document.hidden) void refresh();
   }, 3000);
   window.addEventListener("pagehide", () => window.clearInterval(timer), { once: true });
 }

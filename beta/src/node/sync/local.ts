@@ -17,6 +17,45 @@ import { squashUnsent } from "./outbox_squash";
 import type { PushResultItem } from "./push";
 import { LocalSyncError, request } from "./remote_request";
 
+/**
+ * After confirmed advances, replaying a possibly delivered Command is unsafe:
+ * another writer may already have replaced its effect, even with its old value.
+ * Leave it in the durable outbox for explicit same-ID push. A change authored
+ * on this very prefix still has the local presentation the user edited.
+ *
+ * Hold later edits of the same fields transitively. A create/delete blocks the
+ * whole record, a map operation can also change the map ID. No workspace scan.
+ */
+function heldForReplay(entries: OutboxEntry[], through: number): Set<string> {
+  const held = new Set<string>();
+  const maps = new Set<string>(), touchedMaps = new Set<string>();
+  const records = new Set<string>(), touchedRecords = new Set<string>(), fields = new Set<string>();
+  for (const entry of entries) {
+    if (entry.baseSeq >= through || (entry.attempted === false && held.size === 0)) continue;
+    const ids = entry.mapOp === "rename" ? [entry.mapId, entry.newMapId] : [entry.mapId];
+    const changes = entry.command.changes.map(c => ({
+      key: JSON.stringify([entry.mapId, c.kind, c.key]),
+      names: c.op === "update" ? Object.keys({ ...c.before, ...c.after }) : null,
+    }));
+    const depends = ids.some(id => maps.has(id) || (entry.mapOp && touchedMaps.has(id)))
+      || (entry.command.undoOf && held.has(entry.command.undoOf))
+      || changes.some(({ key, names }) => records.has(key)
+        || (names ? names.some(name => fields.has(JSON.stringify([key, name]))) : touchedRecords.has(key)));
+    if (entry.attempted === false && !depends) continue;
+    held.add(entry.commandId);
+    for (const id of ids) {
+      touchedMaps.add(id);
+      if (entry.mapOp) maps.add(id);
+    }
+    for (const { key, names } of changes) {
+      touchedRecords.add(key);
+      if (!names) records.add(key);
+      else for (const name of names) fields.add(JSON.stringify([key, name]));
+    }
+  }
+  return held;
+}
+
 interface RemoteMetadata extends SyncIdentity {
   origin: string;
   confirmedSeq: number;
@@ -369,10 +408,13 @@ export class LocalSync {
     });
   }
 
-  /** Commit pending Commands on the working store in order; a refused one becomes a conflict. */
-  private replay(store: RecordWorkspaceStore, entries: OutboxEntry[]): void {
+  /** Re-evaluate only pending edits whose outcome is safe to compute locally. */
+  private replay(store: RecordWorkspaceStore, entries: OutboxEntry[], start = 0): void {
     const failed: OutboxRejection[] = [];
-    for (const entry of entries) {
+    const held = heldForReplay(entries, this.confirmed.seq());
+    for (let index = start; index < entries.length; index++) {
+      const entry = entries[index]!;
+      if (held.has(entry.commandId)) continue;
       const result = store.commitSyncCommand(pushEnvelopePayload(entry), outboxIssuer(entry));
       if (!result.ok) failed.push({ entry, code: result.code, message: result.message });
     }
@@ -510,8 +552,8 @@ export class LocalSync {
         this.committedSinceBase.push({ mapId: line.mapId, commandId: line.commandId!, newMapId: line.newMapId });
       }
       // A Command written to the outbox before a stop that came before its local commit.
-      if (matched) this.replay(store, expected.slice(next));
-      else this.pendingChanged = true; // A squash changed IDs; rebase only the tracked delta.
+      if (matched && delta.length === 0) this.replay(store, expected, next);
+      else this.pendingChanged = true; // Rebase before retrying when confirmed advanced or a squash changed IDs.
       await settled(store);
       this.captureInto(store);
       if (delta.length > 0 || this.pendingChanged) await this.rebase(delta);
@@ -572,9 +614,12 @@ export class LocalSync {
       const { confirmedSeq, lastPushAt, lastPullAt } = this.metadata;
       const pending = this.pending();
       const blocked = this.metadata.pushBlocked;
+      const held = heldForReplay(pending, confirmedSeq);
       return {
         mode: "local", remote: { origin: this.origin, state: this.remoteState },
-        unsent: pending.length,
+        unsent: pending.length, // Total for clients using the original status contract.
+        outcomeUnknown: pending.filter(e => e.attempted !== false).length,
+        waitingForResult: pending.filter(e => e.attempted === false && held.has(e.commandId)).length,
         push: blocked && pending.some((entry) => entry.commandId === blocked.commandId) ? blocked : { state: "idle" },
         conflicts: this.conflicts.size, confirmedSeq, lastPushAt, lastPullAt,
       };
