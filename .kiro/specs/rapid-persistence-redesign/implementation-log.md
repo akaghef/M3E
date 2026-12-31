@@ -49,6 +49,12 @@
 
 ## 記録
 
+### 2026-12-31 応答を失った編集を pull で競合扱いするか再適用する
+
+bug: Codex が試験用 Neo4j の remote と三つの local で確認。A の確定または実差分なしの応答を失い、B が同じ欄を変更してから A が pull すると、別値なら A の処理済み Command が conflicts に移り、元の値なら A の古い編集が再び working store に現れる。C は B と同じ値を取り込む。A が同じ ID で先に push すると元の結果が返る。
+
+[local.ts の rebase](../../../beta/src/node/sync/local.ts#L442-L464)が結果不明を未送信と同じく再評価するため。[再現手順と受入条件](multi-device-requirements.md#reproduce)へ反映。製品は未対応。
+
 ### 2026-12-30 複数選択の二重処理と Undo の競合
 
 bug[fixed 2026-12-30]: viewer は選択された親しか調べず、祖先と孫を選ぶと孫も別に移動した。group は個々の移動を履歴に残していた。Codex が祖先をたどって木の順序で対象を確定し、兄弟の group を一つの履歴にまとめた。

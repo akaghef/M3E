@@ -2,6 +2,8 @@
 
 起点は 2026-12-26 の「M3E 操作の分子：Before / After 一覧」。リポジトリのルートで `git show b15b2b37:output/m3e-operation-molecules.html` とすると、退避した一覧の図と表を読める。[操作の代数の要件](operation-algebra-requirements.md) の決定を適用し、[一覧の分子と原子](operation_molecules.als)、[操作前後の具体例](molecule_examples.als)、[複数選択](selection.als)、[並行編集](tree_edits.als)、[Undo](undo.als) を照合する。実行は `node scripts/ops/pstack-alloy.mjs check`。
 
+OPA1 の本文変更を、複数の local と一つの remote の間で再送・取り込みする検査は[多数端末の連携](multi-device-requirements.md#alloy)にある。上のコマンドで一緒に検査する。
+
 ## 一覧のどこを検査するか
 
 | 一覧 | 分子 | 例で変えるもの | 原子への展開 |

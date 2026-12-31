@@ -988,3 +988,64 @@ test("fenced Undo rechecks its remote keys against Neo4j even though the request
   expect(await push(undo)).toMatchObject({status:"conflict"});
   expect(mapText(store)).toBe("External");
 });
+
+// One real remote and three independent stores. Only the transport drops the
+// response. Capture the remote's actual decision before the simulated loss.
+async function lostPushReply(result: "committed" | "no-op", first: "push" | "pull", next = "Y") {
+  const a = await client("a"), b = await client("b"), c = await client("c");
+  const base = remote().seq();
+  change(a.store(), "X");
+  const id = entries("a")[0].commandId;
+  if (result === "no-op") {
+    change(b.store(), "X");
+    await b.push(() => {});
+  }
+  let receipt: unknown;
+  vi.stubGlobal("fetch", async (url: URL, options: RequestInit = {}) => {
+    const response = await serve(url, options);
+    if (url.pathname === "/api/sync/push") {
+      receipt = (await response.json()).results[0];
+      throw new TypeError("lost after durable response");
+    }
+    return response;
+  });
+  await expect(a.push(() => {})).rejects.toBeDefined();
+  vi.stubGlobal("fetch", serve);
+  expect(receipt).toMatchObject({ commandId: id, status: result });
+  expect(entries("a").map(e => e.commandId)).toEqual([id]);
+  await b.pull(() => {});
+  change(b.store(), next);
+  await b.push(() => {});
+  await c.pull(() => {});
+  expect([remote(), b.store(), c.store()].map(s => mapText(s))).toEqual([next, next, next]);
+  if (first === "pull") {
+    await a.pull(() => {});
+    expect.soft(a.conflictList().map(row => row.entry.commandId)).not.toContain(id);
+    expect.soft(mapText(a.store())).toBe(next);
+  }
+  const retry = await a.push(() => {});
+  if (first === "push") {
+    expect(retry).toMatchObject({ sent: 1, committed: result === "committed" ? 1 : 0, noOp: result === "no-op" ? 1 : 0 });
+  }
+  expect(a.conflictList()).toHaveLength(0);
+  expect(entries("a")).toHaveLength(0);
+  expect(mapText(a.store())).toBe(next);
+  expect(remote().seq()).toBe(base + 2);
+  expect(remote().journalLinesAfter(base)!.filter(row => row.commandId === id)).toHaveLength(result === "committed" ? 1 : 0);
+}
+
+const remoteResults = ["committed", "no-op"] as const;
+test.each(remoteResults)("three locals: retry after lost %s reply and another write", async result => {
+  await lostPushReply(result, "push");
+});
+
+// Open failures from multi-device-requirements.md. Run separately from the
+// retry-first controls. Move into the regular suite when fixing pull/rebase.
+if (process.env.M3E_DIAGNOSE_PULL_FIRST === "1") {
+  test.each(remoteResults)("three locals: pull after lost %s reply and another write", async result => {
+    await lostPushReply(result, "pull");
+  });
+  test.each(remoteResults)("three locals: pull after lost %s reply and restoration of the old value", async result => {
+    await lostPushReply(result, "pull", "Root");
+  });
+}

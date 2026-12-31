@@ -196,9 +196,15 @@ function example(model: string, scenario: string) {
     tuple => Array.from(tuple.children, atom => atom.getAttribute("label")!.replace(/^.*\//, "").replace(/\$0$/, "")));
 }
 
-function properties(model: string, checks: string[], examples: string[]) {
+function properties(model: string, checks: string[], examples: string[], negativeControls: string[] = []) {
   const receipt = explore(model);
-  expect(Object.keys(receipt).sort()).toEqual([...checks, ...examples].sort());
+  expect(Object.keys(receipt).sort()).toEqual([...checks, ...examples, ...negativeControls].sort());
+  // A weak rule must actually break. Keep these controls separate from the
+  // guarantees, so a missing counterexample or a vacuous run fails the test.
+  for (const name of negativeControls) {
+    expect(receipt[name].type).toBe("check");
+    expect(receipt[name].solution, name + ": expected a counterexample").toHaveLength(1);
+  }
   for (const check of checks) {
     expect(receipt[check].type).toBe("check");
     expect(receipt[check].solution ?? [], check).toHaveLength(0);
@@ -208,6 +214,28 @@ function properties(model: string, checks: string[], examples: string[]) {
     expect(receipt[name].solution, name).toHaveLength(1);
   }
 }
+
+test("Alloy: lost receipts, ABA, independent prefixes and conditional convergence", () => {
+  properties("multi_device", ["SafeReceipt", "SafeEcho", "SingleCommit", "Prefix", "CatchUp"],
+    ["legacyWrite", "legacyNoOp", "retryAfterChange", "threeWriters", "disconnected", "safelyRefused", "safeNoOp", "restored"],
+    ["LegacyReceipt", "LegacyEcho"]);
+});
+
+test("Alloy: a fixed set of devices with partial, stale and ambiguous observations", () => {
+  properties("device_observation", ["SoundCoverage", "NoSubstitution"],
+    ["missingPeer", "rotatedKey", "partialScope", "staleAndDenied", "sameNames"],
+    ["VisibleIsEnough", "SameNameIsEnough"]);
+});
+
+test("Alloy: remote replacement across a partition and a restart", () => {
+  properties("remote_fence", ["NoOldWriter", "Misrouted"],
+    ["splitBrain", "restartAfterFence"], ["MatchingTuple", "OneStop"]);
+});
+
+test("Alloy: closing a shared request and sending its reply are distinct effects", () => {
+  properties("shared_action", ["ReservedEffect", "Finality"],
+    ["twoReplies", "laggingDisplay", "lateSnapshot"], ["LedgerAlone"]);
+});
 
 const selections = ["nestedSelection", "twoRoots", "mixedParents", "wouldCycle", "selectAllFields", "multiScope"];
 const undos = ["undoBoth", "undoOtherField", "undoPartialConflict", "undoABA", "undoNoEvidence",
