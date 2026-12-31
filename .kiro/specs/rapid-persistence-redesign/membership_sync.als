@@ -27,7 +27,8 @@ sig Registration {
   host: one Host,
   label: one Name,
   gen: one Gen,
-  role: one Role
+  role: one Role,
+  projection: some Scope
 }
 
 abstract sig Era {}
@@ -38,7 +39,7 @@ abstract sig Rule {}
 // NameCredit: a live same-name registration inherits the other's report.
 // OldGrant: reconnect authorizes from the grant captured at disconnect.
 // OnePiece: one incorporated fragment publishes the change.
-one sig NameCredit, OldGrant, OnePiece, Proposed extends Rule {}
+one sig NameCredit, OldGrant, OnePiece, MixEras, Proposed extends Rule {}
 one sig Protocol { rule: one Rule }
 
 sig Step {
@@ -78,7 +79,7 @@ fun reached[s: Step]: set Registration {
       (some q: Registration | q.label = r.label and q.(s.seen) = Now and Change.parts in q.(s.got))
     else
       (r in cohort and r in s.published and r.(s.seen) = Now and
-        Change.parts in r.(s.got) and Change.parts in r.(s.grant))) }
+        r.projection in r.(s.got) and r.projection in r.(s.grant))) }
 }
 
 fact Steps {
@@ -88,7 +89,7 @@ fact Steps {
     s0.era = Past
     some s0.live and s0.live.role = Editor
     s0.link = s0.live
-    s0.grant = s0.live -> Scope
+    s0.grant = s0.live <: projection
     no s0.snap and no s0.got and no s0.seen
     no s0.box and no s0.committed and no s0.published
   }
@@ -100,7 +101,9 @@ fact Steps {
       s.era = Past and t.era = Now
       t.live = s.live and t.link = s.link
       t.grant = s.grant and t.snap = s.snap
-      t.got = s.got and t.seen = s.seen
+      // Preserve the previous report but never pool fragments across versions.
+      t.got = (Protocol.rule = MixEras => s.got else none -> none)
+      t.seen = s.seen
       t.box = s.box and t.committed = s.committed and t.published = s.published
     }
     t.event != Advance implies let r = t.who {
@@ -110,7 +113,7 @@ fact Steps {
         no p: tick/prevs[t] | p.who = r
         no q: s.live | q.host = r.host
         t.live = s.live + r and t.link = s.link + r
-        t.grant = s.grant + (r -> Scope)
+        t.grant = s.grant + (r -> r.projection)
         t.era = s.era and t.snap = s.snap and t.got = s.got and t.seen = s.seen
         t.box = s.box and t.committed = s.committed and t.published = s.published
       }
@@ -138,7 +141,7 @@ fact Steps {
         no p: tick/prevs[t] | p.who = r
         no q: s.live | q.host = r.host
         t.live = s.live + r and t.link = s.link + r
-        t.grant = s.grant + (r -> Scope)
+        t.grant = s.grant + (r -> r.projection)
         t.era = s.era and t.snap = s.snap and t.box = s.box and t.committed = s.committed
         // The weak rule copies the lost registration's report onto the new one.
         t.got = (Protocol.rule = NameCredit => s.got + (r -> old.(s.got)) else s.got)
@@ -169,7 +172,7 @@ fact Steps {
         let ok = (Protocol.rule = OldGrant =>
               t.piece in r.(s.snap) + r.(s.grant) else t.piece in r.(s.grant)),
             held = r.(s.got) + (ok => t.piece else none),
-            stamp = ok and (Protocol.rule = OnePiece => some held else Change.parts in held) {
+            stamp = ok and (Protocol.rule = OnePiece => some held else r.projection in held) {
           t.got = (ok => s.got + (r -> t.piece) else s.got)
           t.seen = (stamp => s.seen ++ (r -> t.era) else s.seen)
           // Publication is per registration. OnePiece does it from the first
@@ -201,7 +204,7 @@ fact Steps {
 
 assert StaleBinding {
   // A same-name registration is not reached on another registration's report.
-  Protocol.rule = NameCredit implies all s: Step, r: reached[s], x: Change.parts |
+  Protocol.rule = NameCredit implies all s: Step, r: reached[s], x: r.projection |
     some t: tick/prevs[s] + s | t.event = Deliver and t.who = r and t.piece = x
 }
 assert StalePermission {
@@ -214,7 +217,7 @@ assert StalePermission {
 }
 assert PartialPublication {
   Protocol.rule = OnePiece implies all s: Step, r: s.published |
-    Change.parts in r.(s.got)
+    r.projection in r.(s.got)
 }
 
 // --- Proposed rule. ---
@@ -237,8 +240,8 @@ assert OwnReport {
 }
 assert NoFalseCredit {
   Protocol.rule = Proposed implies all s: Step, r: reached[s] |
-    r in cohort and all x: Change.parts | some t: tick/prevs[s] + s |
-      t.event = Deliver and t.who = r and t.piece = x
+    r in cohort and all x: r.projection | some t: tick/prevs[s] + s |
+      t.event = Deliver and t.who = r and t.piece = x and t.era = s.era
 }
 assert RevocationHolds {
   Protocol.rule = Proposed implies all t: Step - tick/first |
@@ -256,9 +259,15 @@ assert LocalNotRemote {
       t.event = Commit and r not in s.link implies
         t.committed = s.committed and some r and r in t.box
 }
+pred oneVersion {
+  all s: Step, r: s.published, x: r.projection |
+    some t: tick/prevs[s] + s | t.event = Deliver and t.era = s.era and t.who = r and t.piece = x
+}
+assert CrossVersion { Protocol.rule = MixEras implies oneVersion }
+assert CurrentProjection { Protocol.rule = Proposed implies oneVersion }
 assert AtomicPublish {
   Protocol.rule = Proposed implies all s: Step, r: s.published |
-    r in s.live and r.(s.seen) = Now and s.era = Now and Change.parts in r.(s.got)
+    r in s.live and r.(s.seen) = Now and s.era = Now and r.projection in r.(s.got)
 }
 assert NoFalseProgress {
   Protocol.rule = Proposed implies all s: Step {
@@ -346,7 +355,7 @@ staleReport: run {
   Protocol.rule = Proposed and one cohort
   some r: cohort {
     r in tick/last.link
-    Change.parts in r.(tick/last.got) and r.(tick/last.seen) = Past
+    Change.parts in r.(tick/prev[tick/last].got) and r.(tick/last.seen) = Past
     tick/last.era = Now and r not in tick/last.published and r not in reached[tick/last]
   }
 } for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 4 Step
@@ -361,6 +370,14 @@ readerJoined: run {
   }
 } for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step
 
+restrictedScope: run {
+  Protocol.rule = Proposed
+  some r: cohort | one r.projection and r in reached[tick/last] and
+    r.(tick/last.got) = r.projection and
+    some t: Step | t.event = Deliver and t.who = r and t.piece not in r.projection
+} for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step
+check CrossVersion for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step expect 1
+check CurrentProjection for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step
 check StaleBinding for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step expect 1
 check StalePermission for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step expect 1
 check PartialPublication for exactly 2 Registration, exactly 2 Scope, exactly 2 Host, exactly 2 Name, exactly 2 Gen, exactly 6 Step expect 1

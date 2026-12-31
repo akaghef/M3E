@@ -237,6 +237,33 @@ test("Alloy: closing a shared request and sending its reply are distinct effects
     ["twoReplies", "laggingDisplay", "lateSnapshot"], ["LedgerAlone"]);
 });
 
+test("Alloy: batches, delivery failures, revocation and remote replacement", () => {
+  properties("batch_transport", ["SafeTransport"],
+    ["partialBatch", "dependentReleased", "lostRevokedAndSwitched", "reordered",
+      "lostAcrossSwitch", "otherDeviceProgress", "recoveredProof"],
+    ["BatchAck", "WithoutDedup", "OldPacket", "OldPermission"]);
+});
+
+test("Alloy: distinct workspaces, missing and out-of-order viewer notices", () => {
+  properties("workspace_view", ["ViewSafety"], ["missingNotice", "reverseNotices", "isolatedRefusal"],
+    ["GlobalCache", "PullMeansDrawn", "OldNotice"]);
+});
+
+test("Alloy: membership, current grant and atomic publication of a scoped change", () => {
+  properties("membership_sync", ["FrozenCohort", "OwnReport", "NoFalseCredit", "RevocationHolds",
+    "LocalNotRemote", "AtomicPublish", "NoFalseProgress", "IdempotentFragment", "ReaderNotTarget", "CurrentProjection"],
+    ["bothScopes", "rejoinSame", "sameNameReplacement", "revokedReconnect", "fragmentThenWhole",
+      "staleReport", "readerJoined", "restrictedScope"],
+    ["StaleBinding", "StalePermission", "PartialPublication", "CrossVersion"]);
+});
+
+test("Alloy: each gallery Command keeps its result on redelivery and Undo respects peer writes", () => {
+  const examples = Object.keys(gallery).map(k => "reach" + (k === "set" ? "SetField" : k[0].toUpperCase() + k.slice(1)));
+  properties("operation_sync", ["SafeReceipt", "SafeUndo", "WholeCommandConflict", "GroupedAtomicity"],
+    [...examples, "validUndo", "competingMove", "undoAfterMove", "redeliverAfterDelete", "peerNoOp", "abaRefusesUndo"],
+    ["NaiveReplay", "BlindUndo"]);
+}, 90000);
+
 const selections = ["nestedSelection", "twoRoots", "mixedParents", "wouldCycle", "selectAllFields", "multiScope"];
 const undos = ["undoBoth", "undoOtherField", "undoPartialConflict", "undoABA", "undoNoEvidence",
   "undoSameValue", "undoPartialNoOp", "undoDeletion", "undoInvalidTree"];
