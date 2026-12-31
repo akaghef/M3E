@@ -156,7 +156,11 @@ A が確定応答を受けた時点では、B の取り込みは未確認であ�
 
 **Beta で実装した処理。** confirmed が作成時の基点を越えたら、[結果不明と依存する後続](../../../beta/src/node/sync/local.ts#L20-L57)を [replay から外す](../../../beta/src/node/sync/local.ts#L411-L423)。同じ欄、作成・削除対象、map 操作、Undo の依存をたどる。無関係な欄は引き続き反映する。基点が進む前の編集中の状態を維持し、元の ID は outbox に残す。解決には同じ remote に対する手動 push を使う。
 
-[ストアの回帰試験](../../../beta/tests/unit/local_sync_store.test.ts#L992-L1087)では確定・実差分なしについて、pull 先行、再起動、再 clone、同一 ID の再送を確認した。[別プロセスの HTTP 試験](../../../beta/tests/unit/local_sync.test.ts#L361-L393)では、同じ Mac 上の remote と三つの local に対して MCP から編集し、確定応答だけを中継で失わせた。B が元に戻した後、A・B・C の map API と remote の値は一致し、再送で確定地点は進まなかった。物理端末や画面の描画結果はこの観測に含まない。
+[ストアの回帰試験](../../../beta/tests/unit/local_sync_store.test.ts#L992-L1087)では確定・実差分なしについて、pull 先行、再起動、再 clone、同一 ID の再送を確認した。[別プロセスの HTTP 試験](../../../beta/tests/unit/local_sync.test.ts#L361-L393)では、同じ Mac 上の remote と三つの local に対して MCP から編集し、確定応答だけを中継で失わせた。B が元に戻した後、A・B・C の map API と remote の値は一致し、再送で確定地点は進まなかった。これは API の観測である。
+
+<a id="viewer-proof"></a>
+
+**開いたままの viewer でも確認した。** 同一 Mac の隔離環境で A の Push の応答を失わせ、B の更新を A の Pull ボタンで取り込んだ。確定済みの編集を B が元に戻す場合は Root、実差分なしの後に B が書き換える場合は Y が A に描画された。いずれも結果不明は1件、競合は0件。A が Push で同じ ID を再送すると本文と確定地点を維持して結果不明が解消した。これは Playwright で行った個別の確認であり、通常 Beta や物理端末間での確認は含まない。
 
 [送信対象の記録](../../../beta/src/node/sync/local.ts#L700-L714)は最初の batch の前に後続分にも `attempted` を立てる。集約の禁止には使えるが、実際の送信の証拠にはならない。[状態表示](local-mode-design.md#L81-L91)は未送信、送信対象だが結果不明、依存による保留、競合に分けた。旧 API の `unsent` は従来どおり競合を除く合計。別端末の取り込みや保留した本文そのものを表示する機能は含まない。
 
