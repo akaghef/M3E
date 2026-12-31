@@ -183,7 +183,8 @@ export async function retireRemote(connection: FenceConnection, store: string): 
   const deadPid = observed.pid === null ? null : String(observed.pid);
   const written = await withSession(connection, true, async (session) => {
     const result = await session.executeWrite((tx) => tx.run(
-      `MATCH (m:Rec {store:$store, kind:"snapshot"})
+      `MATCH (m:Rec {store:$store}) USING INDEX SEEK m:Rec(store, rk)
+       WHERE m.rk STARTS WITH 'snapshot|'
        SET m.lock = true REMOVE m.lock
        WITH m MATCH (h:Rec {store: $store, kind: "snapshot"})
        WHERE h.f_workspaceId = $workspace AND h.f_historyId = $history AND h.f_epoch = $epoch
@@ -340,7 +341,8 @@ export async function prepareActiveRemote(connection: FenceConnection, store: st
     }
     const deadPid = previous === null || previous === pid ? null : String(previous);
     const written = await session.executeWrite((tx) => tx.run(
-      `MATCH (m:Rec {store:$store, kind:"snapshot"})
+      `MATCH (m:Rec {store:$store}) USING INDEX SEEK m:Rec(store, rk)
+       WHERE m.rk STARTS WITH 'snapshot|'
        SET m.lock = true REMOVE m.lock
        WITH m OPTIONAL MATCH (f:${WRITE_FENCE} {store: $store})
        WITH f

@@ -83,7 +83,7 @@ export async function readEngineState(runner: Runner, store: string = DEFAULT_MA
 }
 
 export async function writeMarker(runner: Runner, marker: StoreMarker, store: string = DEFAULT_MARKER): Promise<void> {
-  await rejectIfWriteFenced(runner, store);
+  // Both callers have already locked this store and checked the fence in applyOps in this transaction.
   await runner.run(
     `MERGE (m:${MARKER_LABEL} {name: $store}) SET m.workspaceId = $workspaceId, m.appliedSeq = $appliedSeq`,
     { store, workspaceId: marker.workspaceId, appliedSeq: neo4j.int(marker.appliedSeq) },

@@ -1050,4 +1050,6 @@ todo[done]: TA4 UD1〜3。実行先での競合・効果、PJ08 での版照合�
 
 2027-01-01　[判定と実機の結果](multi-device-requirements.md#remaining)。送信対象の固定は既存の squash 制約を保ち、実際に送信を始めた事実とは別に記録する。旧 remote の隔離と同じデータベースで検証できる計画切替を採用した。OT の実行先は変更していない。
 
+bug[fixed 2027-01-01]: 失効の検査で snapshot を kind だけで絞ると、通常の書込みごとに走査が発生した。既存の (store, rk) 複合インデックスで snapshot の接頭辞を検索し、同じトランザクションの marker 更新での重複検査を除いた。[既存の EXPLAIN 回帰試験](../../../beta/tests/unit/record_store_on_neo4j.test.ts)で変更前の走査と変更後の解消を確認した。
+
 todo: 同じデータベースを共有しない remote の切替、外部操作の一回性を証明できない送信先、端末の媒体を失ったときの管理記録は別に扱う。

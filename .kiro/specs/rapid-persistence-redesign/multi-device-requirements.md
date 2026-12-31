@@ -376,6 +376,10 @@ node node_modules/vitest/vitest.mjs run tests/unit/local_sync_store.test.ts test
 | Windows から子 node を更新し、取り込み前に目標を固定 | 報告前は未確認、古い local の報告後は未到達。pull 後に全画面で更新を確認。目標到達後も B の未送信分は独立して残った |
 | Windows の登録を外してから再接続 | Windows は拒否され、残りの端末は到達済みのまま。登録を戻して B が push し、A と C が pull すると全画面が B の本文になった |
 
+Windows からの変更と再接続後の変更について、3台それぞれの同期表示で、全端末の保存・描画の報告が目標と一致することを確認した。別途 Windows で閲覧専用の資格情報を使った。通常の子 node を指定すると取得は拒否され、scope の起点を指定するとその本文だけが届いた。親 node は含まれず、全体の clone、pull、push はいずれも拒否された。
+
+計画切替は同じ試験用 Neo4j の別 store で検証した。稼働中の旧 remote は失効できず、停止してから失効と昇格を実行した。旧 remote は再起動後も世代の有無を問わず push を拒否した。新 remote は世代を省略した要求と旧世代の要求を拒否し、新世代の要求を確定した。両方を停止して読み直すと変更は新側だけに残っていた。
+
 #### 運用時の入口
 
 既存の単独運用はそのまま使える。端末登録を有効にする場合は専用の同期用 remote で `M3E_SYNC_ROSTER_FILE` に非公開の JSON ファイルを指定する。内容は `workspaceId`、`historyId`、`epoch`、`members`。[型と検証](../../../beta/src/node/sync/cohort.ts)のとおり、端末ごとに `device`、`generation`、表示名 `name`、`role`（editor または reader）、十分な乱数から作った端末固有トークンの SHA-256 を小文字の16進数で `tokenHash` に入れる。再登録時は世代とトークンを両方更新する。設定はリクエストごとに読まれる。登録を有効にした remote は同期経路以外の直接操作を拒否する。

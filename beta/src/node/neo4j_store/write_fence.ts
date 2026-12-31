@@ -30,9 +30,12 @@ type Runner = { run: Session["run"] };
  * an uncertain retirement still must not commit.
  */
 export async function rejectIfWriteFenced(tx: Runner, store: string): Promise<void> {
+  // The header key is snapshot|<workspaceId>. Seek its prefix in (store, rk)
+  // because the workspace id is not necessarily the store name.
   for (const name of storeNamesForFence(store)) {
     const found = await tx.run(
-      `OPTIONAL MATCH (m:Rec {store:$store, kind:"snapshot"})
+      `OPTIONAL MATCH (m:Rec {store:$store}) USING INDEX SEEK m:Rec(store, rk)
+       WHERE m.rk STARTS WITH 'snapshot|'
        FOREACH (_ IN CASE WHEN m IS NULL THEN [] ELSE [1] END | SET m.lock=true REMOVE m.lock)
        WITH m MATCH (f:${WRITE_FENCE} {store: $store}) RETURN f.proof AS proof LIMIT 1`,
       { store: name },
