@@ -8,13 +8,13 @@ import { afterEach, expect, test, vi } from "vitest";
 
 // Execute the viewer's actual functions and event listeners without booting its UI.
 const source = ts.createSourceFile("viewer.ts", fs.readFileSync(path.join(__dirname, "../../src/browser/viewer.ts"), "utf8"), ts.ScriptTarget.Latest, true);
-const names = ["setStatus", "updateLinearSaveStatus", "showLocalSaveFailure", "markLocalSaveSucceeded", "currentDocSnapshot", "cloneStateForSave", "saveDocToLocalDb", "saveDocToLocalDbOnce", "markSaveChanges", "scheduleAutosave"];
+const names = ["selectedNetworkLinkStatus", "setStatus", "updateLinearSaveStatus", "showLocalSaveFailure", "markLocalSaveSucceeded", "currentDocSnapshot", "cloneStateForSave", "saveDocToLocalDb", "saveDocToLocalDbOnce", "markSaveChanges", "scheduleAutosave"];
 const functions = source.statements.filter(s => ts.isFunctionDeclaration(s) && names.includes(s.name?.text ?? ""));
 const listeners = source.statements.filter(s => ts.isExpressionStatement(s) && /^linearTextEl\?\.addEventListener\("(input|keydown)"/.test(s.getText(source)));
 const code = ts.transpileModule([...functions, ...listeners].map(s => s.getText(source)).join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
 
-function setup(fetch: ReturnType<typeof vi.fn>, snapshotError = false) {
-  return new Function("fetch", "snapshotError", "showConflictPanel", "SaveStateTracker", "AliasIndex", "browserUrlPath", `
+function setup(fetch: ReturnType<typeof vi.fn>, snapshotError = false, networkLinkStatus?: string) {
+  return new Function("fetch", "snapshotError", "showConflictPanel", "SaveStateTracker", "AliasIndex", "browserUrlPath", "networkLinkStatus", `
     const map = { version: 1, savedAt: "initial", state: { rootId: "root", nodes: { root: { text: "Root" } } } };
     const statusEl = { textContent: "", style: {} }, linearMetaEl = { textContent: "" };
     const handlers = {}, linearTextEl = { value: "memo", addEventListener: (name, fn) => handlers[name] = fn };
@@ -27,7 +27,9 @@ function setup(fetch: ReturnType<typeof vi.fn>, snapshotError = false) {
     const deltaBroadcast = null, agentNodePresence = { change() {} };
     const grabSession = null, collabEntityId = null, collabToken = null, cloudSyncEnabled = false;
     const LOCAL_MAP_ID = "test", TAB_ID = "test-tab", AUTOSAVE_DELAY_MS = 700;
-    const lineSelection = { status: () => "Ready" };
+    const liveNetwork = networkLinkStatus === undefined ? null : { describe: () => networkLinkStatus };
+    let selectedGraphLinkId = null;
+    const lineSelection = { status: () => selectedGraphLinkId ? "Generic relation" : "Ready" };
     const scopeView = { active: () => false, blocks: () => false };
     const isReadOnlyLink = () => false, currentLinearMemoScopeId = () => "root";
     const syncLinearNotesToDocState = () => { map.state.linearNotesByScope = { ...linearNotesByScope }; };
@@ -38,10 +40,11 @@ function setup(fetch: ReturnType<typeof vi.fn>, snapshotError = false) {
     const isImeComposingEvent = () => false, primaryModifier = () => true;
     ${code}
     return { save: saveDocToLocalDb, schedule: scheduleAutosave, setStatus, statusEl, linearMetaEl, map,
+      selectLink: () => { selectedGraphLinkId = "relation"; },
       edit: (value) => { linearTextEl.value = value; handlers.input(); },
       enter: () => handlers.keydown({ key: "Enter", preventDefault() {} }),
       baseline: () => ({ lastServerSavedAt, lastServerBaseState }) };
-  `)(fetch, snapshotError, vi.fn(), SaveStateTracker, AliasIndex, browserUrlPath);
+  `)(fetch, snapshotError, vi.fn(), SaveStateTracker, AliasIndex, browserUrlPath, networkLinkStatus);
 }
 
 function response(status: number, payload: object = {}) {
@@ -49,6 +52,19 @@ function response(status: number, payload: object = {}) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+test.each([
+  ["ordinary map", undefined, "Generic relation"],
+  ["Agent Network", "接続が切れました　最終記録　Ada → Bea", "接続が切れました　最終記録　Ada → Bea"],
+] as const)("restores selected relation status after a temporary message on %s", async (_, networkLinkStatus, expected) => {
+  vi.useFakeTimers();
+  const viewer = setup(vi.fn(), false, networkLinkStatus);
+  viewer.selectLink();
+  viewer.setStatus("Temporary message");
+  expect(viewer.statusEl.textContent).toBe("Temporary message");
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(viewer.statusEl.textContent).toBe(expected);
+});
 
 for (const [failure, reason] of [
   [response(413, { error: "Request body too large." }), "too large"],
