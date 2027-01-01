@@ -102,6 +102,11 @@ it("keeps the selected Agent Network communication through redraw and the status
   publish!(null, false);
   expect(status.textContent).toMatch(lost);
   await expectStatus("Ada → Bea  The full initial communication must outlast redraw and timer.", "00", true);
+  // EventSource dispatches another error on every unsuccessful reconnect.
+  publish!(null, false);
+  flushFrames();
+  expect(status.textContent).toContain("最終記録");
+  expect(status.textContent).toContain("Ada → Bea  The full initial communication");
   const recovered = { ...snapshot, evidence: [...snapshot.evidence, {
     ...snapshot.evidence[0], id: "missed", sourceActorId: "Bea", targetActorId: "Ada",
     sentAt: "2026-12-31T00:00:01.000Z", body: "Published while offline.",

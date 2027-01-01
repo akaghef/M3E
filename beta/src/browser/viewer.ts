@@ -15678,7 +15678,9 @@ function startNetworkProjection(network: NetworkProjection): void {
         });
       });
     }
-    setStatus(status, !connected, Infinity);
+    // A failed EventSource retry must not replace the selected communication.
+    const focus = selectedGraphLinkId ?? viewState.selectedNodeId;
+    setStatus(connected ? status : network.describe(focus), !connected, Infinity);
     if (network.pulses.size && !frame) frame = requestAnimationFrame(animate);
   };
   window.dispatchEvent(new CustomEvent("m3e:observe-network", { detail: { render: receive, signal: controller.signal } }));
