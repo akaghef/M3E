@@ -9,6 +9,8 @@ const portraits = [
   new URL("../labs/ot/upstream/portraits_64/Lovelace.png?inline", import.meta.url).href,
 ];
 const text = (m: Message) => orreryMessageText(m.body ?? "") || m.subject || "本文のない通信";
+const disconnectedStatus = "接続が切れました";
+const lastRecordPrefix = "最終記録　";
 function short(value: string, limit: number) {
   const chars = Array.from(value.replace(/\s+/g, " ").trim());
   return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
@@ -22,15 +24,32 @@ function nameOf(actor: OrreryActor, index: number): string {
 // Runtime records belong to this Viewer only. Never write them to the open document.
 export class NetworkProjection {
   private previous?: OrrerySnapshot;
+  private observationLoss?: string;
   private slots = new Map<string, number>();
   private history = new Map<string, string[]>();
   private latest = "";
-  caption = "";
+  private latestPrefix = "";
+  private latestCaption = "";
   readonly pulses = new Map<string, number>();
 
+  get caption(): string {
+    return this.observationLoss && this.latestCaption
+      ? short(lastRecordPrefix + this.observationLoss + " · " + this.latestCaption, 34)
+      : this.latestCaption;
+  }
+
   observation(): OrrerySnapshot | undefined { return this.previous; }
-  describe(id: string): string { return this.history.get(id)?.[0] || this.latest; }
-  entries(id: string): string[] { return this.history.get(id) ?? []; }
+  describe(id: string): string {
+    const line = this.history.get(id)?.[0];
+    if (!this.observationLoss) return line ?? (this.latestPrefix + this.latest);
+    const record = line ?? this.latest;
+    return record ? this.observationLoss + "　" + lastRecordPrefix + record : this.observationLoss;
+  }
+
+  entries(id: string): string[] {
+    const lines = this.history.get(id) ?? [];
+    return this.observationLoss ? lines.map(line => lastRecordPrefix + line) : lines;
+  }
 
   update(state: AppState, snapshot: OrrerySnapshot | null, connected: boolean,
     create: (id: string, parent: string, label: string) => TreeNode) {
@@ -38,10 +57,16 @@ export class NetworkProjection {
     this.previous = connected && snapshot ? snapshot : undefined;
     if (!snapshot || !connected) {
       this.pulses.clear();
-      return "接続が切れました";
+      this.observationLoss = disconnectedStatus;
+      return this.observationLoss;
     }
     const available = snapshot.sources.filter(s => s.state === "connected");
-    if (!available.length && !snapshot.evidence.length) return snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
+    if (!available.length && !snapshot.evidence.length) {
+      this.pulses.clear();
+      this.observationLoss = snapshot.sources.every(s => s.state === "disabled") ? "観測元が未設定です" : "観測できません";
+      return this.observationLoss;
+    }
+    this.observationLoss = undefined;
     const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
     const attention = new Set([
@@ -58,7 +83,8 @@ export class NetworkProjection {
     const names = new Map<string, number>();
     this.history.clear();
     this.latest = "";
-    this.caption = "";
+    this.latestPrefix = "";
+    this.latestCaption = "";
     for (const a of actors) {
       const i = this.slots.get(a.id)!;
       const name = nameOf(a, i);
@@ -97,12 +123,13 @@ export class NetworkProjection {
         const warning = partial ? "一部観測中断 · " : missing.size ? "観測中断 · " : "";
         const route = from.text + " → " + to.text;
         const context = caption || (original ? "返信元 " + text(original) : route);
-        this.caption = short(warning + context, 34);
+        this.latestCaption = short(warning + context, 34);
         // An explicit reply can carry the context of the original while the
         // status line and history still show the exact latest transmission.
         label = short(caption && original ? text(original) : text(m), 28);
-        this.latest = (affected.length ? affected.join("、") + " の観測中断　" : "") +
-          (missing.has(m.provenance.hostId) ? "最終記録　" : "") + line;
+        this.latest = line;
+        this.latestPrefix = (affected.length ? affected.join("、") + " の観測中断　" : "") +
+          (missing.has(m.provenance.hostId) ? lastRecordPrefix : "");
       }
       if (!links[id]) {
         links[id] = { id, sourceNodeId: from.id, targetNodeId: to.id, direction: "forward", label };
@@ -118,6 +145,6 @@ export class NetworkProjection {
     root.children = actors.map(a => a.id);
     state.nodes = nodes;
     state.links = links;
-    return this.latest || "通信待ち";
+    return this.latest ? this.latestPrefix + this.latest : "通信待ち";
   }
 }
