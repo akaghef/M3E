@@ -11,6 +11,7 @@ import type { AppState, TreeNode } from "../../src/shared/types";
 import { diffState } from "../../src/shared/map_changes";
 import { toSnapshot } from "../../src/shared/record_model/to_snapshot";
 import { createTestStore, dropTestStores } from "./neo4j_test_store";
+import { communicationTests } from "./communication_alloy";
 import { clone, command, node } from "./record_store_helpers";
 
 const models = resolve("../.kiro/specs/rapid-persistence-redesign");
@@ -214,6 +215,8 @@ function properties(model: string, checks: string[], examples: string[], negativ
     expect(receipt[name].solution, name).toHaveLength(1);
   }
 }
+
+communicationTests(models, properties, example);
 
 test("Alloy: lost receipts, ABA, independent prefixes and conditional convergence", () => {
   properties("multi_device", ["SafeReceipt", "SafeEcho", "SingleCommit", "Prefix", "CatchUp"],
