@@ -2,7 +2,56 @@
 
 **[合成モデル](communication.als)は、誰がどの端末で何を送り、どの証拠で完了と判定できるかを表す。** [ORRERY Telemetry Mail](ot-mail-arc42.md)の宛先ごとの受領、[agmsg](agmsg-arc42.md)のチーム内の既読、[M3E](multi-device-requirements.md)の確定・各端末の保存・各画面の描画を、同一の参加者・タスク・端末に結び付ける。各システムの識別子と順序は独立している。
 
-[実行例と反例](#scenarios) · [モデルの境界](#bounds) · [110項目の定義](#inventory) · [関係と組み合わせの条件](#関係と組み合わせの条件)
+[論理宛先とRole](#destinations) · [実行例と反例](#scenarios) · [モデルの境界](#bounds) · [110項目の定義](#inventory) · [関係と組み合わせの条件](#関係と組み合わせの条件)
+
+
+<a id="destinations"></a>
+
+## 論理宛先、Role、会話の識別
+
+[通信の追加モデル](communication_address.als)は、[agmsg本家のチーム通信](communication_team.als)を開き、運用側が追加する宛先の解決を `Dispatch` と `TeamTransfer` で結ぶ。元の110項目は入力時点の一覧として残す。次の制約は[用語表](../../steering/agent_orrery_terminology.md#L22)と[Agent Orrery要件](../agent-orrery-map/requirements.md)から独立に照合した。配備固有のルーティングや占有の保証は本家の機能として数えない。
+
+| 概念 | 識別と制約 |
+| --- | --- |
+| 論理宛先 | `Destination = (realm, team, agent)`。末尾の `agent` が宛先名 `name` に対応する。表示名 `actor_name` と通信路の `Address` は別の値。省略時のlocalは送信元の端末へ解決する。チームは保存・名簿・配送の境界。同じチームと宛先名を別のrealmで使用できる |
+| 宛先の占有 | 新規の個別依頼には明示した物理端末が必要。グループは通知に限定する。正規化済みの物理宛先ごとに現在の占有者は高々一つ。占有の世代を更新した後、旧世代は無効。元の会話に戻す返信を同名の後任へ転送しない。停止中は保留し、同じ実行主体の同じ会話が再開した場合に照合する |
+| M3EのRole | 定義scope内のnodeが責任・目的・契約と `callable-ref` を持つ。明示したaliasで複数のActor Instanceが同じRoleを参照でき、未割当ても許す。元の `Actor.role` は依頼者など5種類の作業上の役割 `Duty`。配送上の `endpoint_role`、同期の参加資格、宛先名からRoleを推定しない |
+| メッセージの観測 | 送信元・受信先・チーム・スレッド・配送状態・観測時刻を記録する。出所とメッセージが一致する固定の対応証拠がある場合だけ送信元の会話を特定する。現在の受信者や最新の会話から過去の送信者を補わない |
+
+`sameNameHandover` は同じ表示名で異なる会話に交代した場合、`resumeReply` は同じ会話を再開した場合を検査する。`twoRealms` は同一チーム・同一名でも宛先が異なる例、`sharedRole` はhumanとAI agentが同一のRoleを参照する例。1〜3個の実行主体、固定3種のrealmと最大3個の物理realm、最大5個のnodeで検査する。認証済みの参加・占有履歴と不変の対応証拠を入力とする。端末の障害復旧による履歴喪失、実際の通知・既読処理、aliasの画面表示はこの結果の保証外。
+
+### 既存要件からの照合
+
+[要件2](../agent-orrery-map/requirements.md#L61)、[要件6](../agent-orrery-map/requirements.md#L142)、[要件14](../agent-orrery-map/requirements.md#L274)の各受入条件と照合する。検査は記載した有限範囲の性質に限る。部分は条件の一部、範囲外は画面や実行時の観測を別に要するもの。要件書と一覧を別々に読み、未分類の条件や検査コマンドの消失で失敗する。[検査コード](../../../beta/tests/unit/communication_alloy.ts)
+
+| 受入条件 | 扱い | Alloyコマンド | 検査範囲と限界 |
+| --- | --- | --- | --- |
+| AC2.1 | 検査 | sharedRole | Roleの定義scope |
+| AC2.2 | 検査 | sharedRole | 実体nodeと呼出し参照の一意性 |
+| AC2.3 | 部分 | sharedRole | 直接aliasを検査。nodeの属性への保存は含めない |
+| AC2.4 | 範囲外 | — | 画面での折り畳み |
+| AC2.5 | 検査 | sharedRole | 異なる実行主体から同じRoleを参照 |
+| AC2.6 | 部分 | sharedRole | 実体とaliasを分ける。編集拒否の実動作は含めない |
+| AC2.7 | 部分 | unboundDelivery | Roleのない主体を許す。個別の作成・削除履歴は含めない |
+| AC2.8 | 検査 | AddressImpliesRole | 宛先だけからのRole推定を反証。チームとprojectは異なる型 |
+| AC2.9 | 検査 | NoInferredRole | 明示した対応がない主体は未割当て |
+| AC2.10 | 検査 | sharedRole | humanにAI用ランタイムを要求しない |
+| AC2.11 | 部分 | sharedRole | humanの明示的なRole対応例。全ての参加証拠の検証は含めない |
+| AC6.1 | 検査 | twoRealms | 論理宛先の三つ組と会話を分離 |
+| AC6.2 | 検査 | NoGuessedSession | 観測元とメッセージの双方を照合 |
+| AC6.3 | 検査 | LatestIsEvidence | 最新会話だけで対応を導く仮定を反証 |
+| AC6.4 | 検査 | NoGuessedSession | 証拠のない記録では会話を特定しない |
+| AC6.5 | 部分 | provenanceWins | 配送記録を保持。個別画面での集計と表示は含めない |
+| AC6.6 | 部分 | LatestIsEvidence | 未特定を空集合で示す。画面の注記は含めない |
+| AC14.1 | 範囲外 | — | 実際のデータベースの読取り経路 |
+| AC14.2 | 範囲外 | — | 外部記録への書込みの有無 |
+| AC14.3 | 範囲外 | — | 実際の外部ランタイムの制御 |
+| AC14.4 | 範囲外 | — | 外部ログと観測カーソルの保存先 |
+| AC14.5 | 範囲外 | — | live観測中のmap変更の有無 |
+| AC14.6 | 範囲外 | — | 観測前後の外部記録の照合 |
+| AC14.7 | 範囲外 | — | humanの記録と関係の前後比較 |
+| AC14.8 | 範囲外 | — | 実機での監査証拠 |
+| AC14.9 | 部分 | provenanceWins | 配送状態と観測を分ける。処理開始・完了の画面表示は含めない |
 
 <a id="scenarios"></a>
 
@@ -20,7 +69,7 @@
 
 ## 再現と反証
 
-リポジトリのルートから既存のpstack検査を実行する。前提は[専用の試験用Neo4jと既存の検査環境](multi-device-requirements.md#alloy)。製品のデータを使わない。Alloyだけで例を探す場合は、8モジュールと[操作の分子](operation_molecules.als)を同じディレクトリに置き、Alloy 6.2.0で該当モジュールを開く。各ファイルのコマンドはそのファイルごとに実行する。
+リポジトリのルートから既存のpstack検査を実行する。前提は[専用の試験用Neo4jと既存の検査環境](multi-device-requirements.md#alloy)。製品のデータを使わない。Alloyだけで例を探す場合は、9モジュールと[操作の分子](operation_molecules.als)を同じディレクトリに置き、Alloy 6.2.0で該当モジュールを開く。各ファイルのコマンドはそのファイルごとに実行する。
 
 ```sh
 M3E_FORBID_LIVE_DATA=1 node scripts/ops/pstack-alloy.mjs check
@@ -70,7 +119,7 @@ Alloyが出力した具体例から、範囲ごとの断片、管理記録、ヘ
 | `execution_unit` | [`execution_unit`](communication_people.als#L75) | プロセス, セッション, スレッド, ターン | [`Execution`](communication_people.als#L91)、[`IdentityBinding`](communication_people.als#L115)、[`PhysicalPaths`](communication_routes.als#L137)、[`placement`](communication_routes.als#L103) |
 | `display_unit` | [`display_unit`](communication_people.als#L56) | 画面, ウィンドウ, タブ, ペイン | [`Execution`](communication_people.als#L91)、[`PhysicalPaths`](communication_routes.als#L137)、[`Screens`](communication_observation.als#L85)、[`completion`](communication.als#L116) |
 | `account` | [`account`](communication_people.als#L47) | OSアカウント, サービスアカウント, ログイン中の利用者 | [`Execution`](communication_people.als#L91)、[`PhysicalPaths`](communication_routes.als#L137) |
-| `role` | [`role`](communication_people.als#L77) | 依頼者, 調整者, 実行者, レビュー担当, 観測者 | [`accepts`](communication_routes.als#L124)、[`Conversations`](communication_routes.als#L179) |
+| `role` | [`role`](communication_people.als#L77) | 依頼者, 調整者, 実行者, レビュー担当, 観測者。[永続するRole](#destinations)と区別 | [`accepts`](communication_routes.als#L124)、[`Conversations`](communication_routes.als#L179) |
 | `work_context` | [`work_context`](communication_people.als#L77) | プロジェクト, チーム, タスク, リポジトリ, 作業ディレクトリ | [`Conversations`](communication_routes.als#L179)、[`PerDestination`](communication_mail.als#L45)、[`DriverContract`](communication_team.als#L34) |
 
 ### 参加者の識別と権限
@@ -107,7 +156,7 @@ Alloyが出力した具体例から、範囲ごとの断片、管理記録、ヘ
 | `interface` | [`interface`](communication_routes.als#L67) | GUI, CLI, MCP, HTTP API, hook, ファイル, データベース | [`PhysicalPaths`](communication_routes.als#L137)、[`LocalOperations`](communication.als#L10) |
 | `transport` | [`transport`](communication_routes.als#L67) | 標準入出力, ローカルファイル, HTTP, HTTPS, Server-Sent Events, Bolt | [`placement`](communication_routes.als#L103)、[`PhysicalPaths`](communication_routes.als#L137)、[`Conversations`](communication_routes.als#L179)、[`TeamTransfers`](communication_team.als#L106)、[`Replication`](communication_sync.als#L78) |
 | `network_path` | [`network_path`](communication_routes.als#L68) | ループバック, LAN, Tailscale, SSHトンネル | [`placement`](communication_routes.als#L103)、[`PhysicalPaths`](communication_routes.als#L137) |
-| `address` | [`address`](communication_routes.als#L68) | host, ポート, URL, APIのパス, ファイルパス | [`PhysicalPaths`](communication_routes.als#L137) |
+| `address` | [`address`](communication_routes.als#L68) | host, ポート, URL, APIのパス, ファイルパス。[論理宛先](#destinations)と区別 | [`PhysicalPaths`](communication_routes.als#L137) |
 | `authentication` | [`authentication`](communication_routes.als#L68) | ログイン, 端末トークン, 登録トークン, 相互TLS, 接続先の証明書 | [`PhysicalPaths`](communication_routes.als#L137)、[`accepts`](communication_routes.als#L124)、[`PerDestination`](communication_mail.als#L45)、[`mail_deduplication`](communication_mail.als#L26) |
 | `access_policy` | [`access_policy`](communication_routes.als#L69) | ペアの許可, ロール, 端末登録, scope, 有効期限, 失効 | [`accepts`](communication_routes.als#L124)、[`PerDestination`](communication_mail.als#L45) |
 | `protocol_version` | [`protocol_version`](communication_routes.als#L69) | API版, スキーマ版, 対応機能, 互換性 | [`accepts`](communication_routes.als#L124) |

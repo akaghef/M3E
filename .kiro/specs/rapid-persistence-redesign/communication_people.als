@@ -26,8 +26,8 @@ abstract sig AccountKind {}
 one sig OSUser, ServiceAccount, Login extends AccountKind {}
 abstract sig DisplayKind {}
 one sig Screen, Window, Tab, Pane extends DisplayKind {}
-abstract sig Role {}
-one sig Requester, Coordinator, Executor, Reviewer, Observer extends Role {}
+abstract sig Duty {}
+one sig Requester, Coordinator, Executor, Reviewer, Observer extends Duty {}
 abstract sig Participation {}
 one sig Editor, Reader, MailOnly extends Participation {}
 abstract sig Authority {}
@@ -74,7 +74,7 @@ sig Actor {
   actor_key: one Identity, actor_name: one Name, agent_kind: one Kind,
   execution_unit: one Session, currentThread: lone Thread, currentTurn: lone Turn, session_reference: lone NativeRef, mailbox: lone Principal,
   incarnation: one Generation, parent_actor: lone Actor,
-  role: set Role, work_context: one Context, focus: lone Node,
+  role: set Duty, work_context: one Context, focus: lone Node,
   registration: lone Grant, lifecycle: one Life, observation: one Observation,
   lastActive: one Int
 }

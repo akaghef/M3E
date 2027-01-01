@@ -8,6 +8,13 @@ import { assessRecovery } from "../../src/node/sync/recovery";
 type Fields = (name: string) => string[][];
 type Cases = [checks: string[], examples: string[], negativeControls: string[]];
 const cases: Record<string, Cases> = {
+  communication_address: [
+    ["SameAddressUnique", "RoleMustMatch", "NoDoubleOwner", "OldGenerationFenced", "UniqueRequest",
+      "NoReplyToSuccessor", "OnlyGroupNotices", "NoInferredRole", "NoGuessedSession"],
+    ["twoRealms", "sameNameHandover", "resumeReply", "sharedRole", "unboundDelivery", "explicitRole",
+      "roleMismatch", "groupNotification", "provenanceWins"],
+    ["TeamNameIsAddress", "LatestIsEvidence", "AddressImpliesRole"],
+  ],
   communication_people: [
     ["MissingModelIsUnknown", "NoStaleTarget", "NoReaderEdit"],
     ["sameName", "sharedHost", "knownDeployment"],
@@ -151,12 +158,57 @@ function checkAssessment(field: Fields) {
   expect(view.devices.find(d => d.state === "unknown")).toMatchObject({ reason: "missing" });
 }
 
+// DC16 / DC17 and Agent Orrery are separate inputs. An inventory checked only
+// against itself cannot detect a missing destination or a missing Role contract.
+function traceRequirements(models: string) {
+  const spec = readFileSync(join(models, "../agent-orrery-map/requirements.md"), "utf8");
+  const index = readFileSync(join(models, "communication.md"), "utf8");
+  const model = readFileSync(join(models, "communication_address.als"), "utf8");
+  const blocks = spec.split(/^### Requirement /m).slice(1);
+  const required = blocks.filter(block => /^(2|6|14):/.test(block));
+  expect(required).toHaveLength(3);
+  const entries = required.flatMap(block => Array.from(block.matchAll(/^(\d+)\. /gm),
+    match => block.split(":")[0] + "." + match[1]));
+  const traced = [...index.matchAll(/^\| AC(\d+\.\d+) \| (検査|部分|範囲外) \| (.+?) \|/gm)];
+  expect(traced.map(row => row[1])).toEqual(entries);
+  const commands = new Set(cases.communication_address.flat());
+  for (const [, criterion, status, evidence] of traced) {
+    if (status === "範囲外") continue;
+    expect(commands.has(evidence), criterion).toBe(true);
+  }
+  const tuple = required[1].match(/\x60\((\w+, \w+, \w+)\)\x60/)![1].split(", ");
+  const destination = model.match(/sig Destination\s*\{([^}]+)\}/)![1];
+  expect([...destination.matchAll(/(\w+)\s*:\s*one /g)].map(m => m[1])).toEqual(tuple);
+  expect(required[0]).toContain("callable-ref");
+  expect(model).toMatch(/sig Role\s*\{[^}]*callableRef:\s*one CallableRef/);
+}
+
+function checkRouting(example: (scenario: string) => Fields) {
+  const realms = example("twoRealms");
+  const boxes = realms("box").map(([, box]) => box);
+  expect(new Set(boxes).size).toBe(2);
+  for (const key of ["realm", "team", "agent"]) {
+    const values = realms(key).filter(([box]) => boxes.includes(box)).map(([, value]) => value);
+    expect(values).toHaveLength(2);
+    expect(new Set(values).size, key).toBe(key === "realm" ? 2 : 1);
+  }
+  const roles = example("sharedRole");
+  expect(new Set(roles("performer").map(([, performer]) => performer)).size).toBe(2);
+  expect(new Set(roles("targetRole").map(([, target]) => target)).size).toBe(1);
+  expect(roles("callableRef")).toHaveLength(1);
+  const changed = example("sameNameHandover");
+  expect(changed("successor")).toHaveLength(1);
+  expect(new Set(changed("conversation").map(([, value]) => value)).size).toBe(2);
+}
+
 export function communicationTests(models: string, properties: (model: string, ...cases: Cases) => void,
   example: (model: string, scenario: string) => Fields) {
+  test("Alloy communication: account for Agent Orrery requirements independently", () => traceRequirements(models));
   test("Alloy communication: trace each input key to a used relation", () => traceInventory(models));
   for (const [model, checks] of Object.entries(cases)) {
     test("Alloy communication: " + model, () => {
       properties(model, ...checks);
+      if (model === "communication_address") checkRouting(name => example(model, name));
       if (model === "communication_team") checkModes(example(model, "manifestMatrix"));
       if (model === "communication_recovery") {
         checkRecovery(example(model, "joinedCopies"), true);
