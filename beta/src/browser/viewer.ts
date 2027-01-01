@@ -1,3 +1,4 @@
+import { clearNetworkLabel } from "./network_label";
 import { newGraphMap } from "../shared/graph_input";
 import { readMap, sameTitleQuery } from "../shared/graph_reading";
 import { overviewBand, mermaidSource } from "../rendering/diagram_paint";
@@ -9427,6 +9428,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       if (a && b) edge.labelY = Math.abs(a.y - b.y) < a.h / 2
         ? Math.min(a.y, b.y) - 26
         : (a.y + b.y) / 2 + (a.h + b.h) / 4 + 12;
+      const box = edgeLabelBox(edge);
+      if (box) edge.labelY += clearNetworkLabel(box, request.nodes.map(n => n.visual));
     }
     // Keep the latest message above crossing paths, including the other
     // destinations of a multicast. Preserve order among unlabelled edges.

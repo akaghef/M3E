@@ -457,7 +457,7 @@
 /* Leave the centre zoom controls clear while the last transmission stays visible. */
 .wb-network-status {
   max-width: min(440px, 50% - 198px);
-  max-height: 7.5em;
+  max-height: min(32vh, 13em);
   overflow-y: auto;
 }
 

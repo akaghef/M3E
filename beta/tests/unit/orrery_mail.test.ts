@@ -66,3 +66,10 @@ it("observes signal changes, retains same-second sends, and recovers without los
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("keeps the Mail identity when two participants have the same display role", () => {
+  const state = mailObservation(config, {ok:true, messages:[row]}, at, new Map([["Alice","仕様"],["Bob","仕様"]]));
+  expect(state.actors.map(a => a.name)).toEqual(["仕様","仕様"]);
+  expect(state.actors.map(a => a.externalId)).toEqual(["Alice","Bob"]);
+  expect(state.relations[0].sourceActorId).not.toEqual(state.relations[0].targetActorId);
+});

@@ -41,7 +41,7 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
       const key = JSON.stringify([value.id, value.hostId]);
       if (identities.has(key)) throw new Error();
       identities.add(key);
-      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.watch ? { watch: true } : {}), ...(value.format === "orrery-mail" ? { port: value.port } : {}) };
+      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.watch ? { watch: true } : {}), ...(value.format === "orrery-mail" ? { port: value.port, ...(value.roles === true ? { roles: true } : {}) } : {}) };
     });
   } catch { options.sources = []; options.configurationProblem = "configuration_invalid"; }
   return options;

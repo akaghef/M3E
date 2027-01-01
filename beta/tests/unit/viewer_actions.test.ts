@@ -21,3 +21,11 @@ test("only a local explicit same-origin command reaches the installed action", a
   expect(await request()).toBe(200);
   expect(run.mock.calls.filter(([verb]) => verb === "run")).toEqual([["run",{key:"task",text:"確認"}]]);
 });
+
+import { clearNetworkLabel } from "../../src/browser/network_label";
+test("a vertical communication between two actors clears both intervening portraits", () => {
+  const nodes = [{x:-150,y:-25,w:85,h:48}, {x:70,y:-24,w:90,h:48}];
+  expect(clearNetworkLabel({x:-130,y:-17,w:260,h:34},nodes)).toBe(46);
+  expect(clearNetworkLabel({x:-130,y:-17,w:260,h:34},[...nodes,{x:0,y:49,w:80,h:48}])).toBe(-47);
+  expect(clearNetworkLabel({x:-30,y:-17,w:60,h:34},nodes)).toBe(0);
+});
