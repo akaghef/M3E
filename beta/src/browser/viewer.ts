@@ -4865,6 +4865,10 @@ function restoreHistory(source: UndoSnapshot[], target: UndoSnapshot[], label: s
   focusBoard(board);
 }
 
+function selectedNetworkLinkStatus(): string | undefined {
+  return selectedGraphLinkId ? liveNetwork?.describe(selectedGraphLinkId) : undefined;
+}
+
 function setStatus(message: string, isError = false, holdMs = 2500): void {
   if (statusTimer !== null) clearTimeout(statusTimer);
   if (localSaveFailure && !isError) {
@@ -4875,7 +4879,7 @@ function setStatus(message: string, isError = false, holdMs = 2500): void {
   statusEl.style.color = isError ? "var(--danger)" : "var(--ink-soft)";
   if (message && message !== localSaveFailure && holdMs !== Infinity) {
     statusTimer = setTimeout(() => {
-      statusEl.textContent = localSaveFailure || lineSelection.status();
+      statusEl.textContent = localSaveFailure || (selectedNetworkLinkStatus() ?? lineSelection.status());
       if (localSaveFailure) statusEl.style.color = "var(--danger)";
     }, holdMs);
   }
@@ -8386,7 +8390,11 @@ const lineSelection = new EdgeGraphLinkSelectionAdapter({
   writable: () => !isReadOnlyLink(), undo: pushUndoSnapshot, touch: touchDocument,
   port: cycleSelectedGraphLinkPort, editor: options => startIncomingEdgeLabelEdit("", options),
   parentLabel: applyIncomingEdgeLabelEdit, deleteLink: deleteSelectedGraphLink,
-  render: scheduleRender, status: setStatus, editing: () => viewerKeyboardMode() === "edit",
+  render: scheduleRender, status: message => {
+    const networkStatus = selectedNetworkLinkStatus();
+    if (networkStatus !== undefined) setStatus(networkStatus, false, Infinity);
+    else setStatus(message);
+  }, editing: () => viewerKeyboardMode() === "edit",
   owns: () => !grabSession && !viewState.panState && !viewState.pinchState && !linkPortDragState && !webglGraphLinkDragState && !viewState.dragState && !routingSwitcherOpen && !templateCompletionState && !entityListVisible && !conflictPanelVisible && !homeScreenVisible && !activeColorPalette && !linearAdjustMenuOpen,
 });
 
@@ -11463,10 +11471,9 @@ function selectNode(nodeId: string): void {
   setSingleSelection(nodeId);
 }
 
-function selectGraphLink(linkId: string, renderNow = true): void {
+function selectGraphLink(linkId: string): void {
   if (markdownPreviewTarget?.kind === "edges" && markdownPreviewTarget.linkIds.includes(linkId)) pinDetailsHoverPreview();
   lineSelection.click(linkId);
-  if (liveNetwork) setStatus(liveNetwork.describe(linkId), false, Infinity);
 }
 
 function selectByPointerModifiers(nodeId: string, options: { toggle: boolean; range: boolean }): void {
@@ -18024,7 +18031,7 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   // Link selection is read-only in Phase 1; it only mirrors existing UI state.
-  selectGraphLink(hit.edgeId, false);
+  selectGraphLink(hit.edgeId);
   syncWebGLInteraction();
   scheduleRender();
   focusBoard(board);
