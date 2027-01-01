@@ -15683,6 +15683,10 @@ function startNetworkProjection(network: NetworkProjection): void {
     setStatus(connected ? status : network.describe(focus), !connected, Infinity);
     if (network.pulses.size && !frame) frame = requestAnimationFrame(animate);
   };
+  window.addEventListener("m3e:network-focus", event => {
+    const snapshot = network.observation();
+    if (network.setFocus((event as CustomEvent).detail) && snapshot) receive(snapshot, true);
+  }, { signal: controller.signal });
   window.dispatchEvent(new CustomEvent("m3e:observe-network", { detail: { render: receive, signal: controller.signal } }));
 }
 

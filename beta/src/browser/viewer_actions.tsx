@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { browserUrlPath } from "../shared/m3e_url";
 
-type Catalog = { label: string; actions: Array<{key: string; label: string; hint: string; input: boolean; submit: string}> };
+type Catalog = { label: string; focus?: { source: string; members: string[] }; actions: Array<{key: string; label: string; hint: string; input: boolean; submit: string}> };
 const url = browserUrlPath("/api/viewer-actions");
 const headers = { "X-M3E-Action": "viewer" };
 
@@ -20,6 +20,7 @@ export function ViewerActions() {
       if (!response.ok) throw Error();
       const data: Catalog = await response.json();
       setCatalog(data);
+      window.dispatchEvent(new CustomEvent("m3e:network-focus", { detail: data.focus ?? null }));
       setChoice(current => current || data.actions[0]?.key || "");
     } catch { setMessage("操作を取得できません"); }
   };

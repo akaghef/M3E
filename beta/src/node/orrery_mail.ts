@@ -37,7 +37,7 @@ export function mailObservation(config: MailSource, payload: unknown, observedAt
     result.evidence.push({
       id, sourceActorId, targetActorId, sentAt, deliveryState: "sent", provenance: provenance(String(row.id)),
       ...(typeof row.subject === "string" && row.subject ? { subject: row.subject.slice(0, 90) } : {}),
-      ...(typeof row.excerpt === "string" && row.excerpt ? { body: row.excerpt.slice(0, 120) } : {}),
+      ...(typeof row.excerpt === "string" && row.excerpt ? { body: row.excerpt.length >= 120 ? row.excerpt.slice(0, 119) + "…" : row.excerpt } : {}),
     });
   }
   result.revision = observedAt;

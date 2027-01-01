@@ -8,7 +8,14 @@ const portraits = [
   new URL("../labs/ot/upstream/portraits_64/Turing.png?inline", import.meta.url).href,
   new URL("../labs/ot/upstream/portraits_64/Lovelace.png?inline", import.meta.url).href,
 ];
-const text = (m: Message) => orreryMessageText(m.body ?? "") || m.subject || "本文のない通信";
+// Keep the original evidence intact. The live view displays a human-readable excerpt.
+export function networkExcerpt(value: string): string {
+  return value.replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/ig, "参照先")
+    .replace(/\b(?=[a-f0-9]*[a-f])[a-f0-9]{7,64}\b/ig, "変更")
+    .replace(/(?:\/(?:Users|home)\/[^/\s]+\/|[a-z]:[\\/]Users[\\/][^\\/\s]+[\\/])(?:[^\s　]+[\\/])?([^\s　\\/]+)/ig, "$1")
+    .replace(/\b(?:codex|observed|thread|session|pid)[-:][a-z0-9_.:-]+/ig, "担当");
+}
+const text = (m: Message) => networkExcerpt(orreryMessageText(m.body ?? "") || m.subject || "本文のない通信");
 const disconnectedStatus = "接続が切れました";
 const lastRecordPrefix = "最終記録　";
 function short(value: string, limit: number) {
@@ -24,6 +31,16 @@ function nameOf(actor: OrreryActor, index: number): string {
 // Runtime records belong to this Viewer only. Never write them to the open document.
 export class NetworkProjection {
   private previous?: OrrerySnapshot;
+  private focus?: {source: string; members: Set<string>};
+  setFocus(next: {source: string; members: string[]} | null): boolean {
+    if (!next && !this.focus) return false;
+    if (next && this.focus?.source === next.source && this.focus.members.size === next.members.length &&
+        next.members.every(name => this.focus!.members.has(name))) return false;
+    this.focus = next ? {source: next.source, members: new Set(next.members)} : undefined;
+    this.slots.clear();
+    this.pulses.clear();
+    return true;
+  }
   private observationLoss?: string;
   private slots = new Map<string, number>();
   private history = new Map<string, string[]>();
@@ -67,13 +84,19 @@ export class NetworkProjection {
       return this.observationLoss;
     }
     this.observationLoss = undefined;
-    const messages = [...snapshot.evidence].reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+    // A local action may select the participants of one source. Never group by
+    // display name, and never filter other sources or the underlying observation.
+    const focus = this.focus;
+    const visible = focus ? snapshot.actors.filter(a =>
+      a.provenance.sourceId !== focus.source || focus.members.has(a.externalId)) : snapshot.actors;
+    const allowed = new Set(visible.map(a => a.id));
+    const messages = snapshot.evidence.filter(m => allowed.has(m.sourceActorId) && allowed.has(m.targetActorId)).reverse().sort((a,b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
     const participants = new Set(messages.flatMap(m => [m.sourceActorId, m.targetActorId]));
     const attention = new Set([
       ...snapshot.attention.filter(r => r.state==="open").map(r => r.actorId),
       ...selectOrreryRequestDisplay(snapshot).shown.map(r => r.screenActorId),
     ]);
-    const actors = snapshot.actors.filter(a => !participants.size || participants.has(a.id) || attention.has(a.id));
+    const actors = visible.filter(a => !participants.size || participants.has(a.id) || attention.has(a.id));
     for (const a of actors) if (!this.slots.has(a.id)) this.slots.set(a.id, this.slots.size);
     actors.sort((a, b) => this.slots.get(a.id)! - this.slots.get(b.id)!);
     const root = state.nodes[state.rootId]!;
@@ -114,7 +137,7 @@ export class NetworkProjection {
       if (newest) {
         const original = m.replyToId && messages.find(candidate => candidate.id === m.replyToId &&
           candidate.sourceActorId === to.id && candidate.targetActorId === from.id);
-        const caption = m.caption?.trim();
+        const caption = networkExcerpt(m.caption?.trim() ?? "");
         const sources = snapshot.sources.filter(s => s.id === m.provenance.sourceId);
         const missing = new Set(sources.filter(s => s.state !== "connected").map(s => s.hostId));
         const partial = missing.size > 0 && missing.size < sources.length;

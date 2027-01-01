@@ -12,6 +12,7 @@ type Invoke = (verb: "list" | "run", input?: {key: string; text: string}) => Pro
 // Only the local user's installation selects a program. Never use map data,
 // project configuration, PATH lookup or request parameters as an executable.
 function installed(): Invoke | undefined {
+  if (process.env.M3E_VIEWER_ACTIONS !== "1") return;
   const program = path.join(os.homedir(), ".config", "m3e", "viewer-actions");
   try {
     const st = lstatSync(program);

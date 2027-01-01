@@ -226,6 +226,24 @@ describe("Agent Network projection across observation loss", () => {
     return { state, projection, update };
   };
 
+  it("keeps only the requested team from a source without replaying old communication", () => {
+    const { state, projection, update } = setup();
+    const c = actor("host-a", "c", { name: "Ada" });
+    const body = { ...live, actors: [a, b, c], evidence: [
+      { ...evidence, body: "abc12345 を採用" },
+      { ...evidence, id: "mail-2", sourceActorId: c.id, sentAt: later, body: "other team" },
+    ] };
+    update(body);
+    projection.setFocus({source:a.provenance.sourceId, members:[a.externalId,b.externalId]});
+    expect(update(body)).toContain("変更 を採用");
+    expect(state.nodes[c.id]).toBeUndefined();
+    expect(projection.entries(edge)).toHaveLength(1);
+    expect(projection.observation()?.evidence).toEqual(body.evidence);
+    projection.setFocus(null);
+    expect(update(body)).toContain("other team");
+    expect(projection.pulses.size).toBe(0);
+  });
+
   it.each([[live, false], [null, true]] as const)("keeps the last graph on observation loss (%#)", (body, connected) => {
     const { state, projection, update } = setup();
     update(live);
