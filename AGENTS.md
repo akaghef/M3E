@@ -49,6 +49,12 @@ Non-trivial work follows Kiro-style Spec-Driven Development: discovery, steering
 
 A build against a requirements document is complete only when every requirement in its range is accounted for. The completion report carries a coverage list: each requirement as implemented and verified, or not implemented, with the reason. A part that exists (a class, an endpoint, a CLI) is not the capability: a capability is verified on the path its user takes, with every participant the requirement names (two devices and a remote for sync, for example). A requirement left out is reported as not done, never folded into "built and verified".
 
+For the communication Alloy models, check the input inventory and the canonical
+requirements independently. Trace the applicable acceptance criteria to executable
+cases or explicitly record partial and uncovered behavior in
+[the communication specification](.kiro/specs/rapid-persistence-redesign/communication.md#destinations).
+An inventory or a count of field pairs cannot establish domain coverage.
+
 An implementer does more than carry out the instruction. When the work turns up something outside it, the implementer records it:
 - what it records: a spec/implementation mismatch, a gap in the spec, a fact about real data or performance, a risk, a reusable finding;
 - a verified fact that corrects or completes a spec goes into that spec;
