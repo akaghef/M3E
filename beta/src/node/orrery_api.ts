@@ -8,7 +8,7 @@ function isLoopback(address: string): boolean {
 }
 
 /** Private observations are local-only; LAN and proxy publication are not supported. */
-function isLocalObservationRequest(req: IncomingMessage): boolean {
+export function isLocalObservationRequest(req: IncomingMessage): boolean {
   if (!isLoopback(req.socket.remoteAddress ?? "")) return false;
   const host = req.headers.host;
   if (!host || /[\s/@\\?#]/.test(host)) return false;
