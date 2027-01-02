@@ -812,7 +812,7 @@ format 2 で `nodeType` を残すとき、remote はそれを描画器の選択�
 拡張の定義を書くとき、名前は「接頭辞:分類:名前」の三段、分類は `nodeType`、`parentEdge`、`relationEdge` であり、レコード `extensionDef` の key は `name` と `version` である。同じ名前と版で中身が違う定義は CONFLICT であり、`misc:` も例外にしない。
 - 出典: Database_Spec.md 10.2、quantities-requirements.md R18（仮を確定）
 - 状態: 未実装。
-- 受入: 同じ `name@version` の第二の中身が CONFLICT になる。relationType の名前は三段にしない。
+- 受入: 同じ `name@version` の第二の中身が CONFLICT になる。relationType の名前に「接頭辞:分類:名前」の三段を使える。
 
 ### R6.4
 拡張の欄の値を置くとき、remote は attribute に置き、key は定義名に `/` と欄名を足したものとし、key に版は入れない。

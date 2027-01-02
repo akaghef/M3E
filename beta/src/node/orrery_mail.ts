@@ -5,7 +5,7 @@ import type { OrreryActor, OrreryRelation, OrrerySnapshot, OrrerySourceConfig } 
 type MailSource = Extract<OrrerySourceConfig, { format: "orrery-mail" }>;
 
 /** The local Dashboard returns a project-scoped, oldest-first window, one row per recipient. */
-export function mailObservation(config: MailSource, payload: unknown, observedAt: string): OrrerySnapshot {
+export function mailObservation(config: MailSource, payload: unknown, observedAt: string, roles = new Map<string, string>()): OrrerySnapshot {
   const { id: sourceId, hostId } = config;
   const data = payload as { ok: boolean; messages: Record<string, unknown>[] };
   if (data?.ok !== true || !Array.isArray(data.messages) || data.messages.length > 200) throw new Error("invalid_mail_window");
@@ -17,7 +17,7 @@ export function mailObservation(config: MailSource, payload: unknown, observedAt
     if (typeof value !== "string" || !value.trim() || value.length > 256) throw new Error("invalid_mail_participant");
     const id = orreryActorId(sourceId, hostId, value);
     actors.set(id, {
-      id, externalId: value, name: value, backend: "ORRERY Mail", kind: "ai", mailPrincipalRef: value,
+      id, externalId: value, name: roles.get(value) || value, backend: "ORRERY Mail", kind: "ai", mailPrincipalRef: value,
       rawState: "mail", observationState: "observed", lastActiveAt: sentAt, capabilities: [], provenance: provenance(value),
     });
     return id;
@@ -37,7 +37,7 @@ export function mailObservation(config: MailSource, payload: unknown, observedAt
     result.evidence.push({
       id, sourceActorId, targetActorId, sentAt, deliveryState: "sent", provenance: provenance(String(row.id)),
       ...(typeof row.subject === "string" && row.subject ? { subject: row.subject.slice(0, 90) } : {}),
-      ...(typeof row.excerpt === "string" && row.excerpt ? { body: row.excerpt.slice(0, 120) } : {}),
+      ...(typeof row.excerpt === "string" && row.excerpt ? { body: row.excerpt.length >= 120 ? row.excerpt.slice(0, 119) + "…" : row.excerpt } : {}),
     });
   }
   result.revision = observedAt;
@@ -74,7 +74,23 @@ export function watchOrreryMail(config: MailSource, publish: (next: OrrerySnapsh
       const additions = data.messages.filter((row: Record<string, unknown>) => !rows.has(JSON.stringify([row.id, row.recipient])));
       if (!additions.length && healthy) return;
       const held = [...rows.values(), ...additions].slice(-200);
-      const next = mailObservation(config, { ok: true, messages: held }, new Date().toISOString());
+      // Read the dashboard's own role labels. These are display text only.
+      // Older dashboards can still deliver messages without annotations.
+      const roles = new Map<string, string>();
+      if (config.roles && held.length) {
+        try {
+          const r = await fetch(`http://127.0.0.1:${config.port}/api/annotations`, {
+            redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(1500)]),
+          });
+          const doc = r.ok && await r.json();
+          if (doc?.ok) for (const [name, item] of Object.entries(doc.annotations ?? {})) {
+            const role = (item as {role?: unknown})?.role;
+            if (typeof role === "string" && role.trim() && role.length <= 48) roles.set(name, role.trim());
+          }
+        } catch { /* Role labels are optional. */ }
+        if (controller.signal.aborted) return;
+      }
+      const next = mailObservation(config, { ok: true, messages: held }, new Date().toISOString(), roles);
       publish(next);
       rows.clear();
       for (const row of held) {

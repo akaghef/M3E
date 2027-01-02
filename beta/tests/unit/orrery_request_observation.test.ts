@@ -208,6 +208,160 @@ describe("viewer application boundary", () => {
   });
 });
 
+describe("Agent Network projection across observation loss", () => {
+  const a = actor("host-a", "a", { name: "Ada" });
+  const b = actor("host-b", "b", { name: "Bea" });
+  const edge = JSON.stringify([a.id, b.id].sort());
+  const evidence = { id: "mail-1", sourceActorId: a.id, targetActorId: b.id, sentAt: at, body: "最初の通信", provenance: a.provenance };
+  const live = { ...snapshot([a, b], []), evidence: [evidence] };
+  const disconnectedText = /切断|接続が切れ/;
+  const lastRecordText = /最終記録/;
+  const setup = () => {
+    const state = blankState();
+    const projection = new NetworkProjection();
+    const update = (body: OrrerySnapshot | null, connected = true) =>
+      projection.update(state, body, connected, (id, parentId, text) => ({
+        id, parentId, text, children: [], collapsed: false, details: "", note: "", attributes: {}, link: "",
+      }));
+    return { state, projection, update };
+  };
+
+  it("keeps only the requested team from a source without replaying old communication", () => {
+    const { state, projection, update } = setup();
+    const c = actor("host-a", "c", { name: "Ada" });
+    const body = { ...live, actors: [a, b, c], evidence: [
+      { ...evidence, body: "abc12345 を採用" },
+      { ...evidence, id: "mail-2", sourceActorId: c.id, sentAt: later, body: "other team" },
+    ] };
+    update(body);
+    projection.setFocus({source:a.provenance.sourceId, members:[a.externalId,b.externalId]});
+    expect(update(body)).toContain("変更 を採用");
+    expect(state.nodes[c.id]).toBeUndefined();
+    expect(projection.entries(edge)).toHaveLength(1);
+    expect(projection.observation()?.evidence).toEqual(body.evidence);
+    projection.setFocus(null);
+    expect(update(body)).toContain("other team");
+    expect(projection.pulses.size).toBe(0);
+  });
+
+  it.each([[live, false], [null, true]] as const)("keeps the last graph on observation loss (%#)", (body, connected) => {
+    const { state, projection, update } = setup();
+    update(live);
+    update({
+      ...live,
+      evidence: [evidence, { ...evidence, id: "mail-2", sentAt: earlier, caption: "通信の説明".repeat(12) }],
+    });
+    expect(projection.pulses.has(edge)).toBe(true);
+
+    expect(update(body, connected)).toMatch(disconnectedText);
+    expect(projection.observation()).toBeUndefined();
+    expect(projection.pulses.size).toBe(0);
+    expect(state.nodes[a.id]?.text).toBe("Ada");
+    expect(state.links?.[edge]).toBeDefined();
+    expect(projection.caption).toMatch(disconnectedText);
+    expect(projection.caption).toMatch(lastRecordText);
+  });
+
+  it.each([["participant", a.id], ["relation edge", edge]])("preserves disconnect status and the last record when selecting a %s", (_, id) => {
+    const { projection, update } = setup();
+    update(live);
+    const previousLine = projection.entries(id)[0];
+    expect(previousLine).toContain("Ada → Bea  最初の通信");
+    update(null, false);
+
+    const status = projection.describe(id);
+    expect(status).toMatch(disconnectedText);
+    if (status.includes("最初の通信")) {
+      expect(status).toMatch(lastRecordText);
+      expect(status).toContain(previousLine);
+    }
+    expect(projection.entries(id)[0]).toMatch(lastRecordText);
+    expect(projection.entries(id)[0]).toContain(previousLine);
+  });
+
+  it("maintains disconnect status when there is no selected history", () => {
+    const { projection, update } = setup();
+    expect(update(null, false)).toMatch(disconnectedText);
+    expect(projection.describe("root")).toMatch(disconnectedText);
+    expect(projection.entries("root")).toEqual([]);
+    expect(projection.observation()).toBeUndefined();
+    expect(projection.pulses.size).toBe(0);
+
+    update(live);
+    const previousLine = projection.entries(edge)[0];
+    update(null, false);
+    const status = projection.describe("root");
+    expect(status).toMatch(disconnectedText);
+    expect(projection.entries("root")).toEqual([]);
+    expect(status).toMatch(lastRecordText);
+    expect(status).toContain(previousLine);
+  });
+
+  it("does not animate recovered history or a repeat, then animates genuinely new communication", () => {
+    const { projection, update } = setup();
+    update(live);
+    update(null, false);
+    const recovered = { ...live, evidence: [evidence, { ...evidence, id: "missed", sentAt: earlier, body: "復帰時の履歴" }] };
+    const status = update(recovered);
+    expect(status).toContain("復帰時の履歴");
+    expect(status).not.toMatch(disconnectedText);
+    expect(projection.describe(edge)).not.toMatch(disconnectedText);
+    expect(projection.entries(edge).every(line => !lastRecordText.test(line))).toBe(true);
+    expect(projection.pulses.size).toBe(0);
+
+    update(recovered);
+    expect(projection.pulses.size).toBe(0);
+    const fresh = { ...evidence, id: "fresh", sentAt: later, body: "復帰後の新着" };
+    expect(update({ ...recovered, evidence: [...recovered.evidence, fresh] })).toContain("復帰後の新着");
+    expect(projection.pulses.has(edge)).toBe(true);
+  });
+
+  it("distinguishes disabled and unobservable sources, disconnect and connected silence", () => {
+    const { update, projection } = setup();
+    const silent = snapshot([a, b], []);
+    expect(update({ ...silent, sources: silent.sources.map(source => ({ ...source, state: "disabled" })) })).toBe("観測元が未設定です");
+    expect(update({ ...silent, sources: silent.sources.map(source => ({ ...source, state: "unobservable" })) })).toBe("観測できません");
+    expect(update(null, false)).toMatch(disconnectedText);
+    expect(update(silent)).toBe("通信待ち");
+    expect(projection.describe("root")).not.toMatch(disconnectedText);
+  });
+
+  it.each([["disabled", "観測元が未設定です"], ["unobservable", "観測できません"]] as const)(
+    "does not present retained history as live when the returning snapshot has only %s sources",
+    (state, sourceStatus) => {
+      const { projection, update } = setup();
+      update(live);
+      const previousLine = projection.entries(edge)[0];
+      update(null, false);
+      const silent = snapshot([a, b], []);
+      expect(update({ ...silent, sources: silent.sources.map(source => ({ ...source, state })) })).toBe(sourceStatus);
+      for (const id of [a.id, edge, "root"]) {
+        const status = projection.describe(id);
+        expect(status).toContain(sourceStatus);
+        if (status.includes("最初の通信")) {
+          expect(status).toMatch(lastRecordText);
+          expect(status).toContain(previousLine);
+        }
+        for (const line of projection.entries(id)) expect(line).toMatch(lastRecordText);
+      }
+    },
+  );
+
+  it.each([["host-a", "Ada", true], ["host-b", "Bea", false]])("distinguishes partial loss and the recording host (%s)", (hostId, name, isRecordingHost) => {
+    const { projection, update } = setup();
+    update(live);
+    const status = update({
+      ...live,
+      sources: live.sources.map(source => source.hostId === hostId ? { ...source, state: "unobservable" } : source),
+    });
+    expect(projection.caption).toContain("一部観測中断");
+    expect(status).toContain(`${name} の観測中断`);
+    expect(lastRecordText.test(status)).toBe(isRecordingHost);
+    expect(status).toContain("Ada → Bea  最初の通信");
+    expect(status).not.toMatch(disconnectedText);
+  });
+});
+
 it("rejects a reader, a revoked binding and a stale generation before any effect", async () => {
   const base: OrreryActor = actor("host", "external");
   base.id = "source:host:external";

@@ -9,7 +9,7 @@ function isLoopback(address: string): boolean {
 }
 
 /** Private observations are local-only; LAN and proxy publication are not supported. */
-function isLocalObservationRequest(req: IncomingMessage): boolean {
+export function isLocalObservationRequest(req: IncomingMessage): boolean {
   if (!isLoopback(req.socket.remoteAddress ?? "")) return false;
   const host = req.headers.host;
   if (!host || /[\s/@\\?#]/.test(host)) return false;
@@ -51,7 +51,8 @@ export function createOrreryApi(reader: OrrerySnapshotReader) {
         const actorId = url.searchParams.get("actor"), peerId = url.searchParams.get("peer") ?? undefined;
         const before = url.searchParams.get("before") ?? undefined, limit = Number(url.searchParams.get("limit") ?? 50);
         if (!actorId || (before !== undefined && !Number.isFinite(Date.parse(before))) || !Number.isInteger(limit) || limit < 1 || limit > 200) { json(400, { error: "orrery_invalid_query" }); return true; }
-        const messages = reader.messages?.({ actorId, peerId, before, limit }) ?? null;
+        if (!reader.messages) { json(404, { error: "orrery_messages_unsupported" }); return true; }
+        const messages = reader.messages({ actorId, peerId, before, limit });
         if (messages) json(200, { messages }); else json(503, { error: "orrery_messages_unavailable" });
         return true;
       }

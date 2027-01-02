@@ -1,3 +1,4 @@
+import { ViewerActions } from "./viewer_actions";
 import { browserUrlPath, buildHomePath, detectBrowserBasePath, parseViewerLocation } from "../shared/m3e_url";
 import { AUTHORED_COLORS } from "../shared/design_tokens";
 import type { NodePresentation } from "../rendering/node_presentation";
@@ -475,6 +476,7 @@ function TopBar({
           <button type="button" onClick={() => window.dispatchEvent(new Event("m3e:reading"))}>関係と履歴</button>
           {document.documentElement.dataset.surfaceViewMode === "scatter" && !observingNetwork &&
             <button type="button" onClick={() => window.dispatchEvent(new Event("m3e:rank-flow"))}>Rank-flow</button>}
+          {observingNetwork && <ViewerActions />}
           <button type="button" onClick={toggleNetwork}><Waypoints size={16} /> {observingNetwork ? "マップに戻る" : "Agent Network"}</button>
         </div>
       </div>

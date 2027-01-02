@@ -457,7 +457,7 @@
 /* Leave the centre zoom controls clear while the last transmission stays visible. */
 .wb-network-status {
   max-width: min(440px, 50% - 198px);
-  max-height: 7.5em;
+  max-height: min(32vh, 13em);
   overflow-y: auto;
 }
 
@@ -1134,3 +1134,13 @@ body.wb-object-size-off .object-size-label {
 .wb-node-fields:empty { display: none; }
 .wb-node-fields dt { opacity: 0.72; }
 .wb-node-fields dd { margin: 0; overflow-wrap: anywhere; }
+
+.wb-viewer-actions::backdrop { background: var(--scrim); }
+.wb-viewer-actions select, .wb-viewer-actions textarea {
+  display: block; width: 100%; box-sizing: border-box; padding: 9px 12px;
+  border: 1px solid var(--rule); border-radius: 7px; background: var(--panel);
+  color: var(--ink); font: inherit; line-height: 1.6;
+}
+.wb-viewer-actions p { white-space: pre-line; line-height: 1.65; }
+.wb-viewer-actions textarea { resize: vertical; }
+.wb-viewer-actions button:disabled { opacity: .55; }

@@ -215,6 +215,7 @@ workspace > map > scope > node
 
 - relationType の値は名前で、名前が識別子である。一度使った名前は変えない。
 - 名前は接頭辞の付いた形（例 `rdfs:subClassOf`、`m3e:consist-of`、`misc:uses`）である。接頭辞の規則は 3.8。
+- 【決定】特定のまとまりでだけ使う関係は、「接頭辞:分類:名前」の三段で名付け、意味の範囲を名前で限る（例: workflow の中だけで使う `m3e:workflow:block`）。外の語彙の名前（`rdf:type` など）は、その語彙の綴りのまま使う。[Decision_Pool 2027-01-02-001](../06_Operations/Decision_Pool.md#2027-01-02-001)。
 - 表示ラベル・説明・読む向きは、定義のレコード（`relationTypeDef`）に置く。読む向きは、RDF へ書き出すときに主語と目的語を取り違えないために要る。
 - 定義の無い名前も書ける。最初から入れる定義は `m3e:consist-of`、`m3e:detail`、`rdfs:subClassOf`、`rdf:type` の四つと、接頭辞 `rdf`・`rdfs` の対応である。
 
@@ -600,7 +601,7 @@ task や極性のような意味を、保存の形を作り直さずに足すた
 - 拡張は、agent を含む誰でも定義できる。権限の検査は後で足す。
 - 意味上の分類（Principle、Vision、Strategy、Goal、Task など）も、`m3e:nodeType:<分類>` の拡張として持つ。
 - 名前は Turtle の接頭辞付きの名前として読める（接頭辞 `m3e`、名前 `nodeType:task`）。
-- relationType の名前は、外の語彙と合わせる識別子なので、三段にしない。
+- 【決定】relationType の名前も「接頭辞:分類:名前」の三段を使う（例 `m3e:workflow:block`）。分類は、その関係が属するまとまりを表す（3.6）。
 - `m3e:` は M3E の組み込み、それ以外の接頭辞は利用者（agent を含む）が定義した拡張である。定義を作らずにその場で使う名前は `misc:` にする（3.8）。
 
 ### 10.3 値の置き場

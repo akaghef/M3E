@@ -13,6 +13,7 @@ import path from "path";
 import http from "http";
 import { gzip } from "zlib";
 import { createOrreryRuntime } from "./orrery_runtime";
+import { createViewerActions } from "./viewer_actions";
 import { createOrreryApi } from "./orrery_api";
 import { spawnSync, spawn, exec } from "child_process";
 import Database from "better-sqlite3";
@@ -4478,6 +4479,7 @@ export function createAppServer(): http.Server {
   const focusBindings = loadMcpFocusBindings();
   const orreryRuntime = createOrreryRuntime();
   const orreryApi = createOrreryApi(orreryRuntime);
+  const viewerActions = createViewerActions();
   const unsubscribeFocus = mcpService.subscribeFocus(orreryRuntime.setMcpFocus);
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (!allowedLogin(req.headers["tailscale-user-login"], tailscaleUsers)) {
@@ -4571,6 +4573,13 @@ export function createAppServer(): http.Server {
     if (await handleRecordSyncHttp(req, res)) return;
     if (await handleBlobSyncHttp(req, res)) return;
     if (handleMapRecordsHttp(req, res, bindMapRecordWatchStore())) return;
+    if ((relative ?? incoming.pathname) === "/api/viewer-actions") {
+      res.setHeader("Cache-Control", "no-store");
+      await viewerActions(req, () => readRequestBody(req, res, 20000), (code, data) => {
+        if (!res.headersSent) sendJson(res, code, data);
+      });
+      return;
+    }
     if (orreryApi.handle(req, res)) return;
     if (await handleOpenLocalPathApi(req, res)) {
       return;

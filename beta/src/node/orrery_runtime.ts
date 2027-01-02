@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { followOrreryLog } from "./orrery_log";
 import { watchOrreryMail } from "./orrery_mail";
-import { diffOrrerySnapshots, ORRERY_DELTA_SCHEMA, OrreryFold, type OrreryDeltaFrame, type OrreryOp } from "../shared/orrery_fold";
+import { diffOrrerySnapshots, ORRERY_DELTA_SCHEMA, OrreryFold, type OrreryDeltaFrame, type OrreryMessageQuery, type OrreryOp } from "../shared/orrery_fold";
 import { emptyOrrerySnapshot, markOrrerySourceUnavailable, mergeOrrerySnapshots, normalizeCodexAppSnapshot, reconcileOrrerySnapshot, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrreryActor, OrreryActorFocus, OrrerySnapshot, OrrerySnapshotReader, OrrerySourceConfig } from "../shared/orrery_seam_interface";
 
@@ -46,7 +46,7 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
       const key = JSON.stringify([value.id, value.hostId]);
       if (identities.has(key)) throw new Error();
       identities.add(key);
-      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.watch ? { watch: true } : {}), ...(value.format === "orrery-mail" ? { port: value.port } : {}) };
+      return { id: value.id, hostId: value.hostId, path: value.path, format: value.format, ...(value.watch ? { watch: true } : {}), ...(value.format === "orrery-mail" ? { port: value.port, ...(value.roles === true ? { roles: true } : {}) } : {}) };
     });
   } catch { options.sources = []; options.configurationProblem = "configuration_invalid"; }
   return options;
@@ -239,11 +239,11 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
         return frames.slice(frames.length - (seq - position.seq));
       },
     },
-    messages(query) {
+    ...(logs.length ? { messages(query: OrreryMessageQuery) {
       const answers = logs.map(log => log.messages(query));
-      if (!answers.length || answers.some(answer => answer === null)) return null;
+      if (answers.some(answer => answer === null)) return null;
       return answers.flatMap(answer => answer!).sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)).slice(0, query.limit ?? 50);
-    },
+    } } : {}),
     refresh: () => { refresh(); logs.forEach(log => log.sync()); },
     setMcpFocus(actorId, contextId, focus) {
       if (closed) return;

@@ -1,3 +1,4 @@
+import { clearNetworkLabel } from "./network_label";
 import { newGraphMap } from "../shared/graph_input";
 import { readMap, sameTitleQuery } from "../shared/graph_reading";
 import { overviewBand, mermaidSource } from "../rendering/diagram_paint";
@@ -613,7 +614,14 @@ const REQUESTED_SURFACE = (queryParams.get("surface") || "").trim().toLowerCase(
 const LOCAL_FS_VIEW_ROOT = queryParams.get("localFsRoot") || "";
 const LOCAL_FS_VIEW_MODE = Boolean(LOCAL_FS_VIEW_ROOT.trim());
 const LINK_ACCESS_MODE = (queryParams.get("access") || "edit").toLowerCase();
-const liveNetwork = REQUESTED_SURFACE === "agent-network" ? new NetworkProjection() : null;
+const liveNetwork = REQUESTED_SURFACE === "agent-network" ? new NetworkProjection(async (actorId, peerId) => {
+  const query = new URLSearchParams({ actor: actorId, ...(peerId ? { peer: peerId } : {}) });
+  const response = await fetch(browserUrlPath(`/api/orrery/messages?${query}`));
+  // Sources without a log have no whole messages to read; their excerpts stay.
+  if (response.status === 404) return [];
+  if (!response.ok) throw new Error("messages_unavailable");
+  return (await response.json()).messages;
+}, () => scheduleRender()) : null;
 const READ_ONLY_LINK = !!liveNetwork || LOCAL_FS_VIEW_MODE || LINK_ACCESS_MODE === "view";
 const DEFAULT_WORKSPACE_ID = "ws_REMH1Z5TFA7S93R3HA0XK58JNR";
 const DEFAULT_WORKSPACE_LABEL = "Akaghef-personal";
@@ -4865,6 +4873,10 @@ function restoreHistory(source: UndoSnapshot[], target: UndoSnapshot[], label: s
   focusBoard(board);
 }
 
+function selectedNetworkLinkStatus(): string | undefined {
+  return selectedGraphLinkId ? liveNetwork?.describe(selectedGraphLinkId) : undefined;
+}
+
 function setStatus(message: string, isError = false, holdMs = 2500): void {
   if (statusTimer !== null) clearTimeout(statusTimer);
   if (localSaveFailure && !isError) {
@@ -4875,7 +4887,7 @@ function setStatus(message: string, isError = false, holdMs = 2500): void {
   statusEl.style.color = isError ? "var(--danger)" : "var(--ink-soft)";
   if (message && message !== localSaveFailure && holdMs !== Infinity) {
     statusTimer = setTimeout(() => {
-      statusEl.textContent = localSaveFailure || lineSelection.status();
+      statusEl.textContent = localSaveFailure || (selectedNetworkLinkStatus() ?? lineSelection.status());
       if (localSaveFailure) statusEl.style.color = "var(--danger)";
     }, holdMs);
   }
@@ -8386,7 +8398,11 @@ const lineSelection = new EdgeGraphLinkSelectionAdapter({
   writable: () => !isReadOnlyLink(), undo: pushUndoSnapshot, touch: touchDocument,
   port: cycleSelectedGraphLinkPort, editor: options => startIncomingEdgeLabelEdit("", options),
   parentLabel: applyIncomingEdgeLabelEdit, deleteLink: deleteSelectedGraphLink,
-  render: scheduleRender, status: setStatus, editing: () => viewerKeyboardMode() === "edit",
+  render: scheduleRender, status: message => {
+    const networkStatus = selectedNetworkLinkStatus();
+    if (networkStatus !== undefined) setStatus(networkStatus, false, Infinity);
+    else setStatus(message);
+  }, editing: () => viewerKeyboardMode() === "edit",
   owns: () => !grabSession && !viewState.panState && !viewState.pinchState && !linkPortDragState && !webglGraphLinkDragState && !viewState.dragState && !routingSwitcherOpen && !templateCompletionState && !entityListVisible && !conflictPanelVisible && !homeScreenVisible && !activeColorPalette && !linearAdjustMenuOpen,
 });
 
@@ -9427,6 +9443,8 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       if (a && b) edge.labelY = Math.abs(a.y - b.y) < a.h / 2
         ? Math.min(a.y, b.y) - 26
         : (a.y + b.y) / 2 + (a.h + b.h) / 4 + 12;
+      const box = edgeLabelBox(edge);
+      if (box) edge.labelY += clearNetworkLabel(box, request.nodes.map(n => n.visual));
     }
     // Keep the latest message above crossing paths, including the other
     // destinations of a multicast. Preserve order among unlabelled edges.
@@ -11463,10 +11481,9 @@ function selectNode(nodeId: string): void {
   setSingleSelection(nodeId);
 }
 
-function selectGraphLink(linkId: string, renderNow = true): void {
+function selectGraphLink(linkId: string): void {
   if (markdownPreviewTarget?.kind === "edges" && markdownPreviewTarget.linkIds.includes(linkId)) pinDetailsHoverPreview();
   lineSelection.click(linkId);
-  if (liveNetwork) setStatus(liveNetwork.describe(linkId), false, Infinity);
 }
 
 function selectByPointerModifiers(nodeId: string, options: { toggle: boolean; range: boolean }): void {
@@ -15668,9 +15685,15 @@ function startNetworkProjection(network: NetworkProjection): void {
         });
       });
     }
-    setStatus(status, !connected, Infinity);
+    // A failed EventSource retry must not replace the selected communication.
+    const focus = selectedGraphLinkId ?? viewState.selectedNodeId;
+    setStatus(connected ? status : network.describe(focus), !connected, Infinity);
     if (network.pulses.size && !frame) frame = requestAnimationFrame(animate);
   };
+  window.addEventListener("m3e:network-focus", event => {
+    const snapshot = network.observation();
+    if (network.setFocus((event as CustomEvent).detail) && snapshot) receive(snapshot, true);
+  }, { signal: controller.signal });
   window.dispatchEvent(new CustomEvent("m3e:observe-network", { detail: { render: receive, signal: controller.signal } }));
 }
 
@@ -18024,7 +18047,7 @@ webglCanvas?.addEventListener("pointerdown", (event: PointerEvent) => {
     return;
   }
   // Link selection is read-only in Phase 1; it only mirrors existing UI state.
-  selectGraphLink(hit.edgeId, false);
+  selectGraphLink(hit.edgeId);
   syncWebGLInteraction();
   scheduleRender();
   focusBoard(board);
