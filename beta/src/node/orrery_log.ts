@@ -10,6 +10,7 @@ export const ORRERY_LOG_SCHEMA = "m3e.orrery.log.v1";
  * The contract a connector writes. `entries` is append-only and `seq` is its order on one host and source.
  * The newest entry of an (kind, id) is its current value; `current` is the materialized index of those.
  * A connector may remove superseded actor entries, and then raises `floor` to the highest seq it removed.
+ * After each commit it writes `<log>.wake`. That is a hint only: a reader continues from its own position.
  */
 export const ORRERY_LOG_DDL = `
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
@@ -30,11 +31,11 @@ interface MessageItem {
 }
 export interface OrreryLogOptions {
   staleMs: number;
-  /** How far back the live state reaches. Older entries stay in the log for queries. */
-  windowMs?: number;
   now?: () => number;
 }
 const BATCH = 500;
+/** How far back the live state reaches. Older entries stay in the log for queries. */
+const WINDOW_MS: Record<string, number> = { actor: 86_400_000, message: 7 * 86_400_000 };
 const WINDOW_ENTRIES = 500;
 const EXCERPT = 280;
 const RECHECK_MS = 30_000;
@@ -49,7 +50,6 @@ function excerpt(body: string): Pick<OrreryTransportEvidence, "body" | "truncate
 /** One observation log. The position is the reader's own, so a lost or repeated wake-up changes nothing. */
 export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOptions, emit: (ops: OrreryOp[]) => void) {
   const now = options.now ?? Date.now;
-  const windowMs = options.windowMs ?? 86_400_000;
   const provenance = (sourceRecordId: string, at: number, seq: number) => ({
     sourceId: config.id, hostId: config.hostId, sourceRecordId, observedAt: new Date(at).toISOString(), revision: String(seq),
   });
@@ -109,7 +109,7 @@ export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOp
       try {
         if (entry.kind === "actor") {
           if (entry.item === null) { const id = actorId(entry.id); if (held.actor.delete(id)) ops.push({ op: "drop", kind: "actor", id }); }
-          else if (entry.at >= now() - windowMs) putActor(entry);
+          else if (entry.at >= now() - WINDOW_MS.actor!) putActor(entry);
         } else if (entry.kind === "message" && entry.item !== null) {
           const value = message(entry);
           if (value.sourceActorId === value.targetActorId) continue;
@@ -131,10 +131,10 @@ export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOp
     return ops;
   }
   function expire(): OrreryOp[] {
-    const ops: OrreryOp[] = [], cutoff = now() - windowMs;
-    for (const [id, item] of held.evidence) if (item.at < cutoff) { held.evidence.delete(id); ops.push({ op: "drop", kind: "evidence", id }); }
+    const ops: OrreryOp[] = [];
+    for (const [id, item] of held.evidence) if (item.at < now() - WINDOW_MS.message!) { held.evidence.delete(id); ops.push({ op: "drop", kind: "evidence", id }); }
     const talking = new Set([...held.evidence.values()].flatMap(item => item.ends));
-    for (const [id, at] of held.actor) if (at < cutoff && !talking.has(id)) { held.actor.delete(id); ops.push({ op: "drop", kind: "actor", id }); }
+    for (const [id, at] of held.actor) if (at < now() - WINDOW_MS.actor! && !talking.has(id)) { held.actor.delete(id); ops.push({ op: "drop", kind: "actor", id }); }
     return ops;
   }
   function forget(): OrreryOp[] {
@@ -157,7 +157,12 @@ export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOp
     try {
       const file = fs.statSync(config.path);
       if (db && file.ino !== inode) release();
-      if (!db) { db = new Database(config.path, { readonly: true, fileMustExist: true }); inode = file.ino; }
+      if (!db) {
+        // A read-only handle cannot open a write-ahead log whose writer has stopped. This one never writes either.
+        db = new Database(config.path, { fileMustExist: true });
+        db.pragma("query_only = ON");
+        inode = file.ino;
+      }
       const meta = Object.fromEntries((db.prepare("SELECT key, value FROM meta").all() as { key: string; value: string }[]).map(row => [row.key, row.value]));
       if (meta.schema !== ORRERY_LOG_SCHEMA || meta.source !== config.id || meta.host !== config.hostId || !meta.epoch) throw new Error("source_invalid");
       if (meta.epoch !== epoch || Number(meta.floor ?? 0) > seq) {
@@ -167,8 +172,8 @@ export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOp
           epoch = meta.epoch!;
           seq = (db!.prepare("SELECT max(seq) AS seq FROM entries").get() as { seq: number | null }).seq ?? 0;
           const window = db!.prepare(`SELECT * FROM (SELECT e.seq, e.kind, e.id, e.at, e.item FROM entries e JOIN current c
-            ON c.kind = e.kind AND c.id = e.id AND c.seq = e.seq WHERE e.kind = ? AND e.at >= ? ORDER BY e.at DESC LIMIT ${WINDOW_ENTRIES}) ORDER BY at`);
-          for (const kind of ["actor", "message"]) ops.push(...fold(window.all(kind, now() - windowMs) as Entry[]));
+            ON c.kind = e.kind AND c.id = e.id AND c.seq = e.seq WHERE e.kind = ? AND e.at >= ? ORDER BY e.at DESC, e.seq DESC LIMIT ${WINDOW_ENTRIES}) ORDER BY at, seq`);
+          for (const kind of ["actor", "message"]) ops.push(...fold(window.all(kind, now() - WINDOW_MS[kind]!) as Entry[]));
         })();
       }
       const next = db.prepare(`SELECT seq, kind, id, at, item FROM entries WHERE seq > ? ORDER BY seq LIMIT ${BATCH}`);
@@ -187,7 +192,7 @@ export function followOrreryLog(config: OrrerySourceConfig, options: OrreryLogOp
     if (ops.length) emit(ops);
   }
 
-  // A write-ahead log write is the wake-up. The recheck also notices a connector that went silent.
+  // The system does not report writes to a database file that its writer keeps open. The recheck also notices a connector that went silent.
   let pending: NodeJS.Timeout | undefined;
   let watcher: fs.FSWatcher | undefined;
   const watch = () => {

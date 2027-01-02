@@ -9464,7 +9464,9 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
   if (liveNetwork && presentation) {
     const describe = presentation.detailsFor.bind(presentation);
     presentation.detailsFor = id => {
-      const info = describe(id);
+      const link = request.edges.find(edge => edge.id === id);
+      const name = (nodeId: string) => state.nodes[nodeId]?.text ?? "";
+      const info = link ? { title: `${name(link.sourceNodeId)} と ${name(link.targetNodeId)}`, fields: [] } : describe(id);
       if (!info) return undefined;
       const lines = liveNetwork.entries(id);
       return { ...info, fields: [...info.fields, ...lines.map((line, i): [string,string] =>
@@ -9534,6 +9536,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
     .map((nodeId) => state.nodes[nodeId])
     .filter((node): node is TreeNode => Boolean(node));
   metaEl.dataset.selectedNodeId = selected?.id || "";
+  metaEl.dataset.selectedLinkId = liveNetwork && selectedGraphLinkId || "";
   metaEl.dataset.selectedNodeLabel = selected ? uiLabel(selected) : "";
   metaEl.dataset.scopeId = normalizedCurrentScopeId();
   metaEl.dataset.mapId = LOCAL_MAP_ID;
@@ -10372,6 +10375,7 @@ function renderScene(incremental: boolean): void {
     .filter((node): node is TreeNode => Boolean(node));
   syncThinkingModeUi();
   metaEl.dataset.selectedNodeId = selected?.id || "";
+  metaEl.dataset.selectedLinkId = liveNetwork && selectedGraphLinkId || "";
   metaEl.dataset.selectedNodeLabel = selected ? uiLabel(selected) : "";
   metaEl.dataset.scopeId = normalizedCurrentScopeId();
   metaEl.dataset.mapId = LOCAL_MAP_ID;
@@ -11211,6 +11215,7 @@ function syncSelectionMetadata(): void {
   const dropLabel = proposal?.kind === "reparent" ? `child of ${parentLabel}`
     : proposal?.kind === "reorder" ? `reorder in ${parentLabel} @ ${proposal.index}` : "none";
   metaEl.dataset.selectedNodeId = selected?.id || "";
+  metaEl.dataset.selectedLinkId = liveNetwork && selectedGraphLinkId || "";
   metaEl.dataset.selectedNodeLabel = selected ? uiLabel(selected) : "";
   metaEl.textContent = `${renderedMetaPrefix} | selected: ${selected ? uiLabel(selected) : "n/a"} (${viewState.selectedNodeIds.size})${renderedMetaSuffix} | drop-target: ${dropLabel}`;
 }

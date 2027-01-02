@@ -194,6 +194,8 @@ type UiSnapshot = {
   mapId: string;
   selected: string;
   selectedNodeId: string;
+  /** Agent Network only: the selected conversation, which the Inspector then describes. */
+  selectedLinkId: string;
   selectedNodeLabel: string;
   nodes: string;
   links: string;
@@ -332,6 +334,7 @@ function readSnapshot(): UiSnapshot {
     presentation: byId<HTMLElement & { nodePresentation?: NodePresentation }>("board")?.nodePresentation,
     selected: parseField(meta, "selected"),
     selectedNodeId,
+    selectedLinkId: metaEl?.dataset.selectedLinkId || "",
     selectedNodeLabel,
     nodes: parseField(meta, "nodes"),
     links: parseField(meta, "links"),
@@ -789,7 +792,7 @@ function RightPanel({
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
 }): React.ReactElement {
-  const info = snapshot.presentation?.detailsFor(snapshot.selectedNodeId);
+  const info = snapshot.presentation?.detailsFor(snapshot.selectedLinkId || snapshot.selectedNodeId);
   if (collapsed) {
     return (
       <button

@@ -24,6 +24,8 @@ function short(value: string, limit: number) {
 }
 function nameOf(actor: OrreryActor, index: number): string {
   const name = actor.name.split("@")[0].trim().replace(/[-_]\d{8}T\d{4,6}Z?(-.*)?$/i, "");
+  // A runtime name is the same for every session. Its title tells the sessions apart.
+  if (actor.title && /^(?:claude code|codex)$/i.test(name)) return short(networkExcerpt(actor.title), 22);
   return !name || /^\d+$|[\da-f]{8}-[\da-f]{4}-|[a-f\d]{16}|^(?:observed-|codex-|agmsg:|pid[: -]|thread-|session-)/i.test(name)
     ? `${actor.kind === "human" ? "参加者" : "担当"} ${index + 1}` : name;
 }
