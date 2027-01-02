@@ -124,6 +124,8 @@ export class OrreryFold {
   }
 }
 
+const sameSource = (a: OrrerySource, b: OrrerySource): boolean => a.state === b.state && a.problem === b.problem;
+
 /** Only for sources that replace whole snapshots. A log source emits its own operations. */
 export function diffOrrerySnapshots(before: OrrerySnapshot, after: OrrerySnapshot): OrreryOp[] {
   const ops: OrreryOp[] = [];
@@ -132,6 +134,8 @@ export function diffOrrerySnapshots(before: OrrerySnapshot, after: OrrerySnapsho
     for (const item of after[COLLECTIONS[kind]] ?? []) {
       const id = orreryItemId(kind, item), previous = old.get(id);
       old.delete(id);
+      // Reading the same file again is not a change of the source.
+      if (kind === "source" && previous && sameSource(previous as OrrerySource, item as OrrerySource)) continue;
       if (previous !== item && JSON.stringify(previous) !== JSON.stringify(item)) ops.push({ op: "put", kind, item } as OrreryOp);
     }
     for (const id of old.keys()) ops.push({ op: "drop", kind, id });

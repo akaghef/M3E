@@ -14,6 +14,8 @@ export function NodeDetailsCard({ info, hidden }: { info: NodeDetails; hidden: s
     <dl className="wb-node-fields">
       {info.fields.filter(([, value]) => readable(value)).map(([name, value]) =>
         <React.Fragment key={name}><dt>{name}</dt><dd>{value}</dd></React.Fragment>)}
+      {info.messages?.map((line, i) =>
+        <React.Fragment key={`message-${i}`}><dt>{i === 0 ? "最新" : `履歴 ${i}`}</dt><dd>{line}</dd></React.Fragment>)}
     </dl>
   </>;
 }

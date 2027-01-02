@@ -6,6 +6,8 @@ import type { DirectNode, DirectSceneRequest } from "./direct_types";
 export interface NodeDetails {
   title: string;
   fields: [string, string][];
+  /** Observed messages, newest first. Identifiers in them are already masked, so none is left out. */
+  messages?: string[];
 }
 export interface NodePresentation {
   legend: typeof legend;

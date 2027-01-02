@@ -40,7 +40,7 @@ test("Agent Network follows an observation log: new messages arrive alone, and a
   const file = path.join(root, "log.sqlite3");
   const log = connector(file);
   log.actor("lead", "統括の会話"); log.actor("worker", "整理の会話"); log.actor("other", "別の会話");
-  const long = `長い依頼の冒頭。${"途中の説明。".repeat(80)}末尾まで読めること。`;
+  const long = `長い依頼の冒頭。${"途中の説明。".repeat(80)}run_corrector.py を見て、末尾まで読めること。`;
   log.message("1", "lead", "worker", long, Date.now() - 5000);
   const port = await freePort();
   const start = async () => {

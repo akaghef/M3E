@@ -9468,9 +9468,7 @@ function renderDirectSurface(state: AppState, layout: LayoutResult, displayRootI
       const name = (nodeId: string) => state.nodes[nodeId]?.text ?? "";
       const info = link ? { title: `${name(link.sourceNodeId)} と ${name(link.targetNodeId)}`, fields: [] } : describe(id);
       if (!info) return undefined;
-      const lines = liveNetwork.entries(id);
-      return { ...info, fields: [...info.fields, ...lines.map((line, i): [string,string] =>
-        [i === 0 ? "最新" : "履歴 " + i, line])] };
+      return { ...info, messages: liveNetwork.entries(id) };
     };
   }
   Object.assign(board, { nodePresentation: presentation });
