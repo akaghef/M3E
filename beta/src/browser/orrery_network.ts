@@ -4,6 +4,7 @@ import type { AppState } from "../shared/types";
 import type { LayoutResult, LayoutNodePosition } from "../shared/layout_port";
 import { projectOrreryMap, type OrreryMapProjection } from "../shared/orrery_map";
 import { formatOrreryDisplayTime, formatOrreryRelationEvidence, formatOrreryRequestLine, orreryActorHasOpenRequest, orreryMessageText, selectOrreryRequestDisplay, validateOrrerySnapshot } from "../shared/orrery_observation";
+import { OrreryFold, type OrreryDeltaFrame, type OrreryPosition } from "../shared/orrery_fold";
 import type { OrrerySnapshot, OrreryTransportEvidence } from "../shared/orrery_seam_interface";
 import { renderAgentCard } from "../shared/agent_card";
 import { createOtForce } from "../shared/ot_force";
@@ -39,6 +40,7 @@ export class OrreryNetwork {
   private drag: { pointer: number; x: number; y: number } | null = null;
   private frame = 0;
   private stream: EventSource | null = null;
+  private fold: { state: OrreryFold; at: OrreryPosition } | null = null;
   private canvasObservation = false;
   private liveView?: (snapshot: OrrerySnapshot | null, connected: boolean) => void;
   private observationAvailable = false;
@@ -219,15 +221,41 @@ export class OrreryNetwork {
         void fetch(browserUrlPath("/api/orrery/runtime"), { signal: this.abort.signal }).then(response => {
           if (!response.ok) throw new Error("runtime_unavailable");
           return response.json();
-        }).then(snapshot => { if (generation === this.generation) this.accept(snapshot); }).catch(() => {
+        }).then(snapshot => { if (generation === this.generation && !this.fold) this.accept(validateOrrerySnapshot(snapshot)); }).catch(() => {
           if (generation === this.generation) { this.transport = "unobservable"; this.updateDetail(); }
         });
       }
-      this.stream = new EventSource(browserUrlPath("/api/orrery/events"));
+      // A reconnecting EventSource repeats its last id, so the server continues from that position.
+      this.stream = new EventSource(browserUrlPath("/api/orrery/events?changes=1"));
+      const invalid = () => {
+        this.observationAvailable = false; this.liveView?.(this.snapshot, false);
+        this.transport = "invalid observation — last valid state retained"; this.updateDetail();
+      };
       this.stream.addEventListener("snapshot", event => {
         if (generation !== this.generation) return;
-        try { this.accept(JSON.parse((event as MessageEvent).data)); }
-        catch { this.observationAvailable = false; this.liveView?.(this.snapshot, false); this.transport = "invalid observation — last valid state retained"; this.updateDetail(); }
+        try {
+          const { data, lastEventId } = event as MessageEvent<string>;
+          const snapshot = validateOrrerySnapshot(JSON.parse(data));
+          const [epoch = "", seq] = lastEventId.split(":");
+          this.fold = { state: OrreryFold.from(snapshot), at: { epoch, seq: Number(seq) } };
+          this.accept(snapshot);
+        } catch { invalid(); }
+      });
+      this.stream.addEventListener("delta", event => {
+        if (generation !== this.generation) return;
+        try {
+          const frame = JSON.parse((event as MessageEvent<string>).data) as OrreryDeltaFrame;
+          const at = this.fold?.at;
+          if (at?.epoch === frame.epoch && frame.seq <= at.seq) return;
+          // A gap cannot be filled in place. Start again from a snapshot.
+          if (!this.fold || at!.epoch !== frame.epoch || frame.seq !== at!.seq + 1) {
+            this.stream?.close(); this.stream = null; this.fold = null; this.syncObservation();
+            return;
+          }
+          this.fold.state.apply(frame.ops, frame);
+          this.fold.at = { epoch: frame.epoch, seq: frame.seq };
+          this.accept(this.fold.state.snapshot());
+        } catch { invalid(); }
       });
       this.stream.onerror = () => {
         if (generation !== this.generation) return;
@@ -242,15 +270,14 @@ export class OrreryNetwork {
 
   private disconnect(): void {
     this.generation++; this.abort?.abort(); this.abort = null; this.pending = null;
-    this.stream?.close(); this.stream = null; this.stopFrame(); this.stopFlow();
+    this.stream?.close(); this.stream = null; this.fold = null; this.stopFrame(); this.stopFlow();
     this.flowReady = false; this.flows = [];
     this.observationAvailable = false;
     this.host.observe?.(null);
     if (this.drag) this.endDrag();
   }
 
-  private accept(raw: unknown): void {
-    const next = validateOrrerySnapshot(raw);
+  private accept(next: OrrerySnapshot): void {
     const newestAt = Math.max(
       this.snapshot ? Date.parse(this.snapshot.generatedAt) : -Infinity,
       this.pending ? Date.parse(this.pending.generatedAt) : -Infinity,

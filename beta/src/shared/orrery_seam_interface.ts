@@ -1,3 +1,5 @@
+import type { OrreryDeltaFrame, OrreryMessageQuery, OrreryPosition } from "./orrery_fold";
+
 /** Public, provider-neutral observation contract. Runtime data never owns authoring content. */
 export const ORRERY_SCHEMA = "m3e.orrery.v1" as const;
 /** Facts an execution owner reports. M3E reconciles them and does not run the effect. */
@@ -115,6 +117,8 @@ export interface OrreryTransportEvidence {
   readAt?: string;
   subject?: string;
   body?: string;
+  /** The body is an excerpt. The whole text is read from the source on request. */
+  truncated?: boolean;
   /** Optional human-readable context from the observer. No machine identifiers. */
   caption?: string;
   deliveryState?: string;
@@ -193,11 +197,22 @@ export interface OrreryCommandAdapter {
 export interface OrrerySnapshotReader {
   snapshot(): OrrerySnapshot;
   subscribe(listener: (snapshot: OrrerySnapshot) => void): () => void;
+  /** Changes after a position. Absent on readers that only replace snapshots. */
+  deltas?: OrreryDeltaReader;
+  /** Whole messages of one pair or one participant, newest first. Null when no source can be read. */
+  messages?(query: OrreryMessageQuery): OrreryTransportEvidence[] | null;
   close(): void;
+}
+
+export interface OrreryDeltaReader {
+  position(): OrreryPosition;
+  subscribe(listener: (frame: OrreryDeltaFrame) => void): () => void;
+  /** Frames after the position, or null when it is unknown or no longer held. */
+  since(position: OrreryPosition): OrreryDeltaFrame[] | null;
 }
 
 export type OrrerySourceConfig = {
   id: string;
   hostId: string;
   path: string;
-} & ({ format: "codex-app-v1" | "orrery-v1"; watch?: boolean } | { format: "orrery-mail"; port: number });
+} & ({ format: "codex-app-v1" | "orrery-v1"; watch?: boolean } | { format: "orrery-log-v1" } | { format: "orrery-mail"; port: number });

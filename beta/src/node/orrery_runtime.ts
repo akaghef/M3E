@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { followOrreryLog } from "./orrery_log";
 import { watchOrreryMail } from "./orrery_mail";
+import { diffOrrerySnapshots, ORRERY_DELTA_SCHEMA, OrreryFold, type OrreryDeltaFrame, type OrreryOp } from "../shared/orrery_fold";
 import { emptyOrrerySnapshot, markOrrerySourceUnavailable, mergeOrrerySnapshots, normalizeCodexAppSnapshot, reconcileOrrerySnapshot, validateOrrerySnapshot } from "../shared/orrery_observation";
 import type { OrreryActor, OrreryActorFocus, OrrerySnapshot, OrrerySnapshotReader, OrrerySourceConfig } from "../shared/orrery_seam_interface";
 
@@ -12,6 +15,8 @@ export interface OrreryRuntimeOptions {
   configurationProblem?: string;
 }
 const MAX_BYTES = 8 * 1024 * 1024;
+/** Frames a reconnecting reader can still continue from. Older positions start from a snapshot. */
+const HELD_FRAMES = 1000;
 function projectFocus(actor: OrreryActor, focus: OrreryActorFocus | undefined): OrreryActor {
   if (actor.kind !== "ai" || actor.observationState !== "observed") return actor;
   if (focus) return { ...actor, focus };
@@ -35,7 +40,7 @@ export function orreryRuntimeOptionsFromEnv(env: NodeJS.ProcessEnv = process.env
     const identities = new Set<string>();
     options.sources = values.map((value) => {
       if (!value || typeof value !== "object" || typeof value.id !== "string" || typeof value.hostId !== "string" || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.id) || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.hostId)
-        || typeof value.path !== "string" || !path.isAbsolute(value.path) || !["codex-app-v1", "orrery-v1", "orrery-mail"].includes(value.format)) throw new Error();
+        || typeof value.path !== "string" || !path.isAbsolute(value.path) || !["codex-app-v1", "orrery-v1", "orrery-log-v1", "orrery-mail"].includes(value.format)) throw new Error();
       if (value.format === "orrery-mail" && (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)) throw new Error();
       if (value.watch !== undefined && (typeof value.watch !== "boolean" || value.format !== "orrery-v1")) throw new Error();
       const key = JSON.stringify([value.id, value.hostId]);
@@ -71,25 +76,36 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
   setMcpFocus(actorId: string, contextId: string, focus: OrreryActorFocus | null): void;
 } {
   const now = options.now ?? Date.now;
-  const configs = (options.sources ?? []).filter(source => source.format !== "orrery-mail");
+  const configs = (options.sources ?? []).filter((source): source is Extract<OrrerySourceConfig, { format: "codex-app-v1" | "orrery-v1" }> => source.format === "codex-app-v1" || source.format === "orrery-v1");
   const mail = new Map<OrrerySourceConfig, OrrerySnapshot>();
   const listeners = new Set<(snapshot: OrrerySnapshot) => void>();
   const lastGood = new Map<string, OrrerySnapshot>();
   const mcpFocus = new Map<string, { contextId: string; focus: OrreryActorFocus }>();
   let closed = false;
-  let snapshot = emptyOrrerySnapshot(new Date(now()).toISOString());
-  let signature = "";
-  let baseRevision = snapshot.revision;
+  /** What whole-snapshot sources last reported together. Logs emit their own operations. */
+  let replaced = emptyOrrerySnapshot(new Date(now()).toISOString());
+  const fold = new OrreryFold(replaced);
+  let generatedAt = replaced.generatedAt;
+  let baseRevision = replaced.revision;
   let focusRevision = 0;
+  const epoch = randomUUID();
+  let seq = 0;
+  const frames: OrreryDeltaFrame[] = [];
+  const deltaListeners = new Set<(frame: OrreryDeltaFrame) => void>();
   const staleMs = bounded(options.staleMs, 120000, 1, 86400000);
   const keyFor = (source: OrrerySourceConfig) => JSON.stringify([source.id, source.hostId]);
-  function publish(next: OrrerySnapshot): void {
-    snapshot = {
-      ...next,
-      generatedAt: new Date(Math.max(Date.parse(next.generatedAt), Date.parse(snapshot.generatedAt) + 1)).toISOString(),
-      revision: focusRevision ? `${baseRevision}:mcp-focus:${focusRevision}` : baseRevision,
-    };
-    for (const listener of listeners) { try { listener(structuredClone(snapshot)); } catch { /* isolate disconnected subscribers */ } }
+  function commit(ops: OrreryOp[], at = new Date(now()).toISOString()): void {
+    if (closed || !ops.length) return;
+    const projected = ops.map((op): OrreryOp => op.op === "put" && op.kind === "actor"
+      ? { ...op, item: projectFocus(op.item, mcpFocus.get(op.item.id)?.focus) } : op);
+    generatedAt = new Date(Math.max(Date.parse(at), Date.parse(generatedAt) + 1)).toISOString();
+    const revision = focusRevision ? `${baseRevision}:mcp-focus:${focusRevision}` : baseRevision;
+    fold.apply(projected, { revision, generatedAt });
+    const frame: OrreryDeltaFrame = { schema: ORRERY_DELTA_SCHEMA, epoch, seq: ++seq, revision, generatedAt, ops: projected };
+    frames.push(frame);
+    if (frames.length > HELD_FRAMES) frames.shift();
+    for (const listener of deltaListeners) { try { listener(frame); } catch { /* isolate disconnected subscribers */ } }
+    for (const listener of listeners) { try { listener(structuredClone(fold.snapshot())); } catch { /* isolate disconnected subscribers */ } }
   }
   let fileInputs: OrrerySnapshot[] = [];
   const failedWatches = new Set<number>();
@@ -159,14 +175,14 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
   function combine(): void {
     const timestamp = new Date(now()).toISOString();
     const inputs = fileInputs.concat([...mail.values()]);
-    if (!inputs.length) inputs.push({ ...emptyOrrerySnapshot(timestamp), sources: [{ id: "orrery", hostId: "local", state: "disabled", observedAt: null, revision: null, ...(options.configurationProblem ? { problem: options.configurationProblem } : {}) }] });
+    if (!inputs.length && !logs.length) inputs.push({ ...emptyOrrerySnapshot(timestamp), sources: [{ id: "orrery", hostId: "local", state: "disabled", observedAt: null, revision: null, ...(options.configurationProblem ? { problem: options.configurationProblem } : {}) }] });
     const next = mergeOrrerySnapshots(inputs, timestamp);
-    const nextSignature = JSON.stringify({ ...next, generatedAt: "" });
-    if (nextSignature === signature) return;
-    signature = nextSignature;
-    baseRevision = next.revision;
-    publish({ ...next, actors: next.actors.map(actor => projectFocus(actor, mcpFocus.get(actor.id)?.focus)) });
+    const ops = diffOrrerySnapshots(replaced, next);
+    replaced = next;
+    if (ops.length) baseRevision = next.revision;
+    commit(ops, next.generatedAt);
   }
+  const logs: ReturnType<typeof followOrreryLog>[] = [];
   const stopMail: Array<() => void> = [];
   for (const config of options.sources ?? []) {
     if (config.format !== "orrery-mail") continue;
@@ -206,34 +222,49 @@ export function createOrreryRuntime(options: OrreryRuntimeOptions = orreryRuntim
       failedWatches.add(index);
     }
   });
+  for (const config of options.sources ?? []) {
+    if (config.format === "orrery-log-v1") logs.push(followOrreryLog(config, { staleMs, now: options.now }, ops => commit(ops)));
+  }
   refresh();
   const timer = configs.some(c => !c.watch) ? setInterval(() => refresh("periodic"), bounded(options.pollMs, 2000, 10, 60000)) : undefined;
   timer?.unref();
   return {
-    snapshot: () => structuredClone(snapshot),
+    snapshot: () => structuredClone(fold.snapshot()),
     subscribe(listener) { if (closed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener); }; },
-    refresh: () => refresh(),
+    deltas: {
+      position: () => ({ epoch, seq }),
+      subscribe(listener) { if (closed) return () => {}; deltaListeners.add(listener); return () => { deltaListeners.delete(listener); }; },
+      since(position) {
+        if (position.epoch !== epoch || position.seq > seq || position.seq < seq - frames.length) return null;
+        return frames.slice(frames.length - (seq - position.seq));
+      },
+    },
+    messages(query) {
+      const answers = logs.map(log => log.messages(query));
+      if (!answers.length || answers.some(answer => answer === null)) return null;
+      return answers.flatMap(answer => answer!).sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt)).slice(0, query.limit ?? 50);
+    },
+    refresh: () => { refresh(); logs.forEach(log => log.sync()); },
     setMcpFocus(actorId, contextId, focus) {
       if (closed) return;
       if (focus) mcpFocus.set(actorId, { contextId, focus });
       else if (mcpFocus.get(actorId)?.contextId === contextId) mcpFocus.delete(actorId);
       else return;
-      const index = snapshot.actors.findIndex(actor => actor.id === actorId && actor.kind === "ai" && actor.observationState === "observed");
-      if (index < 0) return;
-      const current = snapshot.actors[index];
+      const current = fold.get("actor", actorId);
+      if (!current || current.kind !== "ai" || current.observationState !== "observed") return;
       if (current.focus?.mapId === focus?.mapId && current.focus?.nodeId === focus?.nodeId) return;
-      const actors = snapshot.actors.slice();
-      actors[index] = projectFocus(current, focus ?? undefined);
       focusRevision++;
-      publish({ ...snapshot, generatedAt: new Date(now()).toISOString(), actors });
+      commit([{ op: "put", kind: "actor", item: projectFocus(current, focus ?? undefined) }]);
     },
     close() {
       closed = true;
       watches.forEach(w => w.close());
       expiry.forEach(t => clearTimeout(t));
       stopMail.forEach(stop => stop());
+      logs.forEach(log => log.close());
       if (timer) clearInterval(timer);
       listeners.clear();
+      deltaListeners.clear();
       mcpFocus.clear();
     },
   };
